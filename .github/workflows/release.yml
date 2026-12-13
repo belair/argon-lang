@@ -90,8 +90,19 @@ jobs:
             exit 1
           }
           cp -a "$llvm_libdir"/libLLVM*.so* stage/lib/
+          # Bundle common non-core LLVM dependencies; keep the OS ABI supplied by the host.
+          for library in stage/lib/libLLVM*.so*; do
+            while IFS= read -r dependency; do
+              name="$(basename "$dependency")"
+              case "$name" in
+                libz3.so*|libxml2.so*|libz.so*|libtinfo.so*|libffi.so*|libedit.so*|liblzma.so*|libzstd.so*|libicu*.so*)
+                  cp -L "$dependency" "stage/lib/$name"
+                  ;;
+              esac
+            done < <(ldd "$library" | awk '/=> \/[^ ]+/ {print $3} /^\// {print $1}')
+          done
           patchelf --set-rpath '$ORIGIN/../lib' stage/bin/argonc
-          find stage/lib -type f -name 'libLLVM*.so*' -exec patchelf --set-rpath '$ORIGIN' {} ;
+          find stage/lib -type f -name '*.so*' -exec patchelf --set-rpath '$ORIGIN' {} +
 
       - name: Bundle LLVM runtime (macOS)
         if: runner.os == 'macOS'
