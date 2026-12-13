@@ -167,6 +167,8 @@ void swan_runtime_set_error(SwanRuntimeContext* context, int32_t kind,
                             const char* message, uint32_t line, uint32_t column);
 int32_t swan_runtime_get_error(SwanRuntimeContext* context, SwanRuntimeError* output);
 void swan_runtime_clear_error(SwanRuntimeContext* context);
+void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes);
+void swan_runtime_free(SwanRuntimeContext* context, void* allocation);
 int32_t swan_runtime_reserve_memory(SwanRuntimeContext* context, uint64_t bytes);
 void swan_runtime_release_memory(SwanRuntimeContext* context, uint64_t bytes);
 int32_t swan_runtime_has_capability(SwanRuntimeContext* context, uint64_t capability);
