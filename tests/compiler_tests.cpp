@@ -537,6 +537,56 @@ int main() {
         assert(calls[0].symbol != calls[1].symbol);
     }
 
+    // Generic substitutions must retain every fixed-width scalar
+    // category instead of degrading narrower integers or f32 into aggregates.
+    {
+        argonc::ir::Module module;
+        argonc::ir::Function generic;
+        generic.symbol = 10;
+        generic.name = "identity";
+        generic.isGenericTemplate = true;
+        generic.genericParameters = {"T"};
+        generic.returnType = {argonc::ir::TypeKind::Unknown, "T"};
+        generic.parameters.push_back({
+            argonc::ir::InvalidValue, argonc::ir::InvalidSymbol, "value",
+            {argonc::ir::TypeKind::Unknown, "T"}
+        });
+        module.functions.push_back(std::move(generic));
+
+        argonc::ir::Function caller;
+        caller.symbol = 11;
+        caller.name = "main";
+        argonc::ir::BasicBlock entry;
+        entry.id = 1;
+        for (const std::string& type : {"i8", "u32", "f32"}) {
+            argonc::ir::Instruction call;
+            call.opcode = argonc::ir::Opcode::Call;
+            call.symbol = 10;
+            call.type = {argonc::ir::TypeKind::Unknown, "T"};
+            call.genericTypeArguments = {{"T", type}};
+            entry.instructions.push_back(std::move(call));
+        }
+        entry.terminator.kind = argonc::ir::Terminator::Kind::Return;
+        caller.blocks.push_back(std::move(entry));
+        module.functions.push_back(std::move(caller));
+
+        const auto specialized = argonc::monomorphization::Specializer::run(module);
+        assert(specialized.state == argonc::pipeline::StageState::Implemented);
+        std::size_t fixedWidthSpecializations = 0;
+        for (const auto& function : module.functions) {
+            if (function.genericSpecializationOf != 10) continue;
+            ++fixedWidthSpecializations;
+            assert(function.parameters.size() == 1);
+            assert(function.returnType.name == function.parameters.front().type.name);
+            if (function.returnType.name == "i8" ||
+                function.returnType.name == "u32")
+                assert(function.returnType.kind == argonc::ir::TypeKind::Int);
+            else if (function.returnType.name == "f32")
+                assert(function.returnType.kind == argonc::ir::TypeKind::Float);
+        }
+        assert(fixedWidthSpecializations == 3);
+    }
+
     // Source-level CMM must keep a value live across suspension in an async
     // frame, while ordinary non-escaping locals remain stack allocated.
     {
