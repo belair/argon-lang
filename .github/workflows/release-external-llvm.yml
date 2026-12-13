@@ -183,7 +183,7 @@ jobs:
               exit 1
             fi
           else
-            if find stage -type f \\( -iname 'libLLVM*.so*' -o -iname 'libLLVM*.dylib' \\) -print -quit | grep -q .; then
+            if find stage -type f -iname 'libLLVM*.so*' -print -quit | grep -q . || find stage -type f -iname 'libLLVM*.dylib' -print -quit | grep -q .; then
               echo "LLVM shared library unexpectedly present in release package" >&2
               exit 1
             fi
