@@ -186,6 +186,11 @@ int main() {
         assert(analyzed.ok());
         auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
         assert(typed.ok());
+        const auto specializationPlan =
+            argonc::thir::Monomorphizer::collect(typed.module);
+        assert(specializationPlan.ok());
+        assert(specializationPlan.callSites.size() == 1);
+        assert(specializationPlan.uniqueSpecializations == 1);
         auto duplicateSubstitution = typed.module;
         bool foundGenericCall = false;
         for (auto& node : duplicateSubstitution.nodes) {
@@ -215,8 +220,9 @@ int main() {
         "    return value\n"
         "fn main() -> int\n"
         "    let number int = identity(42)\n"
+        "    let repeated int = identity(7)\n"
         "    let word String = identity(\"argon\")\n"
-        "    return number\n";
+        "    return number + repeated\n";
     const argonc::CompilationResult genericResult =
         compiler.compile(genericSource, "generic.argon");
     if (!genericResult.ok()) {
@@ -224,7 +230,7 @@ int main() {
             std::cerr << diagnostic.message << "\n";
     }
     assert(genericResult.ok());
-    assert(genericResult.statistics.thirGenericCallSiteCount == 2);
+    assert(genericResult.statistics.thirGenericCallSiteCount == 3);
     assert(genericResult.statistics.thirUniqueSpecializationCount == 2);
     assert(genericResult.statistics.cmmBindingCount == 2);
     assert(genericResult.statistics.cmmPlannedOperationCount >= 4);
