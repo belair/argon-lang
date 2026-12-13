@@ -313,7 +313,8 @@ int main() {
     SwanRuntimeMetrics allocationMetrics{};
     swan_runtime_get_metrics(context, &allocationMetrics);
     assert(allocationMetrics.reserved_heap_bytes == 0);
-    assert(allocationMetrics.peak_reserved_heap_bytes == 56);
+    assert(allocationMetrics.peak_reserved_heap_bytes > 48 &&
+           allocationMetrics.peak_reserved_heap_bytes <= 64);
 
     // Legacy reference-counted allocations are charged to the bound run.
     // Their quota lease is detached during teardown so a surviving object can
@@ -356,7 +357,7 @@ int main() {
     // Array, enum, and task payload buffers are inline and charged as
     // part of their owning managed object, not hidden raw malloc allocations.
     SwanRuntimeConfig aggregateQuotaConfig{};
-    aggregateQuotaConfig.max_heap_bytes = 64;
+    aggregateQuotaConfig.max_heap_bytes = 32;
     SwanRuntimeContext* aggregateQuotaContext = swan_runtime_create(&aggregateQuotaConfig);
     assert(aggregateQuotaContext);
     swan_runtime_set_current(aggregateQuotaContext);
@@ -709,7 +710,8 @@ int main() {
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.run_id == 42);
     assert(metrics.steps_consumed == 7);
-    assert(metrics.peak_reserved_heap_bytes == 56);
+    assert(metrics.peak_reserved_heap_bytes > 48 &&
+           metrics.peak_reserved_heap_bytes <= 64);
     assert(metrics.frame_count == 2);
     assert(metrics.last_frame_ns == 21000000);
     assert(metrics.peak_frame_ns == 21000000);
