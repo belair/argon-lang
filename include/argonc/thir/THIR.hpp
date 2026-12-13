@@ -82,6 +82,9 @@ struct Module {
     const TypedNode* get(hir::NodeId id) const noexcept;
 };
 
+// Rebuild executable flow from source HIR and the latest typed optimization facts.
+void rebuildControlFlow(Module& module);
+
 struct Diagnostic {
     std::string message;
     SourceLocation location{};
