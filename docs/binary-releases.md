@@ -5,7 +5,7 @@ Version tags matching `v*` build and publish compiler archives for Linux x64, ma
 - `bin/argonc` and `bin/argon-lex`
 - Argon's native runtime libraries in `lib/`
 - The Argon standard library in `share/argon/stdlib/`
-- The LLVM shared runtime used by the compiler
+- The LLVM backend runtime (bundled as shared libraries where supported and statically linked on Windows)
 
 The compiler resolves its runtime and standard-library files relative to its own installation directory, so the archive can be extracted anywhere. LLVM does not need to be installed separately.
 
