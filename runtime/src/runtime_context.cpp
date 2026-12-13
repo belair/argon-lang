@@ -794,9 +794,9 @@ extern "C" int32_t swan_runtime_enqueue(SwanRuntimeContext* context,
 }
 
 extern "C" uint64_t swan_runtime_drain(SwanRuntimeContext* context, uint64_t maximum) {
-    if (!context || context->owner != std::this_thread::get_id()) return 0;
+    if (!context) return 0;
     RuntimeTaskGuard task(context);
-    if (!task.active) return 0;
+    if (!task.active || context->owner != std::this_thread::get_id()) return 0;
     if (maximum == 0) {
         // Drain only the batch present at entry. Work posted by a callback
         // is deferred to the next frame to prevent an unbounded drain loop.
