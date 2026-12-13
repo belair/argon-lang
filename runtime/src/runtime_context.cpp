@@ -397,14 +397,23 @@ extern "C" void swan_runtime_generated_main_leave(SwanRuntimeContext* context) {
 
 extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
                                                SwanRuntimeCleanup cleanup, void* userData) {
-    if (!context || !cleanup || context->destroying.load(std::memory_order_acquire)) return 0;
+    if (!context || !cleanup) return 0;
+    auto& registry = contextRegistry();
+    std::lock_guard<std::mutex> registryLock(registry.mutex);
+    if (registry.live.find(context) == registry.live.end()) return 0;
+    std::lock_guard<std::mutex> contextLock(context->mutex);
+    if (context->destroying.load(std::memory_order_acquire)) return 0;
     try {
-        std::lock_guard<std::mutex> lock(context->mutex);
-        if (context->destroying.load(std::memory_order_relaxed)) return 0;
         context->cleanups.push_back({cleanup, userData});
         return 1;
     } catch (...) {
-        setError(context, SWAN_RUNTIME_ERROR_HOST, "Unable to register cleanup callback", 0, 0);
+        if (context->error.kind == SWAN_RUNTIME_ERROR_NONE) {
+            context->error = {};
+            context->error.kind = SWAN_RUNTIME_ERROR_HOST;
+            copyText(context->error.message, "Unable to register cleanup callback");
+            context->errors.fetch_add(1, std::memory_order_relaxed);
+            context->failed.store(true, std::memory_order_release);
+        }
         return 0;
     }
 }
