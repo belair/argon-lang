@@ -316,9 +316,9 @@ install(FILES README.md LEARNING_GUIDE.md docs/binary-releases.md
 
 # Relocatable runtime lookup for extracted release archives.
 if(APPLE)
-    set_target_properties(swanc PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR};${LLVM_LIBRARY_DIRS}")
+    set_target_properties(swanc PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
 elseif(UNIX)
-    set_target_properties(swanc PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR};${LLVM_LIBRARY_DIRS}")
+    set_target_properties(swanc PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 endif()
 
 # SIL optimizer is independently buildable and testable.
