@@ -41,7 +41,7 @@ find_package(Threads REQUIRED)
 
 enable_testing()
 
-add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/Runtime.cpp)
+add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/src/event_log.cpp runtime/Runtime.cpp)
 target_include_directories(swan_runtime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtime/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -78,6 +78,11 @@ add_executable(swan_runtime_api_tests tests/runtime_api_tests.cpp)
 target_link_libraries(swan_runtime_api_tests PRIVATE swan_runtime)
 target_compile_options(swan_runtime_api_tests PRIVATE -UNDEBUG)
 add_test(NAME swan_runtime_api_tests COMMAND swan_runtime_api_tests)
+
+add_executable(swan_runtime_event_log_tests tests/runtime_event_log_tests.cpp)
+target_link_libraries(swan_runtime_event_log_tests PRIVATE swan_runtime)
+target_compile_options(swan_runtime_event_log_tests PRIVATE -UNDEBUG)
+add_test(NAME swan_runtime_event_log_tests COMMAND swan_runtime_event_log_tests)
 
 add_library(swanc_lexer
     src/Lexer.cpp
