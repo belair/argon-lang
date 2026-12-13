@@ -175,6 +175,7 @@ bool fold(const Instruction&i,const Defs&d,std::string&out){
   if(left!=d.end()&&right!=d.end()&&left->second->opcode==Opcode::Constant&&
      right->second->opcode==Opcode::Constant&&
      unsignedIntegerType(left->second->type)&&
+     unsignedIntegerType(right->second->type)&&
      left->second->type.name==right->second->type.name){
    std::uint64_t lhs=0,rhs=0;
    if(!unsignedInteger(left->second->literal,lhs)||
