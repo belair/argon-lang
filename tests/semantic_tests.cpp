@@ -917,5 +917,26 @@ int main() {
         sawOptionalIndexDiagnostic |= diagnostic.message.find(
             "Optional member and index access are not supported") != std::string::npos;
     assert(sawOptionalIndexDiagnostic);
+
+    // Fixed-width integer and floating-point spellings are first-class builtins
+    // and remain distinct types through parameter and return checking.
+    auto fixedWidthTypes = analyze(
+        "fn signed8(value i8) -> i8\\n"
+        "    return value\\n"
+        "fn unsigned16(value u16) -> u16\\n"
+        "    return value\\n"
+        "fn signed32(value i32) -> i32\\n"
+        "    return value\\n"
+        "fn unsigned64(value u64) -> u64\\n"
+        "    return value\\n"
+        "fn single(value f32) -> f32\\n"
+        "    return value\\n"
+        "fn double(value f64) -> f64\\n"
+        "    return value\\n");
+    assert(fixedWidthTypes.ok());
+    auto mismatchedWidths = analyze(
+        "fn narrow(value i8) -> i16\\n"
+        "    return value\\n");
+    assert(!mismatchedWidths.ok());
     return 0;
 }
