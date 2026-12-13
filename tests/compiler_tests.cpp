@@ -324,6 +324,18 @@ int main() {
                 if (instruction.opcode == argonc::ir::Opcode::Binary &&
                     instruction.text == "+") ++materializedIRAddCount;
     }
+    std::cerr << "SIL CSE probe: SIL adds=" << silAddCount
+              << " IR adds=" << materializedIRAddCount << "\n";
+    for (const auto& function : silMaterialized.silModule.functions) {
+        std::cerr << "SIL function: " << function.name << "\n";
+        for (const auto& block : function.blocks)
+            for (const auto& instruction : block.instructions)
+                if (instruction.opcode == argonc::sil::Opcode::Binary)
+                    std::cerr << "  binary " << instruction.operation
+                              << " symbol=" << instruction.symbol
+                              << " effect=" << instruction.sideEffect
+                              << " operands=" << instruction.operands.size() << "\n";
+    }
     assert(silAddCount == 2);
     assert(materializedIRAddCount == silAddCount);
     assert(argonc::ir::Verifier{}.verify(silMaterialized.module).empty());
