@@ -794,11 +794,14 @@ private:
                 else if (argType.kind == TypeKind::Bool)
                     out << "\"%s" << (in.text == "println" ? "\\n" : "") << "\", ";
                 else
-                    out << "\"%lld" << (in.text == "println" ? "\\n" : "") << "\", ";
+                    out << (argType.kind == TypeKind::Int && !argType.name.empty() &&
+                            argType.name.front() == 'u' ? "\"%llu" : "\"%lld")
+                        << (in.text == "println" ? "\\n" : "") << "\", ";
                 if (argType.kind == TypeKind::Bool)
                     out << "(" << operand(in, 0) << " ? \"true\" : \"false\")";
                 else if (argType.kind == TypeKind::Int)
-                    out << "(long long)" << operand(in, 0);
+                    out << (argType.name.empty() || argType.name.front() != 'u'
+                        ? "(long long)" : "(unsigned long long)") << operand(in, 0);
                 else
                     out << operand(in, 0);
                 out << ");\n";
