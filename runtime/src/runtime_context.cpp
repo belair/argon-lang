@@ -419,15 +419,19 @@ extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes)
 
 extern "C" void swan_runtime_free(SwanRuntimeContext* context, void* allocation) {
     if (!context || !allocation || !swan_runtime_task_enter(context)) return;
-    auto* header = static_cast<RuntimeAllocationHeader*>(allocation) - 1;
     bool owned = false;
     bool valid = false;
     uint64_t bytes = 0;
+    RuntimeAllocationHeader* header = nullptr;
     {
         std::lock_guard<std::mutex> lock(context->mutex);
         const auto found = context->allocations.find(allocation);
         owned = found != context->allocations.end();
         if (owned) {
+            // Only derive and inspect the header after registry membership is
+            // established. This avoids pointer arithmetic on arbitrary or
+            // already-freed caller pointers.
+            header = static_cast<RuntimeAllocationHeader*>(allocation) - 1;
             valid = header->magic == RuntimeAllocationMagic && header->owner == context;
             if (valid) {
                 bytes = header->size;
