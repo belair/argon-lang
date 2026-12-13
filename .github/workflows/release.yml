@@ -1,8 +1,6 @@
 name: Swan Binary Releases
 
 on:
-  push:
-    tags: ["v*"]
   pull_request:
     paths:
       - "CMakeLists.txt"
