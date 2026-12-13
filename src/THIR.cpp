@@ -12,6 +12,20 @@ const TypedNode* Module::get(hir::NodeId id) const noexcept {
     return &nodes[static_cast<std::size_t>(id) - 1];
 }
 
+void rebuildControlFlow(Module& module) {
+    module.functions.clear();
+    for (const hir::Node& declaration : module.source.nodes) {
+        if (declaration.kind != hir::NodeKind::Function) continue;
+        const TypedNode* typed = module.get(declaration.id);
+        if (!typed || !typed->hasSymbol) continue;
+        FunctionBody body;
+        body.declaration = declaration.id;
+        body.symbol = typed->symbol;
+        FlowBuilder(module, body).run(declaration);
+        module.functions.push_back(std::move(body));
+    }
+}
+
 namespace {
 Type makeType(const std::string& spelling) {
     Type type;
@@ -164,8 +178,8 @@ private:
 
 class FlowBuilder {
 public:
-    FlowBuilder(const hir::Module& source, FunctionBody& output)
-        : source_(source), output_(output) {}
+    FlowBuilder(const Module& module, FunctionBody& output)
+        : module_(module), source_(module.source), output_(output) {}
 
     void run(const hir::Node& declaration) {
         output_.entryBlock = createBlock();
@@ -173,6 +187,7 @@ public:
     }
 
 private:
+    const Module& module_;
     const hir::Module& source_;
     FunctionBody& output_;
 
@@ -202,6 +217,14 @@ private:
                 block->terminator.returnValue = node->expression;
                 return 0;
             case hir::NodeKind::If: {
+                const TypedNode* typed = module_.get(id);
+                if (typed && typed->hasConstantBranch) {
+                    const auto& selected = typed->constantBranchTaken
+                        ? node->body : node->alternative;
+                    current = emitStatements(current, selected);
+                    if (current == 0) return 0;
+                    break;
+                }
                 const std::uint32_t thenBlock = createBlock();
                 const std::uint32_t elseBlock = createBlock();
                 const std::uint32_t mergeBlock = createBlock();
@@ -240,6 +263,10 @@ private:
                 break;
             }
             case hir::NodeKind::While: {
+                const TypedNode* typed = module_.get(id);
+                if (typed && typed->hasConstantLoopCondition &&
+                    !typed->constantLoopCondition)
+                    break;
                 const std::uint32_t conditionBlock = createBlock();
                 const std::uint32_t bodyBlock = createBlock();
                 const std::uint32_t exitBlock = createBlock();
@@ -328,7 +355,7 @@ LoweringResult Lowering::run(
             FunctionBody body;
             body.declaration = declaration.id;
             body.symbol = typed->symbol;
-            FlowBuilder(result.module.source, body).run(declaration);
+            FlowBuilder(result.module, body).run(declaration);
             result.module.functions.push_back(std::move(body));
         }
     }
