@@ -669,8 +669,8 @@ std::string SemanticAnalyzer::canonicalType(const std::string& type) const {
     for (std::size_t depth = 0; depth <= model_.symbols.size(); ++depth) {
         const std::string& value = *current;
         if (value.empty()) return value;
-        if (value == "Int" || value == "Integer") return "int";
-        if (value == "Float" || value == "Double") return "float";
+        if (value == "Int" || value == "Integer" || value == "i64") return "int";
+        if (value == "Float" || value == "Double" || value == "f64") return "float";
         if (integerTypeName(value) || floatingTypeName(value)) return value;
         if (value == "String" || value == "Str" || value == "str") return "string";
         if (value == "Bool" || value == "Boolean") return "bool";
