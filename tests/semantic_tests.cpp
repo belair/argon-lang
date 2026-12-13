@@ -948,6 +948,16 @@ int main() {
         "fn doubleAlias(value Double) -> Float\n"
         "    return value\n");
     assert(defaultWidthAliases.ok());
+    auto widthPreservingArithmetic = analyze(
+        "fn addSingle(left f32, right f32) -> f32\n"
+        "    return left + right\n"
+        "fn addUnsigned(left u32, right u32) -> u32\n"
+        "    return left + right\n");
+    assert(widthPreservingArithmetic.ok());
+    auto mixedWidthArithmetic = analyze(
+        "fn invalidAdd(left i8, right i16) -> i8\n"
+        "    return left + right\n");
+    assert(!mixedWidthArithmetic.ok());
     auto mismatchedWidths = analyze(
         "fn narrow(value i8) -> i16\n"
         "    return value\n");
