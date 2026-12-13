@@ -1,12 +1,12 @@
-#include "argonc/semantic/MacroExpansion.hpp"
-#include "argonc/Lexer.hpp"
-#include "argonc/parser/Parser.hpp"
+#include "swanc/semantic/MacroExpansion.hpp"
+#include "swanc/Lexer.hpp"
+#include "swanc/parser/Parser.hpp"
 
 #include <cassert>
 #include <string>
 
 int main() {
-    using namespace argonc;
+    using namespace swanc;
     const auto lex = [](const std::string& source) {
         Lexer lexer(source);
         auto result = lexer.tokenize();

@@ -1,11 +1,11 @@
-#include "argonc/sil/SIL.hpp"
-#include "argonc/ir/IR.hpp"
+#include "swanc/sil/SIL.hpp"
+#include "swanc/ir/IR.hpp"
 #include <cassert>
 #include <algorithm>
 #include <utility>
 #include <vector>
 
-using namespace argonc::sil;
+using namespace swanc::sil;
 
 static Type i64() { return {TypeKind::Int, "i64"}; }
 static Type boolean() { return {TypeKind::Bool, "bool"}; }
@@ -384,30 +384,30 @@ static void booleanConstantsAreFolded() {
 
 
 static void overloadedOperatorsRemainEffectful() {
-    argonc::ir::Module source;
-    argonc::ir::Function function;
+    swanc::ir::Module source;
+    swanc::ir::Function function;
     function.name = "overloaded_operator_effects";
-    function.returnType = {argonc::ir::TypeKind::Int, "i64"};
+    function.returnType = {swanc::ir::TypeKind::Int, "i64"};
     for (std::uint32_t value = 1; value <= 2; ++value) {
-        argonc::ir::Parameter parameter;
+        swanc::ir::Parameter parameter;
         parameter.value = value;
         parameter.name = "p" + std::to_string(value);
-        parameter.type = {argonc::ir::TypeKind::Int, "i64"};
+        parameter.type = {swanc::ir::TypeKind::Int, "i64"};
         function.parameters.push_back(parameter);
     }
-    argonc::ir::BasicBlock block;
+    swanc::ir::BasicBlock block;
     block.id = 1;
     for (std::uint32_t result = 3; result <= 4; ++result) {
-        argonc::ir::Instruction operation;
-        operation.opcode = argonc::ir::Opcode::Binary;
+        swanc::ir::Instruction operation;
+        operation.opcode = swanc::ir::Opcode::Binary;
         operation.result = result;
-        operation.type = {argonc::ir::TypeKind::Int, "i64"};
+        operation.type = {swanc::ir::TypeKind::Int, "i64"};
         operation.text = "+";
         operation.operands = {1, 2};
         operation.symbol = 77;
         block.instructions.push_back(operation);
     }
-    block.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    block.terminator.kind = swanc::ir::Terminator::Kind::Return;
     block.terminator.value = 4;
     function.blocks.push_back(block);
     source.functions.push_back(function);
@@ -872,31 +872,31 @@ static void deadCodeChains() {
 
 
 static void irToSilGeneration() {
-    argonc::ir::Module source;
-    argonc::ir::Function function;
+    swanc::ir::Module source;
+    swanc::ir::Function function;
     function.name = "generated";
-    function.returnType = {argonc::ir::TypeKind::Int, "i64"};
+    function.returnType = {swanc::ir::TypeKind::Int, "i64"};
     function.parameters.push_back(
-        {1, argonc::ir::InvalidSymbol, "unused", {argonc::ir::TypeKind::Int, "i64"}});
-    argonc::ir::BasicBlock block;
+        {1, swanc::ir::InvalidSymbol, "unused", {swanc::ir::TypeKind::Int, "i64"}});
+    swanc::ir::BasicBlock block;
     block.id = 1;
     block.name = "entry";
-    argonc::ir::Instruction left;
-    left.opcode = argonc::ir::Opcode::Constant;
+    swanc::ir::Instruction left;
+    left.opcode = swanc::ir::Opcode::Constant;
     left.result = 2;
-    left.type = {argonc::ir::TypeKind::Int, "i64"};
+    left.type = {swanc::ir::TypeKind::Int, "i64"};
     left.text = "20";
-    argonc::ir::Instruction right = left;
+    swanc::ir::Instruction right = left;
     right.result = 3;
     right.text = "22";
-    argonc::ir::Instruction add;
-    add.opcode = argonc::ir::Opcode::Binary;
+    swanc::ir::Instruction add;
+    add.opcode = swanc::ir::Opcode::Binary;
     add.result = 4;
-    add.type = {argonc::ir::TypeKind::Int, "i64"};
+    add.type = {swanc::ir::TypeKind::Int, "i64"};
     add.text = "+";
     add.operands = {2, 3};
     block.instructions = {left, right, add};
-    block.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    block.terminator.kind = swanc::ir::Terminator::Kind::Return;
     block.terminator.value = 4;
     function.blocks.push_back(block);
     source.functions.push_back(function);
@@ -935,7 +935,7 @@ static void irToSilGeneration() {
     assert(source.functions[0].blocks.size() == 1);
     assert(source.functions[0].blocks[0].instructions.size() == 1);
     const auto& materialized = source.functions[0].blocks[0].instructions.front();
-    assert(materialized.opcode == argonc::ir::Opcode::Constant);
+    assert(materialized.opcode == swanc::ir::Opcode::Constant);
     assert(materialized.result == 4);
     assert(materialized.text == "42");
     assert(materialized.location.line == 9);
@@ -943,21 +943,21 @@ static void irToSilGeneration() {
 
     // Non-result side effects keep their storage provenance and source
     // location through the same round trip.
-    argonc::ir::Module storeSource;
-    argonc::ir::Function storeFunction;
+    swanc::ir::Module storeSource;
+    swanc::ir::Function storeFunction;
     storeFunction.symbol = 101;
     storeFunction.name = "store_metadata";
-    storeFunction.returnType = {argonc::ir::TypeKind::Void, "void"};
+    storeFunction.returnType = {swanc::ir::TypeKind::Void, "void"};
     storeFunction.parameters = {
-        {1, 201, "address", {argonc::ir::TypeKind::Pointer, "i64*"}},
-        {2, 202, "value", {argonc::ir::TypeKind::Int, "i64"}}
+        {1, 201, "address", {swanc::ir::TypeKind::Pointer, "i64*"}},
+        {2, 202, "value", {swanc::ir::TypeKind::Int, "i64"}}
     };
-    argonc::ir::BasicBlock storeBlock;
+    swanc::ir::BasicBlock storeBlock;
     storeBlock.id = 1;
     storeBlock.name = "entry";
-    argonc::ir::Instruction storeInstruction;
-    storeInstruction.opcode = argonc::ir::Opcode::Store;
-    storeInstruction.type = {argonc::ir::TypeKind::Void, "void"};
+    swanc::ir::Instruction storeInstruction;
+    storeInstruction.opcode = swanc::ir::Opcode::Store;
+    storeInstruction.type = {swanc::ir::TypeKind::Void, "void"};
     storeInstruction.operands = {1, 2};
     storeInstruction.text = "store";
     storeInstruction.storageSymbol = 303;
@@ -967,7 +967,7 @@ static void irToSilGeneration() {
     secondStore.storageSymbol = 304;
     secondStore.location.line = 18;
     storeBlock.instructions.push_back(secondStore);
-    storeBlock.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    storeBlock.terminator.kind = swanc::ir::Terminator::Kind::Return;
     storeFunction.blocks.push_back(storeBlock);
     storeSource.functions.push_back(storeFunction);
 
@@ -999,33 +999,33 @@ static void irToSilGeneration() {
     assert(Generator::applyToIR(storeSIL, storeSource).ready());
     const auto& preservedStores = storeSource.functions[0].blocks[0].instructions;
     assert(preservedStores.size() == 2);
-    assert(preservedStores[0].opcode == argonc::ir::Opcode::Store);
+    assert(preservedStores[0].opcode == swanc::ir::Opcode::Store);
     assert(preservedStores[0].storageSymbol == 303);
     assert(preservedStores[0].location.line == 17);
     assert(preservedStores[1].storageSymbol == 304);
     assert(preservedStores[1].location.line == 18);
 
-    argonc::ir::Module overloadedSource;
-    argonc::ir::Function overloadedFunction;
+    swanc::ir::Module overloadedSource;
+    swanc::ir::Function overloadedFunction;
     overloadedFunction.symbol = 104;
     overloadedFunction.name = "overloaded_operator_effect";
-    overloadedFunction.returnType = {argonc::ir::TypeKind::Int, "i64"};
+    overloadedFunction.returnType = {swanc::ir::TypeKind::Int, "i64"};
     overloadedFunction.parameters = {
-        {1, 401, "left", {argonc::ir::TypeKind::Int, "i64"}},
-        {2, 402, "right", {argonc::ir::TypeKind::Int, "i64"}}
+        {1, 401, "left", {swanc::ir::TypeKind::Int, "i64"}},
+        {2, 402, "right", {swanc::ir::TypeKind::Int, "i64"}}
     };
-    argonc::ir::BasicBlock overloadedBlock;
+    swanc::ir::BasicBlock overloadedBlock;
     overloadedBlock.id = 1;
     overloadedBlock.name = "entry";
-    argonc::ir::Instruction overloadedBinary;
-    overloadedBinary.opcode = argonc::ir::Opcode::Binary;
+    swanc::ir::Instruction overloadedBinary;
+    overloadedBinary.opcode = swanc::ir::Opcode::Binary;
     overloadedBinary.result = 3;
-    overloadedBinary.type = {argonc::ir::TypeKind::Int, "i64"};
+    overloadedBinary.type = {swanc::ir::TypeKind::Int, "i64"};
     overloadedBinary.operands = {1, 2};
     overloadedBinary.text = "+";
     overloadedBinary.symbol = 505;
     overloadedBlock.instructions.push_back(overloadedBinary);
-    overloadedBlock.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    overloadedBlock.terminator.kind = swanc::ir::Terminator::Kind::Return;
     overloadedBlock.terminator.value = 3;
     overloadedFunction.blocks.push_back(overloadedBlock);
     overloadedSource.functions.push_back(overloadedFunction);
@@ -1042,7 +1042,7 @@ static void irToSilGeneration() {
     trappingSource.functions[0].symbol = 105;
     trappingSource.functions[0].name = "trapping_division";
     trappingSource.functions[0].blocks[0].instructions[0].symbol =
-        argonc::ir::InvalidSymbol;
+        swanc::ir::InvalidSymbol;
     trappingSource.functions[0].blocks[0].instructions[0].text = "/";
     Module trappingSIL;
     assert(Generator::run(trappingSource, trappingSIL).ready());
@@ -1055,43 +1055,43 @@ static void irToSilGeneration() {
 
     // Branch folding and unreachable-block removal also flow back into the
     // IR CFG consumed by MIR construction.
-    argonc::ir::Module cfgSource;
-    argonc::ir::Function cfgFunction;
+    swanc::ir::Module cfgSource;
+    swanc::ir::Function cfgFunction;
     cfgFunction.symbol = 102;
     cfgFunction.name = "materialized_cfg";
-    cfgFunction.returnType = {argonc::ir::TypeKind::Int, "i64"};
-    argonc::ir::BasicBlock entry;
+    cfgFunction.returnType = {swanc::ir::TypeKind::Int, "i64"};
+    swanc::ir::BasicBlock entry;
     entry.id = 1;
     entry.name = "entry";
-    argonc::ir::Instruction condition;
-    condition.opcode = argonc::ir::Opcode::Constant;
+    swanc::ir::Instruction condition;
+    condition.opcode = swanc::ir::Opcode::Constant;
     condition.result = 1;
-    condition.type = {argonc::ir::TypeKind::Bool, "bool"};
+    condition.type = {swanc::ir::TypeKind::Bool, "bool"};
     condition.text = "true";
     entry.instructions.push_back(condition);
-    entry.terminator.kind = argonc::ir::Terminator::Kind::ConditionalBranch;
+    entry.terminator.kind = swanc::ir::Terminator::Kind::ConditionalBranch;
     entry.terminator.condition = 1;
     entry.terminator.first = 2;
     entry.terminator.second = 3;
-    argonc::ir::BasicBlock selected;
+    swanc::ir::BasicBlock selected;
     selected.id = 2;
     selected.name = "selected";
-    argonc::ir::Instruction selectedValue;
-    selectedValue.opcode = argonc::ir::Opcode::Constant;
+    swanc::ir::Instruction selectedValue;
+    selectedValue.opcode = swanc::ir::Opcode::Constant;
     selectedValue.result = 2;
-    selectedValue.type = {argonc::ir::TypeKind::Int, "i64"};
+    selectedValue.type = {swanc::ir::TypeKind::Int, "i64"};
     selectedValue.text = "7";
     selected.instructions.push_back(selectedValue);
-    selected.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    selected.terminator.kind = swanc::ir::Terminator::Kind::Return;
     selected.terminator.value = 2;
-    argonc::ir::BasicBlock discarded;
+    swanc::ir::BasicBlock discarded;
     discarded.id = 3;
     discarded.name = "discarded";
-    argonc::ir::Instruction discardedValue = selectedValue;
+    swanc::ir::Instruction discardedValue = selectedValue;
     discardedValue.result = 3;
     discardedValue.text = "9";
     discarded.instructions.push_back(discardedValue);
-    discarded.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    discarded.terminator.kind = swanc::ir::Terminator::Kind::Return;
     discarded.terminator.value = 3;
     cfgFunction.blocks = {entry, selected, discarded};
     cfgSource.functions.push_back(cfgFunction);
@@ -1103,7 +1103,7 @@ static void irToSilGeneration() {
     assert(Generator::applyToIR(cfgSIL, cfgSource).ready());
     assert(cfgSource.functions[0].blocks.size() == 2);
     assert(cfgSource.functions[0].blocks[0].terminator.kind ==
-           argonc::ir::Terminator::Kind::Branch);
+           swanc::ir::Terminator::Kind::Branch);
     assert(cfgSource.functions[0].blocks[0].terminator.first == 2);
     assert(cfgSource.functions[0].blocks[1].id == 2);
 }
@@ -1432,28 +1432,28 @@ static void redundantCastElimination() {
 
 
 static void iteratorProtocolEffectsArePreserved() {
-    argonc::ir::Module source;
-    argonc::ir::Function function;
+    swanc::ir::Module source;
+    swanc::ir::Function function;
     function.name = "iterator_protocol_effects";
-    function.returnType = {argonc::ir::TypeKind::Void, "void"};
-    argonc::ir::Parameter iterator;
+    function.returnType = {swanc::ir::TypeKind::Void, "void"};
+    swanc::ir::Parameter iterator;
     iterator.value = 1;
     iterator.name = "iterator";
-    iterator.type = {argonc::ir::TypeKind::Iterator, "Iterator<i64>"};
+    iterator.type = {swanc::ir::TypeKind::Iterator, "Iterator<i64>"};
     function.parameters.push_back(iterator);
 
-    argonc::ir::BasicBlock block;
+    swanc::ir::BasicBlock block;
     block.id = 1;
-    argonc::ir::Instruction hasNext;
-    hasNext.opcode = argonc::ir::Opcode::IteratorHasNext;
+    swanc::ir::Instruction hasNext;
+    hasNext.opcode = swanc::ir::Opcode::IteratorHasNext;
     hasNext.result = 2;
-    hasNext.type = {argonc::ir::TypeKind::Bool, "bool"};
+    hasNext.type = {swanc::ir::TypeKind::Bool, "bool"};
     hasNext.operands = {1};
     block.instructions.push_back(hasNext);
     auto repeatedHasNext = hasNext;
     repeatedHasNext.result = 3;
     block.instructions.push_back(repeatedHasNext);
-    block.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    block.terminator.kind = swanc::ir::Terminator::Kind::Return;
     function.blocks.push_back(block);
     source.functions.push_back(function);
 
@@ -1590,38 +1590,38 @@ static void unaryIntegerIdentityIsRemoved() {
 }
 
 static void typedThirSignatureValidation() {
-    argonc::thir::Module typed;
+    swanc::thir::Module typed;
     typed.root = 1;
     typed.source.root = 1;
-    argonc::hir::Node root;
+    swanc::hir::Node root;
     root.id = 1;
-    root.kind = argonc::hir::NodeKind::Program;
-    argonc::hir::Node declaration;
+    root.kind = swanc::hir::NodeKind::Program;
+    swanc::hir::Node declaration;
     declaration.id = 2;
-    declaration.kind = argonc::hir::NodeKind::Function;
+    declaration.kind = swanc::hir::NodeKind::Function;
     declaration.name = "typed_entry";
     typed.source.nodes = {root, declaration};
-    typed.nodes = {argonc::thir::TypedNode{1}, argonc::thir::TypedNode{2}};
+    typed.nodes = {swanc::thir::TypedNode{1}, swanc::thir::TypedNode{2}};
     typed.nodes[1].hasSymbol = true;
     typed.nodes[1].symbol = 77;
     typed.nodes[1].hasType = true;
-    typed.nodes[1].type = {"Void", argonc::thir::TypeCategory::Void};
+    typed.nodes[1].type = {"Void", swanc::thir::TypeCategory::Void};
     typed.nodes[1].parameters = {88};
     typed.nodes[1].parameterTypes = {
-        {"Int", argonc::thir::TypeCategory::Integer}
+        {"Int", swanc::thir::TypeCategory::Integer}
     };
 
-    argonc::ir::Module source;
-    argonc::ir::Function function;
+    swanc::ir::Module source;
+    swanc::ir::Function function;
     function.symbol = 77;
     function.name = "typed_entry";
-    function.returnType = {argonc::ir::TypeKind::Void, "Void"};
+    function.returnType = {swanc::ir::TypeKind::Void, "Void"};
     function.parameters.push_back(
-        {1, 88, "input", {argonc::ir::TypeKind::Int, "Int"}});
-    argonc::ir::BasicBlock entry;
+        {1, 88, "input", {swanc::ir::TypeKind::Int, "Int"}});
+    swanc::ir::BasicBlock entry;
     entry.id = 1;
     entry.name = "entry";
-    entry.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    entry.terminator.kind = swanc::ir::Terminator::Kind::Return;
     function.blocks.push_back(entry);
     source.functions.push_back(function);
 
@@ -1630,24 +1630,24 @@ static void typedThirSignatureValidation() {
     assert(generated.functions.size() == 1);
 
     typed.nodes[1].parameterTypes[0] =
-        {"Array<Int>", argonc::thir::TypeCategory::Array};
+        {"Array<Int>", swanc::thir::TypeCategory::Array};
     source.functions[0].parameters[0].type =
-        {argonc::ir::TypeKind::Array, "Int"};
+        {swanc::ir::TypeKind::Array, "Int"};
     assert(Generator::run(typed, source, generated).ready());
 
-    const std::vector<std::pair<argonc::thir::Type, argonc::ir::Type>> compoundTypes = {
-        {{"Task<Int>", argonc::thir::TypeCategory::Task},
-         {argonc::ir::TypeKind::Task, "Int"}},
-        {{"Iterator<Int>", argonc::thir::TypeCategory::Iterator},
-         {argonc::ir::TypeKind::Iterator, "Int"}},
-        {{"Int*", argonc::thir::TypeCategory::Pointer},
-         {argonc::ir::TypeKind::Pointer, "Int"}},
-        {{"Function<Int>", argonc::thir::TypeCategory::Function},
-         {argonc::ir::TypeKind::Pointer, "Function<Int>"}},
-        {{"Tuple<Int,Int>", argonc::thir::TypeCategory::Tuple},
-         {argonc::ir::TypeKind::Aggregate, "Tuple<Int,Int>"}},
-        {{"Color", argonc::thir::TypeCategory::Aggregate},
-         {argonc::ir::TypeKind::Enum, "Color"}}
+    const std::vector<std::pair<swanc::thir::Type, swanc::ir::Type>> compoundTypes = {
+        {{"Task<Int>", swanc::thir::TypeCategory::Task},
+         {swanc::ir::TypeKind::Task, "Int"}},
+        {{"Iterator<Int>", swanc::thir::TypeCategory::Iterator},
+         {swanc::ir::TypeKind::Iterator, "Int"}},
+        {{"Int*", swanc::thir::TypeCategory::Pointer},
+         {swanc::ir::TypeKind::Pointer, "Int"}},
+        {{"Function<Int>", swanc::thir::TypeCategory::Function},
+         {swanc::ir::TypeKind::Pointer, "Function<Int>"}},
+        {{"Tuple<Int,Int>", swanc::thir::TypeCategory::Tuple},
+         {swanc::ir::TypeKind::Aggregate, "Tuple<Int,Int>"}},
+        {{"Color", swanc::thir::TypeCategory::Aggregate},
+         {swanc::ir::TypeKind::Enum, "Color"}}
     };
     for (const auto& typeCase : compoundTypes) {
         typed.nodes[1].parameterTypes[0] = typeCase.first;
@@ -1655,18 +1655,18 @@ static void typedThirSignatureValidation() {
         assert(Generator::run(typed, source, generated).ready());
     }
     typed.nodes[1].parameterTypes[0] =
-        {"Int", argonc::thir::TypeCategory::Integer};
+        {"Int", swanc::thir::TypeCategory::Integer};
     source.functions[0].parameters[0].type =
-        {argonc::ir::TypeKind::Int, "Int"};
+        {swanc::ir::TypeKind::Int, "Int"};
 
-    typed.nodes[1].type = {"Bool", argonc::thir::TypeCategory::Boolean};
+    typed.nodes[1].type = {"Bool", swanc::thir::TypeCategory::Boolean};
     const auto returnMismatch = Generator::run(typed, source, generated);
     assert(!returnMismatch.ready());
     assert(!returnMismatch.diagnostics.empty());
 
-    typed.nodes[1].type = {"Void", argonc::thir::TypeCategory::Void};
+    typed.nodes[1].type = {"Void", swanc::thir::TypeCategory::Void};
     typed.nodes[1].parameterTypes[0] =
-        {"Bool", argonc::thir::TypeCategory::Boolean};
+        {"Bool", swanc::thir::TypeCategory::Boolean};
     const auto parameterMismatch = Generator::run(typed, source, generated);
     assert(!parameterMismatch.ready());
     assert(!parameterMismatch.diagnostics.empty());
@@ -1688,15 +1688,15 @@ static void typedThirSignatureValidation() {
     source.functions[0].isGenericTemplate = false;
     source.functions[0].external = true;
     source.functions[0].parameters[0].type =
-        {argonc::ir::TypeKind::Int, "Int"};
+        {swanc::ir::TypeKind::Int, "Int"};
     typed.nodes[1].parameterTypes[0] =
-        {"Bool", argonc::thir::TypeCategory::Boolean};
+        {"Bool", swanc::thir::TypeCategory::Boolean};
     const auto externalMismatch = Generator::run(typed, source, generated);
     assert(!externalMismatch.ready());
     assert(!externalMismatch.diagnostics.empty());
 
     typed.nodes[1].parameterTypes[0] =
-        {"Int", argonc::thir::TypeCategory::Integer};
+        {"Int", swanc::thir::TypeCategory::Integer};
     assert(Generator::run(typed, source, generated).ready());
     assert(generated.functions.empty());
 }

@@ -1,4 +1,4 @@
-#include "argonc/ir/IR.hpp"
+#include "swanc/ir/IR.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace argonc::ir {
+namespace swanc::ir {
 namespace {
 
 Type makeType(TypeKind kind, const std::string& name) {
@@ -1965,7 +1965,7 @@ GenerationResult IRGenerator::generate(
     }
 
     FunctionBuilder initializer(
-        "__argon_module_init",
+        "__swan_module_init",
         makeType(TypeKind::Void, "void"),
         false,
         false,
@@ -2609,4 +2609,4 @@ const char* typeKindName(TypeKind kind) noexcept {
     return "unknown";
 }
 
-} // namespace argonc::ir
+} // namespace swanc::ir

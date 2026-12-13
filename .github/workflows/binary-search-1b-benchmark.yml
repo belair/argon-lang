@@ -8,7 +8,7 @@ on:
       - ".github/workflows/binary-search-1b-benchmark.yml"
       - "src/**"
       - "runtime/**"
-      - "tools/argonc.cpp"
+      - "tools/swanc.cpp"
   push:
     branches: [main]
     paths:
@@ -16,7 +16,7 @@ on:
       - ".github/workflows/binary-search-1b-benchmark.yml"
       - "src/**"
       - "runtime/**"
-      - "tools/argonc.cpp"
+      - "tools/swanc.cpp"
 
 permissions:
   contents: read
@@ -45,10 +45,10 @@ jobs:
         with:
           swift-version: "6.1"
 
-      - name: Build Argon compiler
+      - name: Build Swan compiler
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target argonc --parallel 2
+          cmake --build build --target swanc --parallel 2
 
       - name: Compile all implementations and measure compile plus link
         shell: bash
@@ -77,7 +77,7 @@ jobs:
             test -s "build/binary-search-results/$key.compile_seconds"
           }
 
-          measure_compile argon ./build/argonc -O2 benchmarks/binary_search_1b.argon -o build/binary_search_argon
+          measure_compile swan ./build/swanc -O2 benchmarks/binary_search_1b.swan -o build/binary_search_swan
           measure_compile rust rustc --edition=2021 -C opt-level=3 -C codegen-units=1 benchmarks/binary_search_1b.rs -o build/binary_search_rust
           measure_compile go go build -trimpath -ldflags="-s -w" -o build/binary_search_go benchmarks/binary_search_1b.go
           measure_compile cpp clang++ -std=c++20 -O3 -DNDEBUG benchmarks/binary_search_1b.cpp -o build/binary_search_cpp
@@ -98,7 +98,7 @@ jobs:
 
           root = Path("build/binary-search-results")
           programs = [
-              ("Argon", "argon", "build/binary_search_argon"),
+              ("Swan", "swan", "build/binary_search_swan"),
               ("Go", "go", "build/binary_search_go"),
               ("Rust", "rust", "build/binary_search_rust"),
               ("C++", "cpp", "build/binary_search_cpp"),
@@ -106,7 +106,7 @@ jobs:
               ("Swift", "swift", "build/binary_search_swift"),
           ]
 
-          # Count compiler implementation LOC, not Argon-language fixture files.
+          # Count compiler implementation LOC, not Swan-language fixture files.
           tracked = [
               Path(p.decode("utf-8"))
               for p in subprocess.check_output(
@@ -148,7 +148,7 @@ jobs:
 
           compiler_loc = count_loc(compiler_paths)
           runtime_loc = count_loc(runtime_paths)
-          argon_loc = {
+          swan_loc = {
               "scope": "tracked C/C++ compiler implementation files in src/, include/, tools/, plus runtime/ separately",
               "compiler": compiler_loc,
               "runtime": runtime_loc,
@@ -224,7 +224,7 @@ jobs:
               "timing_unit": "seconds",
               "memory_unit": "MiB RSS sampled from /proc every 1 ms",
               "compilation_aggregation": "median of five compile+link samples after one unreported warm-up",
-              "argon_lines_of_code": argon_loc,
+              "swan_lines_of_code": swan_loc,
               "results": all_results,
               "winners": {k: v["language"] for k, v in winners.items()},
           }
@@ -245,11 +245,11 @@ jobs:
               "## WINNER — LOWEST OBSERVED MEMORY",
               f"# {winners['lowest_memory']['language']} — {winners['lowest_memory']['lowest_rss_mib_median']:.2f} MiB",
               "",
-              "## Argon compiler source size",
+              "## Swan compiler source size",
               "",
-              f"- **Compiler implementation:** {argon_loc['compiler']['code_lines']:,} code lines across {argon_loc['compiler']['files']} tracked C/C++ source and header files ({argon_loc['compiler']['physical_lines']:,} physical lines).",
-              f"- **Runtime support:** {argon_loc['runtime']['code_lines']:,} code lines across {argon_loc['runtime']['files']} files ({argon_loc['runtime']['physical_lines']:,} physical lines).",
-              f"- **Compiler + runtime total:** {argon_loc['combined']['code_lines']:,} code lines across {argon_loc['combined']['files']} files ({argon_loc['combined']['physical_lines']:,} physical lines).",
+              f"- **Compiler implementation:** {swan_loc['compiler']['code_lines']:,} code lines across {swan_loc['compiler']['files']} tracked C/C++ source and header files ({swan_loc['compiler']['physical_lines']:,} physical lines).",
+              f"- **Runtime support:** {swan_loc['runtime']['code_lines']:,} code lines across {swan_loc['runtime']['files']} files ({swan_loc['runtime']['physical_lines']:,} physical lines).",
+              f"- **Compiler + runtime total:** {swan_loc['combined']['code_lines']:,} code lines across {swan_loc['combined']['files']} files ({swan_loc['combined']['physical_lines']:,} physical lines).",
               "",
               "Compiler LOC includes src/, include/, and tools/. Runtime is reported separately and in the combined total. Counts exclude blank lines and full-line comments; generated files, dependencies, tests, and benchmarks are excluded.",
               "",
@@ -281,6 +281,6 @@ jobs:
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
-          name: argon-1b-binary-search-comparison
+          name: swan-1b-binary-search-comparison
           path: build/binary-search-results/comparison.*
           if-no-files-found: error

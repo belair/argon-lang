@@ -1,11 +1,11 @@
-#include "argonc/semantic/TraitResolution.hpp"
-#include "argonc/parser/AST.hpp"
+#include "swanc/semantic/TraitResolution.hpp"
+#include "swanc/parser/AST.hpp"
 
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
-namespace argonc::semantic {
+namespace swanc::semantic {
 namespace {
 std::string trim(const std::string& value) {
     const auto first = value.find_first_not_of(" \t\n");
@@ -179,4 +179,4 @@ TraitResolutionResult TraitResolver::run(const SemanticModel& model) {
     return result;
 }
 
-} // namespace argonc::semantic
+} // namespace swanc::semantic

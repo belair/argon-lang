@@ -1,4 +1,4 @@
-#include "argonc/frontend/ModuleResolver.hpp"
+#include "swanc/frontend/ModuleResolver.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -7,7 +7,7 @@
 
 #include <stdexcept>
 
-namespace argonc::frontend {
+namespace swanc::frontend {
 
 SourceFileId SourceManager::addSource(
     std::string name,
@@ -79,9 +79,9 @@ pipeline::StageResult SourceManager::run() {
     return result;
 }
 
-} // namespace argonc::frontend
+} // namespace swanc::frontend
 
-namespace argonc::frontend {
+namespace swanc::frontend {
 
 ModuleResolver::ModuleResolver(const SourceManager& sources) noexcept
     : sources_(sources) {}
@@ -99,7 +99,7 @@ std::string ModuleResolver::normalizeModuleName(const std::string& input) {
     }
     if (prefix != 0) name.erase(0, prefix);
     if (name.size() >= 6 &&
-        name.compare(name.size() - 6, 6, ".argon") == 0) {
+        name.compare(name.size() - 6, 6, ".swan") == 0) {
         name.resize(name.size() - 6);
     }
     return name;
@@ -239,4 +239,4 @@ pipeline::StageResult ModuleResolver::run() {
     return result;
 }
 
-} // namespace argonc::frontend
+} // namespace swanc::frontend

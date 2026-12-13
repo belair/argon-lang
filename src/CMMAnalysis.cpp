@@ -1,11 +1,11 @@
-#include "argonc/cmm/CMM.hpp"
+#include "swanc/cmm/CMM.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
 
-namespace argonc::cmm {
+namespace swanc::cmm {
 namespace {
 
 LocalFacts* findFacts(FunctionFacts& function, mir::LocalId id) {
@@ -1032,4 +1032,4 @@ void AggregateLayout::run(const mir::Module& module, AnalysisResult& result) {
     }
 }
 
-} // namespace argonc::cmm
+} // namespace swanc::cmm

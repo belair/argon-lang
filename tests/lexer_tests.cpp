@@ -1,11 +1,11 @@
-#include "argonc/Lexer.hpp"
+#include "swanc/Lexer.hpp"
 
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
 
-using argonc::TokenKind;
+using swanc::TokenKind;
 
 static void require(bool condition, int line) {
     if (!condition) {
@@ -15,14 +15,14 @@ static void require(bool condition, int line) {
 }
 #define CHECK(condition) require((condition), __LINE__)
 
-static std::vector<TokenKind> kinds(const argonc::LexResult& result) {
+static std::vector<TokenKind> kinds(const swanc::LexResult& result) {
     std::vector<TokenKind> resultKinds;
     for (const auto& token : result.tokens) resultKinds.push_back(token.kind);
     return resultKinds;
 }
 
-static void testArgonKeywords() {
-    argonc::Lexer lexer(
+static void testSwanKeywords() {
+    swanc::Lexer lexer(
         "fn return async await let var const struct enum root class if else "
         "match case guard for while in break continue as is upto true false "
         "none pass try init deinit null throw rethrow catch then alloc public "
@@ -49,11 +49,11 @@ static void testArgonKeywords() {
 }
 
 static void testThreadFunctionKeywordBoundaries() {
-    argonc::Lexer lexer("fn-thread thread_fn fn-threaded\n");
+    swanc::Lexer lexer("fn-thread thread_fn fn-threaded\n");
     const auto result = lexer.tokenize();
     CHECK(result.ok());
 
-    std::vector<const argonc::Token*> tokens;
+    std::vector<const swanc::Token*> tokens;
     for (const auto& token : result.tokens) {
         if (token.kind != TokenKind::Newline && token.kind != TokenKind::EndOfFile)
             tokens.push_back(&token);
@@ -68,7 +68,7 @@ static void testThreadFunctionKeywordBoundaries() {
 }
 
 static void testIndentationAndNewlines() {
-    argonc::Lexer lexer(
+    swanc::Lexer lexer(
         "fn main()\n"
         "    let count int = 1\n"
         "    if count > 0\n"
@@ -88,7 +88,7 @@ static void testIndentationAndNewlines() {
 }
 
 static void testWhitespaceTypeAnnotationsAndOperators() {
-    argonc::Lexer lexer(
+    swanc::Lexer lexer(
         "let age int = 13\n"
         "fn add(a int, b int) -> int\n"
         "    return a + b * 2\n"
@@ -110,7 +110,7 @@ static void testWhitespaceTypeAnnotationsAndOperators() {
 }
 
 static void testFalseAliasesAndNull() {
-    argonc::Lexer lexer("true false none ? null\n");
+    swanc::Lexer lexer("true false none ? null\n");
     const auto result = lexer.tokenize();
     CHECK(result.ok());
     const auto tokens = kinds(result);
@@ -122,19 +122,19 @@ static void testFalseAliasesAndNull() {
 }
 
 static void testColonAndBracesAreRejected() {
-    argonc::Lexer colon("fn: main()");
+    swanc::Lexer colon("fn: main()");
     const auto colonResult = colon.tokenize();
     CHECK(!colonResult.ok());
     CHECK(!colonResult.errors.empty());
 
-    argonc::Lexer braces("fn main() { }");
+    swanc::Lexer braces("fn main() { }");
     const auto braceResult = braces.tokenize();
     CHECK(!braceResult.ok());
     CHECK(braceResult.errors.size() == 2);
 }
 
 static void testArraysAndNestedCalls() {
-    argonc::Lexer lexer("let values = [1, [2, 3], item[0]]\n");
+    swanc::Lexer lexer("let values = [1, [2, 3], item[0]]\n");
     const auto result = lexer.tokenize();
     CHECK(result.ok());
     std::size_t leftBrackets = 0;
@@ -147,23 +147,23 @@ static void testArraysAndNestedCalls() {
 }
 
 static void testMalformedInputAndUtf8() {
-    argonc::Lexer number("let value = 1__2\n");
+    swanc::Lexer number("let value = 1__2\n");
     CHECK(!number.tokenize().ok());
 
     std::string invalid = "let value = ";
     invalid.push_back(static_cast<char>(0xC3));
-    argonc::Lexer utf8(invalid);
+    swanc::Lexer utf8(invalid);
     CHECK(!utf8.tokenize().ok());
 }
 
 static void testEmptyAndFinalDedent() {
-    argonc::Lexer empty("");
+    swanc::Lexer empty("");
     const auto emptyResult = empty.tokenize();
     CHECK(emptyResult.ok());
     CHECK(emptyResult.tokens.size() == 1);
     CHECK(emptyResult.tokens.front().kind == TokenKind::EndOfFile);
 
-    argonc::Lexer nested("if true\n    if true\n        pass");
+    swanc::Lexer nested("if true\n    if true\n        pass");
     const auto nestedResult = nested.tokenize();
     CHECK(nestedResult.ok());
     CHECK(nestedResult.tokens.back().kind == TokenKind::EndOfFile);
@@ -171,7 +171,7 @@ static void testEmptyAndFinalDedent() {
 }
 
 static void testUnterminatedMultilineBlockCommentTokenOrder() {
-    argonc::Lexer lexer("|/*\n");
+    swanc::Lexer lexer("|/*\n");
     const auto result = lexer.tokenize();
     CHECK(!result.ok());
     CHECK(!result.errors.empty());
@@ -188,7 +188,7 @@ static void testUnterminatedMultilineBlockCommentTokenOrder() {
 }
 
 int main() {
-    testArgonKeywords();
+    testSwanKeywords();
     testThreadFunctionKeywordBoundaries();
     testIndentationAndNewlines();
     testWhitespaceTypeAnnotationsAndOperators();
