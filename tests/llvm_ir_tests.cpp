@@ -232,7 +232,7 @@ int main() {
     assert(generatedEntry.ok());
     bool sawDefaultMainContext = false;
     bool sawDefaultMainCleanup = false;
-    bool sawInferredUiCapability = false;
+    bool sawNoImplicitCapabilities = false;
     auto* loweredMain = generatedEntry.module->getFunction("main");
     assert(loweredMain);
     for (const auto& block : *loweredMain) {
@@ -242,16 +242,11 @@ int main() {
             const auto name = call->getCalledFunction()->getName();
             sawDefaultMainContext |= name == "swan_runtime_generated_main_enter";
             sawDefaultMainCleanup |= name == "swan_runtime_generated_main_leave";
-            if (name == "swan_runtime_generated_main_enter" &&
-                call->arg_size() == 1) {
-                const auto* capabilityMask =
-                    llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(0));
-                sawInferredUiCapability |= capabilityMask &&
-                    capabilityMask->getZExtValue() == 16ULL;
-            }
+            if (name == "swan_runtime_generated_main_enter")
+                sawNoImplicitCapabilities |= call->arg_empty();
         }
     }
-    assert(sawDefaultMainContext && sawDefaultMainCleanup && sawInferredUiCapability);
+    assert(sawDefaultMainContext && sawDefaultMainCleanup && sawNoImplicitCapabilities);
 
     ir::Module builtinSource;
     builtinSource.name = "builtin.runtime.test";
