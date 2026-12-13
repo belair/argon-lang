@@ -4,6 +4,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -17,6 +19,11 @@
 #include <vector>
 
 namespace {
+struct alignas(std::max_align_t) RuntimeAllocationHeader {
+    uint64_t size;
+    uint64_t magic;
+};
+constexpr uint64_t RuntimeAllocationMagic = UINT64_C(0x5357414E414C4C4F);
 struct CleanupEntry { SwanRuntimeCleanup callback; void* data; };
 struct CallbackEntry { SwanRuntimeCallback callback; void* data; };
 
@@ -352,6 +359,35 @@ extern "C" void swan_runtime_clear_error(SwanRuntimeContext* context) {
     if (!context) return;
     std::lock_guard<std::mutex> lock(context->mutex);
     context->error = {};
+}
+
+extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes) {
+    if (!context || bytes > static_cast<uint64_t>(
+        std::numeric_limits<size_t>::max() - sizeof(RuntimeAllocationHeader))) return nullptr;
+    if (!swan_runtime_reserve_memory(context, bytes)) return nullptr;
+    const size_t total = sizeof(RuntimeAllocationHeader) + static_cast<size_t>(bytes);
+    auto* header = static_cast<RuntimeAllocationHeader*>(std::malloc(total));
+    if (!header) {
+        swan_runtime_release_memory(context, bytes);
+        setError(context, SWAN_RUNTIME_ERROR_HOST, "Runtime allocation failed", 0, 0);
+        return nullptr;
+    }
+    header->size = bytes;
+    header->magic = RuntimeAllocationMagic;
+    return header + 1;
+}
+
+extern "C" void swan_runtime_free(SwanRuntimeContext* context, void* allocation) {
+    if (!context || !allocation) return;
+    auto* header = static_cast<RuntimeAllocationHeader*>(allocation) - 1;
+    if (header->magic != RuntimeAllocationMagic) {
+        setError(context, SWAN_RUNTIME_ERROR_HOST, "Invalid runtime allocation handle", 0, 0);
+        return;
+    }
+    const uint64_t bytes = header->size;
+    header->magic = 0;
+    swan_runtime_release_memory(context, bytes);
+    std::free(header);
 }
 
 extern "C" int32_t swan_runtime_reserve_memory(SwanRuntimeContext* context, uint64_t bytes) {
