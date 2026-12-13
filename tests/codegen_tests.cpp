@@ -4,7 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <string>\n#include <utility>
+#include <string>
+#include <utility>
 
 #ifndef SWAN_COMPILER_PATH
 #define SWAN_COMPILER_PATH "clang"
