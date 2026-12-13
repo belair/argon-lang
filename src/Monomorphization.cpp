@@ -41,8 +41,13 @@ ir::Type subType(ir::Type t,const Substitutions& map) {
     }
     if(t.name=="void"||t.name=="Void")t.kind=ir::TypeKind::Void;
     else if(t.name=="bool"||t.name=="Bool"||t.name=="Boolean")t.kind=ir::TypeKind::Bool;
-    else if(t.name=="int"||t.name=="Int"||t.name=="Integer"||t.name=="i64")t.kind=ir::TypeKind::Int;
-    else if(t.name=="float"||t.name=="Float"||t.name=="Double"||t.name=="f64")t.kind=ir::TypeKind::Float;
+    else if(t.name=="int"||t.name=="Int"||t.name=="Integer"||
+            t.name=="i8"||t.name=="i16"||t.name=="i32"||t.name=="i64"||
+            t.name=="u8"||t.name=="u16"||t.name=="u32"||t.name=="u64")
+        t.kind=ir::TypeKind::Int;
+    else if(t.name=="float"||t.name=="Float"||t.name=="Double"||
+            t.name=="f32"||t.name=="f64")
+        t.kind=ir::TypeKind::Float;
     else if(t.name=="string"||t.name=="String"||t.name=="Str"||t.name=="str")t.kind=ir::TypeKind::String;
     else if(t.name=="null"||t.name=="Null")t.kind=ir::TypeKind::Null;
     else if(t.name.size()>7&&t.name.compare(0,6,"Array<")==0&&t.name.back()=='>'){t.kind=ir::TypeKind::Array;t.name=t.name.substr(6,t.name.size()-7);}
