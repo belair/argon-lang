@@ -713,6 +713,39 @@ static void irToSilGeneration() {
     assert(preservedStores[1].storageSymbol == 304);
     assert(preservedStores[1].location.line == 18);
 
+    argonc::ir::Module overloadedSource;
+    argonc::ir::Function overloadedFunction;
+    overloadedFunction.symbol = 104;
+    overloadedFunction.name = "overloaded_operator_effect";
+    overloadedFunction.returnType = {argonc::ir::TypeKind::Int, "i64"};
+    overloadedFunction.parameters = {
+        {1, 401, "left", {argonc::ir::TypeKind::Int, "i64"}},
+        {2, 402, "right", {argonc::ir::TypeKind::Int, "i64"}}
+    };
+    argonc::ir::BasicBlock overloadedBlock;
+    overloadedBlock.id = 1;
+    overloadedBlock.name = "entry";
+    argonc::ir::Instruction overloadedBinary;
+    overloadedBinary.opcode = argonc::ir::Opcode::Binary;
+    overloadedBinary.result = 3;
+    overloadedBinary.type = {argonc::ir::TypeKind::Int, "i64"};
+    overloadedBinary.operands = {1, 2};
+    overloadedBinary.text = "+";
+    overloadedBinary.symbol = 505;
+    overloadedBlock.instructions.push_back(overloadedBinary);
+    overloadedBlock.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    overloadedBlock.terminator.value = 3;
+    overloadedFunction.blocks.push_back(overloadedBlock);
+    overloadedSource.functions.push_back(overloadedFunction);
+    Module overloadedSIL;
+    assert(Generator::run(overloadedSource, overloadedSIL).ready());
+    assert(Optimizer::run(overloadedSIL).ok());
+    assert(overloadedSIL.functions[0].blocks[0].instructions.back().sideEffect);
+    auto droppedOverloadSIL = overloadedSIL;
+    droppedOverloadSIL.functions[0].blocks[0].instructions.pop_back();
+    auto droppedOverloadIR = overloadedSource;
+    assert(!Generator::applyToIR(droppedOverloadSIL, droppedOverloadIR).ready());
+
     // Branch folding and unreachable-block removal also flow back into the
     // IR CFG consumed by MIR construction.
     argonc::ir::Module cfgSource;
