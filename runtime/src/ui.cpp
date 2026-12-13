@@ -6,6 +6,8 @@
 #include <deque>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <iterator>
 #include <string>
 #include <unordered_map>
@@ -43,6 +45,7 @@ struct View {
     swan_ui_handle textState{};
 };
 struct Context {
+    std::thread::id owner{std::this_thread::get_id()};
     swan_ui_handle next{1};
     swan_ui_handle nextState{1};
     swan_ui_handle nextTextState{1};
@@ -59,6 +62,7 @@ struct Context {
     bool pointerActive{};
 };
 std::unordered_map<swan_ui_handle, std::unique_ptr<Context>> contexts;
+std::mutex contextsMutex;
 swan_ui_handle nextContext{1};
 
 bool uiCapabilityAllowed() {
@@ -70,14 +74,20 @@ bool uiCapabilityAllowed() {
 void destroyUiContext(void* userData) {
     auto* id = static_cast<swan_ui_handle*>(userData);
     if (!id) return;
-    contexts.erase(*id);
+    {
+        std::lock_guard<std::mutex> lock(contextsMutex);
+        contexts.erase(*id);
+    }
     delete id;
 }
 
 Context *get(swan_ui_handle id) {
     if (!uiCapabilityAllowed()) return nullptr;
+    std::lock_guard<std::mutex> lock(contextsMutex);
     auto it = contexts.find(id);
-    return it == contexts.end() ? nullptr : it->second.get();
+    if (it == contexts.end() || it->second->owner != std::this_thread::get_id())
+        return nullptr;
+    return it->second.get();
 }
 View *view(Context *c, swan_ui_handle id) {
     if (!c) return nullptr;
@@ -252,9 +262,13 @@ View *hit(Context *c, View &v,float x,float y,
 extern "C" {
 swan_ui_handle swan_ui_create(void) {
     if (!uiCapabilityAllowed()) return 0;
-    const auto id=nextContext++;
+    swan_ui_handle id{};
     try {
-        contexts.emplace(id,std::make_unique<Context>());
+        auto context = std::make_unique<Context>();
+        std::lock_guard<std::mutex> lock(contextsMutex);
+        id = nextContext++;
+        if (id <= 0 || !contexts.emplace(id, std::move(context)).second)
+            return 0;
     } catch (...) {
         return 0;
     }
@@ -265,6 +279,7 @@ swan_ui_handle swan_ui_create(void) {
         if (!cleanupId ||
             !swan_runtime_add_cleanup(runtimeContext, destroyUiContext, cleanupId)) {
             delete cleanupId;
+            std::lock_guard<std::mutex> lock(contextsMutex);
             contexts.erase(id);
             return 0;
         }
@@ -273,7 +288,11 @@ swan_ui_handle swan_ui_create(void) {
 }
 void swan_ui_destroy(swan_ui_handle id) {
     if (!uiCapabilityAllowed()) return;
-    contexts.erase(id);
+    std::lock_guard<std::mutex> lock(contextsMutex);
+    auto found = contexts.find(id);
+    if (found == contexts.end() ||
+        found->second->owner != std::this_thread::get_id()) return;
+    contexts.erase(found);
 }
 swan_ui_handle swan_ui_view_create(swan_ui_handle id,int64_t kind) {
     Context *c=get(id);
