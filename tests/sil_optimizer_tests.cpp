@@ -635,6 +635,24 @@ static void irToSilGeneration() {
     assert(generated.functions[0].blocks[0].instructions[0].opcode == Opcode::Parameter);
     auto optimized = Optimizer::run(generated);
     assert(optimized.ok() && optimized.statistics.constantsFolded == 1);
+
+    // The optimized SIL result must become the downstream IR, not remain a
+    // disconnected diagnostic side product.
+    add.location.line = 9;
+    block.instructions[2].location.line = 9;
+    source.functions[0].blocks[0].instructions[2].location.line = 9;
+    assert(Generator::applyToIR(generated, source).ready());
+    assert(source.functions[0].parameters.size() == 1);
+    assert(source.functions[0].blocks.size() == 1);
+    assert(source.functions[0].blocks[0].instructions.size() == 1);
+    const auto& materialized = source.functions[0].blocks[0].instructions.front();
+    assert(materialized.opcode == argonc::ir::Opcode::Constant);
+    assert(materialized.result == 4);
+    assert(materialized.text == "42");
+    assert(materialized.location.line == 9);
+    assert(source.functions[0].blocks[0].terminator.value == 4);
+    argonc::ir::Verifier irVerifier;
+    assert(irVerifier.verify(source).empty());
 }
 
 
