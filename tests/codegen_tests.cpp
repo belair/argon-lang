@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <string>
+#include <string>\n#include <utility>
 
 #ifndef BASIC_C_COMPILER_PATH
 #define BASIC_C_COMPILER_PATH "clang"
@@ -622,6 +622,34 @@ int main() {
     assert(escapingArrayResult.source.empty());
     assert(escapingArrayResult.diagnostics.front().message.find(
         "stack-backed") != std::string::npos);
+
+    argonc::ir::Module unsignedPrinting;
+    argonc::ir::Function unsignedMain;
+    unsignedMain.symbol = 1;
+    unsignedMain.name = "main";
+    unsignedMain.returnType = {argonc::ir::TypeKind::Void, "void"};
+    argonc::ir::BasicBlock unsignedEntry;
+    unsignedEntry.id = 1;
+    unsignedEntry.name = "entry";
+    argonc::ir::Instruction unsignedValue;
+    unsignedValue.opcode = argonc::ir::Opcode::Constant;
+    unsignedValue.result = 1;
+    unsignedValue.type = {argonc::ir::TypeKind::Int, "u64"};
+    unsignedValue.text = "18446744073709551615";
+    unsignedEntry.instructions.push_back(unsignedValue);
+    argonc::ir::Instruction printUnsigned;
+    printUnsigned.opcode = argonc::ir::Opcode::Call;
+    printUnsigned.type = {argonc::ir::TypeKind::Void, "void"};
+    printUnsigned.operands = {1};
+    printUnsigned.text = "println";
+    unsignedEntry.instructions.push_back(printUnsigned);
+    unsignedEntry.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    unsignedMain.blocks.push_back(std::move(unsignedEntry));
+    unsignedPrinting.functions.push_back(std::move(unsignedMain));
+    const auto unsignedC = argonc::codegen::CBackend{}.generate(unsignedPrinting);
+    assert(unsignedC.ok());
+    assert(unsignedC.source.find("%llu") != std::string::npos);
+    assert(unsignedC.source.find("(unsigned long long)") != std::string::npos);
 
     return 0;
 }
