@@ -1231,6 +1231,8 @@ Result CBackend::generate(const ir::Module& module) const {
         << "extern void swan_runtime_destroy(SwanRuntimeContext *);\n"
         << "extern SwanRuntimeContext *swan_runtime_set_current(SwanRuntimeContext *);\n"
         << "extern SwanRuntimeContext *swan_runtime_current(void);\n"
+        << "extern SwanRuntimeContext *swan_runtime_generated_main_enter_with_capabilities(uint64_t);\n"
+        << "extern void swan_runtime_generated_main_leave(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_check(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_task_enter(SwanRuntimeContext *);\n"
         << "extern void swan_runtime_task_leave(SwanRuntimeContext *);\n"
@@ -1353,13 +1355,17 @@ Result CBackend::generate(const ir::Module& module) const {
         if (!function.isGenericTemplate && function.name == "main") { mainFunction = &function; break; }
     }
     if (mainFunction) {
+        const bool requiresUiCapability =
+            std::find(module.imports.begin(), module.imports.end(), "swanui") !=
+            module.imports.end();
+        const std::uint64_t defaultCapabilities = requiresUiCapability ? (UINT64_C(1) << 4) : 0;
         out << "int main(void) {\n"
             << "    SwanRuntimeContext *swan_previous_context = swan_runtime_current();\n"
             << "    SwanRuntimeContext *swan_owned_context = NULL;\n"
             << "    if (!swan_previous_context) {\n"
-            << "        swan_owned_context = swan_runtime_create(NULL);\n"
+            << "        swan_owned_context = swan_runtime_generated_main_enter_with_capabilities("
+            << defaultCapabilities << "ULL);\n"
             << "        if (!swan_owned_context) return 70;\n"
-            << "        swan_runtime_set_current(swan_owned_context);\n"
             << "    }\n"
             << "    int swan_exit_code = 0;\n";
         if (effectiveReturnType(*mainFunction).kind == ir::TypeKind::Void)
@@ -1371,8 +1377,7 @@ Result CBackend::generate(const ir::Module& module) const {
             << "    if (swan_execution_context && !swan_runtime_check(swan_execution_context)) "
             << "swan_exit_code = 70;\n"
             << "    if (swan_owned_context) {\n"
-            << "        swan_runtime_set_current(swan_previous_context);\n"
-            << "        swan_runtime_destroy(swan_owned_context);\n"
+            << "        swan_runtime_generated_main_leave(swan_owned_context);\n"
             << "    }\n"
             << "    return swan_exit_code;\n"
             << "}\n";
