@@ -1,0 +1,212 @@
+{
+  "scopeName": "source.argon",
+  "name": "Argon",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#functions"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.argon",
+          "begin": "//",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.argon",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.argon",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.argon"
+            }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.argon"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.argon",
+              "match": "\\\\(?:[\\\\\"'nrt0]|u\\\\{[0-9A-Fa-f]+\\\\})"
+            },
+            {
+              "name": "constant.character.escape.argon",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.argon",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.argon",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.argon",
+          "match": "\\b[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)\\b"
+        },
+        {
+          "name": "constant.numeric.integer.argon",
+          "match": "\\b(?:0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|[0-9](?:_?[0-9])*)\\b"
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "storage.type.attribute.argon",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.argon",
+          "match": "\\b(?:if|else|while|for|in|match|return|break|continue|loop|defer)\\b"
+        },
+        {
+          "name": "keyword.declaration.argon",
+          "match": "\\b(?:fn|let|var|const|struct|enum|trait|impl|type|module|mod|import|from|as|use|pub|extern)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.argon",
+          "match": "\\b(?:and|or|not)\\b|&&|\\|\\|"
+        },
+        {
+          "name": "constant.language.boolean.argon",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.argon",
+          "match": "\\b(?:null|none|None)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.argon",
+          "match": "\\b(?:Bool|Boolean|Char|String|Str|Byte|Int|Int8|Int16|Int32|Int64|UInt|UInt8|UInt16|UInt32|UInt64|Float|Float32|Float64|Double|Unit|Void|Never|Array|Slice|Option|Result|Map|Set)\\b"
+        },
+        {
+          "name": "entity.name.type.argon",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.argon",
+          "match": "\\b(?:Self|self|super)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.argon",
+          "match": "(?<=\\bfn\\s)[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "support.function.builtin.argon",
+          "match": "\\b(?:print|println|len|assert|panic|alloc|free|clone|drop)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.argon",
+          "match": "(?:\\+=|-=|\\*=|/=|%=|=(?!=))"
+        },
+        {
+          "name": "keyword.operator.comparison.argon",
+          "match": "(?:==|!=|<=|>=|<|>)"
+        },
+        {
+          "name": "keyword.operator.arithmetic.argon",
+          "match": "(?:\\+|-|\\*|/|%|\\*\\*)"
+        },
+        {
+          "name": "keyword.operator.bitwise.argon",
+          "match": "(?:&|\\||\\^|~|<<|>>)"
+        },
+        {
+          "name": "keyword.operator.other.argon",
+          "match": "(?:!|\\?|->|=>|\\.\\.)"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.argon",
+          "match": "[,;:]"
+        },
+        {
+          "name": "punctuation.accessor.argon",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.section.group.begin.argon",
+          "match": "[({\\[]"
+        },
+        {
+          "name": "punctuation.section.group.end.argon",
+          "match": "[)}\\]]"
+        }
+      ]
+    }
+  }
+}

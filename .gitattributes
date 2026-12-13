@@ -1,0 +1,4 @@
+# Argon source files use the Argon language classification once GitHub Linguist
+# includes the language. Until upstream support is deployed, GitHub may continue
+# to classify .argon files as plain text.
+*.argon linguist-language=Argon
