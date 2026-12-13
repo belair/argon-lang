@@ -299,7 +299,10 @@ int main() {
     const auto permittedUi = swan_ui_create();
     assert(permittedUi != 0);
     assert(swan_ui_view_create(permittedUi, SWAN_UI_VIEW) != 0);
-    swan_ui_destroy(permittedUi);
     swan_runtime_set_current(nullptr);
+    // Runtime teardown automatically releases UI contexts registered by the
+    // active run, even when the host omitted an explicit swan_ui_destroy.
     swan_runtime_destroy(allowedUi);
+    assert(swan_ui_view_create(permittedUi, SWAN_UI_VIEW) == 0);
+    swan_ui_destroy(permittedUi);
 }
