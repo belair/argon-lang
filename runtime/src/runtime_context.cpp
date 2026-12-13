@@ -1,0 +1,357 @@
+#include "swan/runtime.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <limits>
+#include <mutex>
+#include <new>
+#include <thread>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace {
+struct CleanupEntry { SwanRuntimeCleanup callback; void* data; };
+struct CallbackEntry { SwanRuntimeCallback callback; void* data; };
+
+uint64_t defaultClock(void*) {
+    using Clock = std::chrono::steady_clock;
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        Clock::now().time_since_epoch()).count());
+}
+template <size_t N>
+void copyText(char (&destination)[N], const char* source) {
+    if (!source) source = "";
+    std::strncpy(destination, source, N - 1);
+    destination[N - 1] = '\0';
+}
+}
+
+struct SwanRuntimeContext {
+    SwanRuntimeConfig config{};
+    std::thread::id owner;
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> destroying{false};
+    std::atomic<uint64_t> steps{0};
+    std::atomic<uint64_t> reserved{0};
+    std::atomic<uint64_t> peakReserved{0};
+    std::atomic<uint64_t> callbacksRejected{0};
+    std::atomic<uint64_t> callbacksExecuted{0};
+    std::atomic<uint64_t> errors{0};
+    std::atomic<uint64_t> randomState{0};
+    uint64_t startedAt{0};
+    mutable std::mutex mutex;
+    std::vector<CleanupEntry> cleanups;
+    std::deque<CallbackEntry> callbacks;
+    std::unordered_map<std::thread::id, std::vector<SwanRuntimeFrame>> frames;
+    SwanRuntimeError error{};
+    SwanRuntimeLogHandler logHandler{nullptr};
+    void* logUserData{nullptr};
+
+    uint64_t now() const {
+        return (config.clock ? config.clock : defaultClock)(config.clock_user_data);
+    }
+};
+
+namespace {
+void updatePeak(std::atomic<uint64_t>& peak, uint64_t value) {
+    uint64_t current = peak.load(std::memory_order_relaxed);
+    while (current < value && !peak.compare_exchange_weak(
+        current, value, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+}
+
+void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
+              uint32_t line, uint32_t column) {
+    if (!context || kind == SWAN_RUNTIME_ERROR_NONE) return;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    context->error = {};
+    context->error.kind = kind;
+    context->error.line = line;
+    context->error.column = column;
+    copyText(context->error.message, message);
+    const auto found = context->frames.find(std::this_thread::get_id());
+    if (found != context->frames.end()) {
+        const auto& stack = found->second;
+        const size_t count = std::min(stack.size(), size_t{32});
+        context->error.frame_count = static_cast<uint32_t>(count);
+        for (size_t i = 0; i < count; ++i)
+            context->error.frames[i] = stack[stack.size() - count + i];
+    }
+    context->errors.fetch_add(1, std::memory_order_relaxed);
+}
+}
+
+extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* config) {
+    auto* context = new (std::nothrow) SwanRuntimeContext();
+    if (!context) return nullptr;
+    if (config) context->config = *config;
+    if (context->config.max_pending_callbacks == 0)
+        context->config.max_pending_callbacks = 1024;
+    context->owner = std::this_thread::get_id();
+    context->startedAt = context->now();
+    context->randomState.store(context->config.random_seed ?
+        context->config.random_seed : UINT64_C(0x9e3779b97f4a7c15),
+        std::memory_order_relaxed);
+    return context;
+}
+
+extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
+    if (!context) return;
+    context->destroying.store(true, std::memory_order_release);
+    context->cancelled.store(true, std::memory_order_release);
+    std::vector<CleanupEntry> cleanups;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        cleanups.swap(context->cleanups);
+        context->callbacks.clear();
+        context->frames.clear();
+    }
+    for (auto it = cleanups.rbegin(); it != cleanups.rend(); ++it) {
+        try { if (it->callback) it->callback(it->data); }
+        catch (...) { /* Teardown must continue even if a host finalizer fails. */ }
+    }
+    delete context;
+}
+
+extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
+                                               SwanRuntimeCleanup cleanup, void* userData) {
+    if (!context || !cleanup || context->destroying.load(std::memory_order_acquire)) return 0;
+    try {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        if (context->destroying.load(std::memory_order_relaxed)) return 0;
+        context->cleanups.push_back({cleanup, userData});
+        return 1;
+    } catch (...) {
+        setError(context, SWAN_RUNTIME_ERROR_HOST, "Unable to register cleanup callback", 0, 0);
+        return 0;
+    }
+}
+
+extern "C" void swan_runtime_cancel(SwanRuntimeContext* context) {
+    if (context) context->cancelled.store(true, std::memory_order_release);
+}
+extern "C" int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context) {
+    return context && context->cancelled.load(std::memory_order_acquire) ? 1 : 0;
+}
+
+extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
+    if (!context) return 0;
+    if (context->cancelled.load(std::memory_order_acquire)) {
+        setError(context, SWAN_RUNTIME_ERROR_CANCELLED, "Execution cancelled", 0, 0);
+        return 0;
+    }
+    if (context->config.timeout_ns &&
+        context->now() - context->startedAt >= context->config.timeout_ns) {
+        context->cancelled.store(true, std::memory_order_release);
+        setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
+        return 0;
+    }
+    return 1;
+}
+
+extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t amount) {
+    if (!context || !swan_runtime_check(context)) return 0;
+    if (!context->config.max_steps) {
+        context->steps.fetch_add(amount, std::memory_order_relaxed);
+        return 1;
+    }
+    uint64_t current = context->steps.load(std::memory_order_relaxed);
+    for (;;) {
+        if (amount > context->config.max_steps - std::min(current, context->config.max_steps)) {
+            setError(context, SWAN_RUNTIME_ERROR_STEP_LIMIT, "Instruction budget exhausted", 0, 0);
+            context->cancelled.store(true, std::memory_order_release);
+            return 0;
+        }
+        if (context->steps.compare_exchange_weak(current, current + amount,
+            std::memory_order_relaxed, std::memory_order_relaxed)) return 1;
+    }
+}
+
+extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
+    const char* functionName, const char* fileName, uint32_t line, uint32_t column) {
+    if (!context || !swan_runtime_check(context)) return 0;
+    try {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        auto& stack = context->frames[std::this_thread::get_id()];
+        if (context->config.max_stack_depth && stack.size() >= context->config.max_stack_depth) {
+            setError(context, SWAN_RUNTIME_ERROR_STACK_LIMIT, "Maximum call depth exceeded", line, column);
+            context->cancelled.store(true, std::memory_order_release);
+            return 0;
+        }
+        SwanRuntimeFrame frame{};
+        copyText(frame.function_name, functionName);
+        copyText(frame.file_name, fileName);
+        frame.line = line;
+        frame.column = column;
+        stack.push_back(frame);
+        return 1;
+    } catch (...) {
+        setError(context, SWAN_RUNTIME_ERROR_HOST, "Unable to record call frame", line, column);
+        return 0;
+    }
+}
+
+extern "C" void swan_runtime_leave_frame(SwanRuntimeContext* context) {
+    if (!context) return;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    auto found = context->frames.find(std::this_thread::get_id());
+    if (found == context->frames.end() || found->second.empty()) return;
+    found->second.pop_back();
+    if (found->second.empty()) context->frames.erase(found);
+}
+
+extern "C" void swan_runtime_set_error(SwanRuntimeContext* context, int32_t kind,
+    const char* message, uint32_t line, uint32_t column) {
+    setError(context, kind, message, line, column);
+}
+extern "C" int32_t swan_runtime_get_error(SwanRuntimeContext* context, SwanRuntimeError* output) {
+    if (!context || !output) return 0;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    *output = context->error;
+    return output->kind != SWAN_RUNTIME_ERROR_NONE;
+}
+extern "C" void swan_runtime_clear_error(SwanRuntimeContext* context) {
+    if (!context) return;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    context->error = {};
+}
+
+extern "C" int32_t swan_runtime_reserve_memory(SwanRuntimeContext* context, uint64_t bytes) {
+    if (!context || !swan_runtime_check(context)) return 0;
+    uint64_t current = context->reserved.load(std::memory_order_relaxed);
+    for (;;) {
+        if (bytes > std::numeric_limits<uint64_t>::max() - current ||
+            (context->config.max_heap_bytes &&
+             bytes > context->config.max_heap_bytes - std::min(current, context->config.max_heap_bytes))) {
+            setError(context, SWAN_RUNTIME_ERROR_MEMORY_LIMIT, "Runtime heap quota exceeded", 0, 0);
+            return 0;
+        }
+        if (context->reserved.compare_exchange_weak(current, current + bytes,
+            std::memory_order_relaxed, std::memory_order_relaxed)) {
+            updatePeak(context->peakReserved, current + bytes);
+            return 1;
+        }
+    }
+}
+extern "C" void swan_runtime_release_memory(SwanRuntimeContext* context, uint64_t bytes) {
+    if (!context) return;
+    uint64_t current = context->reserved.load(std::memory_order_relaxed);
+    for (;;) {
+        const uint64_t next = bytes >= current ? 0 : current - bytes;
+        if (context->reserved.compare_exchange_weak(current, next,
+            std::memory_order_relaxed, std::memory_order_relaxed)) return;
+    }
+}
+
+extern "C" int32_t swan_runtime_has_capability(SwanRuntimeContext* context, uint64_t capability) {
+    return context && capability && (context->config.capabilities & capability) == capability;
+}
+extern "C" int32_t swan_runtime_require_capability(SwanRuntimeContext* context, uint64_t capability) {
+    if (swan_runtime_has_capability(context, capability)) return 1;
+    setError(context, SWAN_RUNTIME_ERROR_CAPABILITY, "Required host capability was not granted", 0, 0);
+    return 0;
+}
+
+extern "C" int32_t swan_runtime_enqueue(SwanRuntimeContext* context,
+    SwanRuntimeCallback callback, void* userData) {
+    if (!context || !callback || context->destroying.load(std::memory_order_acquire)) return 0;
+    try {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        if (context->callbacks.size() >= context->config.max_pending_callbacks) {
+            context->callbacksRejected.fetch_add(1, std::memory_order_relaxed);
+            setError(context, SWAN_RUNTIME_ERROR_QUEUE_FULL, "Host callback queue is full", 0, 0);
+            return 0;
+        }
+        context->callbacks.push_back({callback, userData});
+        return 1;
+    } catch (...) {
+        context->callbacksRejected.fetch_add(1, std::memory_order_relaxed);
+        setError(context, SWAN_RUNTIME_ERROR_HOST, "Unable to enqueue host callback", 0, 0);
+        return 0;
+    }
+}
+
+extern "C" uint64_t swan_runtime_drain(SwanRuntimeContext* context, uint64_t maximum) {
+    if (!context || context->owner != std::this_thread::get_id()) return 0;
+    uint64_t count = 0;
+    while (!maximum || count < maximum) {
+        CallbackEntry entry{};
+        {
+            std::lock_guard<std::mutex> lock(context->mutex);
+            if (context->callbacks.empty()) break;
+            entry = context->callbacks.front();
+            context->callbacks.pop_front();
+        }
+        try {
+            entry.callback(entry.data);
+            context->callbacksExecuted.fetch_add(1, std::memory_order_relaxed);
+        } catch (...) {
+            setError(context, SWAN_RUNTIME_ERROR_HOST, "Host callback threw an exception", 0, 0);
+        }
+        ++count;
+    }
+    return count;
+}
+
+extern "C" void swan_runtime_set_log_handler(SwanRuntimeContext* context,
+    SwanRuntimeLogHandler handler, void* userData) {
+    if (!context) return;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    context->logHandler = handler;
+    context->logUserData = userData;
+}
+extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* message) {
+    if (!context || !message) return;
+    SwanRuntimeLogHandler handler;
+    void* userData;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        handler = context->logHandler;
+        userData = context->logUserData;
+    }
+    if (handler) {
+        try { handler(userData, level, message, context->config.run_id); }
+        catch (...) { setError(context, SWAN_RUNTIME_ERROR_HOST, "Log handler threw an exception", 0, 0); }
+    } else {
+        std::fprintf(stderr, "[swan:%llu:%d] %s\n",
+            static_cast<unsigned long long>(context->config.run_id), level, message);
+    }
+}
+
+extern "C" uint64_t swan_runtime_now_ns(SwanRuntimeContext* context) {
+    return context ? context->now() : defaultClock(nullptr);
+}
+extern "C" uint64_t swan_runtime_random_u64(SwanRuntimeContext* context) {
+    if (!context) return 0;
+    uint64_t old = context->randomState.load(std::memory_order_relaxed);
+    for (;;) {
+        uint64_t next = old;
+        next ^= next >> 12;
+        next ^= next << 25;
+        next ^= next >> 27;
+        if (context->randomState.compare_exchange_weak(old, next,
+            std::memory_order_relaxed, std::memory_order_relaxed))
+            return next * UINT64_C(2685821657736338717);
+    }
+}
+extern "C" void swan_runtime_get_metrics(SwanRuntimeContext* context, SwanRuntimeMetrics* output) {
+    if (!context || !output) return;
+    output->run_id = context->config.run_id;
+    output->steps_consumed = context->steps.load(std::memory_order_relaxed);
+    output->reserved_heap_bytes = context->reserved.load(std::memory_order_relaxed);
+    output->peak_reserved_heap_bytes = context->peakReserved.load(std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        output->callbacks_pending = context->callbacks.size();
+    }
+    output->callbacks_rejected = context->callbacksRejected.load(std::memory_order_relaxed);
+    output->callbacks_executed = context->callbacksExecuted.load(std::memory_order_relaxed);
+    output->errors = context->errors.load(std::memory_order_relaxed);
+    output->started_at_ns = context->startedAt;
+    const uint64_t now = context->now();
+    output->elapsed_ns = now >= context->startedAt ? now - context->startedAt : 0;
+}
