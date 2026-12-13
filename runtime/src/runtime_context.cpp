@@ -88,9 +88,9 @@ uint64_t runtimeCapabilitiesFromEnvironment() {
         const std::size_t end = input.find(',', start);
         std::string_view token = input.substr(
             start, end == std::string_view::npos ? input.size() - start : end - start);
-        while (!token.empty() && (token.front() == ' ' || token.front() == '\\t'))
+        while (!token.empty() && (token.front() == ' ' || token.front() == '\t'))
             token.remove_prefix(1);
-        while (!token.empty() && (token.back() == ' ' || token.back() == '\\t'))
+        while (!token.empty() && (token.back() == ' ' || token.back() == '\t'))
             token.remove_suffix(1);
         if (token == "filesystem") capabilities |= SWAN_CAPABILITY_FILESYSTEM;
         else if (token == "network") capabilities |= SWAN_CAPABILITY_NETWORK;
