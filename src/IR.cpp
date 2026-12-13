@@ -1848,6 +1848,7 @@ GenerationResult IRGenerator::generate(
         );
 
         builder.function.symbol = functionSymbol->id;
+        builder.function.sourceFile = declaration->sourceFile;
         builder.function.genericParameters = functionSymbol->genericParameters;
         builder.function.isGenericTemplate =
             !functionSymbol->genericParameters.empty();
@@ -1979,6 +1980,8 @@ GenerationResult IRGenerator::generate(
         if (!statement) {
             continue;
         }
+        if (initializer.function.sourceFile.empty())
+            initializer.function.sourceFile = statement->sourceFile;
 
         if (statement->kind == ast::Stmt::Kind::Function ||
             statement->kind == ast::Stmt::Kind::Struct ||
