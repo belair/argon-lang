@@ -549,6 +549,23 @@ CompilationResult Compiler::compile(
         return result;
     }
 
+    // Optimization facts rewrite executable THIR control flow. Re-verify the
+    // rebuilt CFG before generic planning or any downstream lowering consumes it.
+    const auto optimizedTHIRErrors =
+        thir::Verifier::verify(result.thirModule, analyzed.model);
+    if (!optimizedTHIRErrors.empty()) {
+        for (const thir::Diagnostic& diagnostic : optimizedTHIRErrors) {
+            result.diagnostics.push_back({
+                CompilationStage::THIRVerification,
+                filename,
+                diagnostic.message,
+                diagnostic.location
+            });
+        }
+        result.thirModule = thir::Module{};
+        return result;
+    }
+
     const thir::MonomorphizationPlan thirMonomorphization =
         thir::Monomorphizer::collect(result.thirModule);
     if (!thirMonomorphization.ok()) {
