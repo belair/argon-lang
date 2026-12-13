@@ -106,6 +106,12 @@ void updatePeak(std::atomic<std::uint64_t>& peak, std::uint64_t value) {
                                        std::memory_order_relaxed)) {}
 }
 
+void reportAllocationFailure(SwanRuntimeContext* context, const char* message) {
+    // Call only while the caller holds a registered task lifetime.
+    if (context)
+        swan_runtime_set_error(context, SWAN_RUNTIME_ERROR_HOST, message, 0, 0);
+}
+
 } // namespace
 
 extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(void*)) {
@@ -144,6 +150,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
             delete cleanupLease;
             if (quotaLease) quotaLease->release();
             else swan_runtime_release_memory(context, requestedSize);
+            reportAllocationFailure(context,
+                                    "Unable to register managed allocation cleanup");
             swan_runtime_task_leave(context);
             allocationFailures.fetch_add(1, std::memory_order_relaxed);
             return nullptr;
@@ -154,6 +162,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     void* allocation = std::malloc(sizeof(ObjectHeader) + size);
     if (!allocation) {
         if (quotaLease) quotaLease->release();
+        if (taskEntered)
+            reportAllocationFailure(context, "Managed allocation failed");
         if (taskEntered) swan_runtime_task_leave(context);
         allocationFailures.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
@@ -174,6 +184,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
             if (header->quotaLease) header->quotaLease->release();
             header->~ObjectHeader();
             std::free(allocation);
+            if (taskEntered)
+                reportAllocationFailure(context, "Managed allocation registry collision");
             if (taskEntered) swan_runtime_task_leave(context);
             allocationFailures.fetch_add(1, std::memory_order_relaxed);
             return nullptr;
@@ -182,6 +194,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
         if (header->quotaLease) header->quotaLease->release();
         header->~ObjectHeader();
         std::free(allocation);
+        if (taskEntered)
+            reportAllocationFailure(context, "Managed allocation registry failed");
         if (taskEntered) swan_runtime_task_leave(context);
         allocationFailures.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
