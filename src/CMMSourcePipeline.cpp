@@ -805,17 +805,12 @@ Result Pipeline::run(const std::string& source) {
                 }
             }
             bool aggregateInitializer = false;
-            std::size_t initializerIdentifierCount = 0;
-            std::size_t initializerSignificantCount = 0;
             bool tupleInitializer = false;
             std::size_t parenDepth = 0;
             for (std::size_t cursor = initializerStart;
                  cursor < expressionEnd; ++cursor) {
                 const Token& candidate = result.tokens[cursor];
                 if (candidate.kind == TokenKind::Newline) continue;
-                ++initializerSignificantCount;
-                if (candidate.kind == TokenKind::Identifier)
-                    ++initializerIdentifierCount;
                 if (candidate.kind == TokenKind::Punctuation) {
                     const char punctuation = source[candidate.begin];
                     aggregateInitializer = aggregateInitializer ||
@@ -827,8 +822,48 @@ Result Pipeline::run(const std::string& source) {
                 }
             }
             aggregateInitializer = aggregateInitializer || tupleInitializer;
+
+            // Parentheses that enclose the entire initializer are grouping,
+            // not a new value-producing operation. Strip balanced outer
+            // groups before recognizing a local alias so grouped aliases
+            // preserve the same ownership dependency as a direct identifier.
+            std::size_t aliasBegin = initializerStart;
+            std::size_t aliasEnd = expressionEnd;
+            const auto trimAliasNewlines = [&]() {
+                while (aliasBegin < aliasEnd &&
+                       result.tokens[aliasBegin].kind == TokenKind::Newline)
+                    ++aliasBegin;
+                while (aliasEnd > aliasBegin &&
+                       result.tokens[aliasEnd - 1].kind == TokenKind::Newline)
+                    --aliasEnd;
+            };
+            trimAliasNewlines();
+            while (aliasBegin < aliasEnd &&
+                   result.tokens[aliasBegin].kind == TokenKind::Punctuation &&
+                   source[result.tokens[aliasBegin].begin] == '(') {
+                std::size_t depth = 0;
+                std::size_t matchingClose = aliasEnd;
+                for (std::size_t cursor = aliasBegin; cursor < aliasEnd; ++cursor) {
+                    if (result.tokens[cursor].kind != TokenKind::Punctuation) continue;
+                    const char punctuation = source[result.tokens[cursor].begin];
+                    if (punctuation == '(') ++depth;
+                    else if (punctuation == ')' && depth != 0 && --depth == 0) {
+                        matchingClose = cursor;
+                        break;
+                    }
+                }
+                std::size_t finalToken = aliasEnd;
+                while (finalToken > aliasBegin &&
+                       result.tokens[finalToken - 1].kind == TokenKind::Newline)
+                    --finalToken;
+                if (matchingClose != finalToken - 1) break;
+                ++aliasBegin;
+                aliasEnd = matchingClose;
+                trimAliasNewlines();
+            }
             const bool simpleAliasInitializer =
-                initializerSignificantCount == 1 && initializerIdentifierCount == 1;
+                aliasEnd == aliasBegin + 1 &&
+                result.tokens[aliasBegin].kind == TokenKind::Identifier;
             if (aggregateInitializer || simpleAliasInitializer) {
                 for (std::size_t cursor = initializerStart;
                      cursor < expressionEnd; ++cursor) {
