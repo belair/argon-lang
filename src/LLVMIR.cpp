@@ -206,7 +206,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  const bool requiresUiCapability =
   std::find(src.imports.begin(), src.imports.end(), "swanui") != src.imports.end();
  const std::uint64_t defaultRuntimeCapabilities =
-  requiresUiCapability ? (UINT64_C(1) << 4) : 0;
+  requiresUiCapability ? 16ULL : 0ULL;
  auto* runtimeGeneratedMainEnterFunction = runtimeFunction(
   "swan_runtime_generated_main_enter_with_capabilities", bytePointerType,
   {i64Type}, {});
