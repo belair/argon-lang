@@ -934,6 +934,16 @@ int main() {
         "fn double(value f64) -> f64\n"
         "    return value\n");
     assert(fixedWidthTypes.ok());
+    auto defaultWidthAliases = analyze(
+        "fn signed64(value i64) -> Int\n"
+        "    return value\n"
+        "fn defaultInteger(value Int) -> i64\n"
+        "    return value\n"
+        "fn doublePrecision(value f64) -> Float\n"
+        "    return value\n"
+        "fn defaultFloat(value Float) -> f64\n"
+        "    return value\n");
+    assert(defaultWidthAliases.ok());
     auto mismatchedWidths = analyze(
         "fn narrow(value i8) -> i16\n"
         "    return value\n");
