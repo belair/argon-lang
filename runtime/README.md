@@ -73,7 +73,12 @@ responsibility. Do not treat cooperative in-process controls as a sandbox.
 Host adapters bind a configured run on each execution thread with
 `swan_runtime_set_current(context)`. The function returns the previous
 thread-local binding, allowing nested execution to restore it afterward.
-Generated functions query the binding with `swan_runtime_current()`.
+Generated functions query the binding with `swan_runtime_current()`. The
+`swan_runtime_generated_enter/leave` helpers pair task and frame lifetimes;
+the generated safepoint and step helpers treat a null context as an unbounded
+no-op and stop when an earlier structured runtime error is already present.
+The generated main-entry helpers create and destroy a default context only
+when no host context is bound.
 Always restore the previous binding (or bind `nullptr`) before destroying
 the context. A binding on one thread is not inherited by worker threads;
 each worker must bind the context independently and unbind before leaving.
