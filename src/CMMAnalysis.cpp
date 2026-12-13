@@ -39,8 +39,8 @@ ir::Type namedType(const mir::Module& module, const std::string& name) {
         name == "i8" || name == "i16" || name == "i32" || name == "i64" ||
         name == "u8" || name == "u16" || name == "u32" || name == "u64")
         return {ir::TypeKind::Int, name};
-    if (name == "float" || name == "Float" || name == "Double" ||
-        name == "f32" || name == "f64")
+    if (name == "float" || name == "Float" || name == "double" ||
+        name == "Double" || name == "f32" || name == "f64")
         return {ir::TypeKind::Float, name};
     if (name == "String" || name == "string" || name == "str" || name == "Str")
         return {ir::TypeKind::String, name};
