@@ -2,7 +2,13 @@ name: Swan External LLVM Releases
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths:
+      - "CMakeLists.txt"
+      - "tools/swanc.cpp"
+      - ".github/workflows/release-external-llvm.yml"
+      - "docs/binary-releases.md"
   pull_request:
     paths:
       - "CMakeLists.txt"
