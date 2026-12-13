@@ -1231,6 +1231,7 @@ Result CBackend::generate(const ir::Module& module) const {
         << "extern void swan_runtime_destroy(SwanRuntimeContext *);\n"
         << "extern SwanRuntimeContext *swan_runtime_set_current(SwanRuntimeContext *);\n"
         << "extern SwanRuntimeContext *swan_runtime_current(void);\n"
+        << "extern int32_t swan_runtime_check(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_task_enter(SwanRuntimeContext *);\n"
         << "extern void swan_runtime_task_leave(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_enter_frame(SwanRuntimeContext *, const char *, const char *, uint32_t, uint32_t);\n"
@@ -1365,7 +1366,11 @@ Result CBackend::generate(const ir::Module& module) const {
             out << "    " << fnName(mainFunction->symbol) << "(NULL);\n";
         else
             out << "    swan_exit_code = (int)" << fnName(mainFunction->symbol) << "(NULL);\n";
-        out << "    if (swan_owned_context) {\n"
+        out << "    SwanRuntimeContext *swan_execution_context = "
+            << "swan_previous_context ? swan_previous_context : swan_owned_context;\n"
+            << "    if (swan_execution_context && !swan_runtime_check(swan_execution_context)) "
+            << "swan_exit_code = 70;\n"
+            << "    if (swan_owned_context) {\n"
             << "        swan_runtime_set_current(swan_previous_context);\n"
             << "        swan_runtime_destroy(swan_owned_context);\n"
             << "    }\n"
