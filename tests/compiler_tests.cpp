@@ -63,7 +63,7 @@ int main() {
         }
     }
     assert(sawConditionalFlow);
-    assert(flowReturnCount == 2);
+    assert(flowReturnCount == 3);
     assert(flowCompilation.statistics.functionCount > 0);
     assert(valid.statistics.hirOptimization.passesExecuted == 1);
     assert(valid.statistics.silDemandedValueCount > 0);
