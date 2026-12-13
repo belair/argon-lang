@@ -100,7 +100,7 @@ std::string ModuleResolver::normalizeModuleName(const std::string& input) {
     if (prefix != 0) name.erase(0, prefix);
     if (name.size() >= 5 &&
         name.compare(name.size() - 5, 5, ".swan") == 0) {
-        name.resize(name.size() - 6);
+        name.resize(name.size() - 5);
     }
     return name;
 }
