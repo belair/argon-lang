@@ -66,6 +66,7 @@ typedef void (*SwanRuntimeCleanup)(void* user_data);
 typedef void (*SwanRuntimeCallback)(void* user_data);
 typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
                                       const char* message, uint64_t run_id);
+typedef void (*SwanRuntimeDebugHook)(void* user_data, const SwanRuntimeFrame* frame);
 typedef uint64_t (*SwanRuntimeClock)(void* user_data);
 
 typedef enum SwanRuntimeErrorKind {
@@ -128,6 +129,9 @@ typedef struct SwanRuntimeMetrics {
     uint64_t errors;
     uint64_t started_at_ns;
     uint64_t elapsed_ns;
+    uint64_t frame_count;
+    uint64_t last_frame_ns;
+    uint64_t peak_frame_ns;
 } SwanRuntimeMetrics;
 
 SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* config);
@@ -135,6 +139,12 @@ void swan_runtime_destroy(SwanRuntimeContext* context);
 int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
                                  SwanRuntimeCleanup cleanup, void* user_data);
 void swan_runtime_cancel(SwanRuntimeContext* context);
+void swan_runtime_request_pause(SwanRuntimeContext* context);
+void swan_runtime_resume(SwanRuntimeContext* context);
+int32_t swan_runtime_safepoint(SwanRuntimeContext* context);
+void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
+                                    SwanRuntimeDebugHook hook, void* user_data);
+void swan_runtime_record_frame(SwanRuntimeContext* context, uint64_t frame_duration_ns);
 int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context);
 int32_t swan_runtime_check(SwanRuntimeContext* context);
 int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t steps);
