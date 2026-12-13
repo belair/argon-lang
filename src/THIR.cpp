@@ -17,8 +17,10 @@ Type makeType(const std::string& spelling) {
     type.spelling = spelling;
     if (spelling == "void" || spelling == "Void") type.category = TypeCategory::Void;
     else if (spelling == "bool" || spelling == "Bool") type.category = TypeCategory::Boolean;
-    else if (spelling == "int" || spelling == "Int" || spelling == "i32" ||
-             spelling == "i64" || spelling == "u32" || spelling == "u64")
+    else if (spelling == "int" || spelling == "Int" ||
+             spelling == "i8" || spelling == "i16" || spelling == "i32" ||
+             spelling == "i64" || spelling == "u8" || spelling == "u16" ||
+             spelling == "u32" || spelling == "u64")
         type.category = TypeCategory::Integer;
     else if (spelling == "float" || spelling == "Float" || spelling == "f32" ||
              spelling == "f64" || spelling == "double")
