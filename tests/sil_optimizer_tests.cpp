@@ -658,6 +658,42 @@ static void irToSilGeneration() {
     assert(materialized.text == "42");
     assert(materialized.location.line == 9);
     assert(source.functions[0].blocks[0].terminator.value == 4);
+
+    // Non-result side effects keep their storage provenance and source
+    // location through the same round trip.
+    argonc::ir::Module storeSource;
+    argonc::ir::Function storeFunction;
+    storeFunction.symbol = 101;
+    storeFunction.name = "store_metadata";
+    storeFunction.returnType = {argonc::ir::TypeKind::Void, "void"};
+    storeFunction.parameters = {
+        {1, 201, "address", {argonc::ir::TypeKind::Pointer, "i64*"}},
+        {2, 202, "value", {argonc::ir::TypeKind::Int, "i64"}}
+    };
+    argonc::ir::BasicBlock storeBlock;
+    storeBlock.id = 1;
+    storeBlock.name = "entry";
+    argonc::ir::Instruction storeInstruction;
+    storeInstruction.opcode = argonc::ir::Opcode::Store;
+    storeInstruction.type = {argonc::ir::TypeKind::Void, "void"};
+    storeInstruction.operands = {1, 2};
+    storeInstruction.text = "store";
+    storeInstruction.storageSymbol = 303;
+    storeInstruction.location.line = 17;
+    storeBlock.instructions.push_back(storeInstruction);
+    storeBlock.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    storeFunction.blocks.push_back(storeBlock);
+    storeSource.functions.push_back(storeFunction);
+
+    Module storeSIL;
+    assert(Generator::run(storeSource, storeSIL).ready());
+    assert(Optimizer::run(storeSIL).ok());
+    assert(Generator::applyToIR(storeSIL, storeSource).ready());
+    const auto& preservedStore =
+        storeSource.functions[0].blocks[0].instructions.front();
+    assert(preservedStore.opcode == argonc::ir::Opcode::Store);
+    assert(preservedStore.storageSymbol == 303);
+    assert(preservedStore.location.line == 17);
 }
 
 
