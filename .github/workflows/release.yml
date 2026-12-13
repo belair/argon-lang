@@ -195,6 +195,9 @@ jobs:
           mkdir -p smoke
           cp examples/hello.argon examples/std_sort.argon smoke/
           cd smoke
+          if [[ "$RUNNER_OS" == "Linux" ]]; then export ARGON_CXX=clang++-20; fi
+          if [[ "$RUNNER_OS" == "macOS" ]]; then export ARGON_CXX=/usr/bin/clang++; fi
+          if [[ "$RUNNER_OS" == "Windows" ]]; then export ARGON_CXX=clang++; fi
           ../stage/bin/argonc --version
           ../stage/bin/argonc hello.argon -o hello-program
           ./hello-program
