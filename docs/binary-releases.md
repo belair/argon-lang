@@ -19,13 +19,13 @@ Install LLVM 20 separately on the target machine. The compiler dynamically links
 - **Linux:** install the LLVM 20 runtime and Clang packages (for example, `llvm-20` and `clang-20`). Ensure the LLVM 20 library directory is visible to the dynamic loader; use the distribution's library configuration or `LD_LIBRARY_PATH` if needed.
 - **macOS:** install LLVM 20 (for example, `brew install llvm@20`). Ensure its library directory is discoverable; Homebrew's standard LLVM installation path is used by the release build.
 
-Check the installation with:
+Check that the LLVM linker driver is available with:
 
 ```sh
-llvm-config --version
+clang++ --version
 ```
 
-On Linux installations where the versioned command is used, run `llvm-config-20 --version`.
+The compiler also needs the LLVM 20 shared runtime libraries to be installed and discoverable; the linker-driver check alone does not verify those libraries.
 
 ## Build a native executable
 
