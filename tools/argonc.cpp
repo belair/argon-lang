@@ -188,6 +188,17 @@ int compileSource(const std::string& filename, const Options& options, const cha
     argonc::CompilerOptions compilerOptions;
     compilerOptions.optimizationLevel = irOptimizationLevel(options.optimizationLevel);
     compilerOptions.moduleSearchPaths = options.moduleSearchPaths;
+    // Release archives are relocatable: stdlib lives next to bin/argonc at
+    // ../share/argon/stdlib. Keep explicit -I paths first, then try this path.
+    if (executablePath && *executablePath) {
+        std::error_code executableError;
+        const auto executable = std::filesystem::absolute(executablePath, executableError);
+        if (!executableError) {
+            compilerOptions.moduleSearchPaths.push_back(
+                (executable.parent_path().parent_path() / "share" / "argon" / "stdlib").string()
+            );
+        }
+    }
     argonc::Compiler compiler(compilerOptions);
     const auto compilation = compiler.compile(source, filename);
     printDiagnostics(filename, compilation);
@@ -294,9 +305,13 @@ int compileSource(const std::string& filename, const Options& options, const cha
     }
 
     argonc::linker::LinkRequest request;
-#ifdef ARGON_LINKER_DRIVER
-    request.driver = ARGON_LINKER_DRIVER;
-#endif
+    // Do not bake the build machine's absolute compiler path into argonc.
+    // Users can select a compatible native linker driver with ARGON_CXX or CXX.
+    if (const char* configured = std::getenv("ARGON_CXX")) {
+        if (*configured) request.driver = configured;
+    } else if (const char* configured = std::getenv("CXX")) {
+        if (*configured) request.driver = configured;
+    }
     request.outputPath = outputPath;
     request.objectFiles.push_back(temporaryObject.string());
     const std::string runtimeLibrary = findRuntimeLibrary(executablePath);
