@@ -699,6 +699,43 @@ static void operatorOperandTypeValidation() {
     for (const auto& diagnostic : invalidLogical.diagnostics)
         foundLogicalOperandMismatch |= diagnostic.message == "logical binary operands must be boolean";
     assert(foundLogicalOperandMismatch);
+
+    Module comparisonModule;
+    Function comparisonFunction;
+    comparisonFunction.name = "comparison_type_validation";
+    comparisonFunction.returnType = boolean();
+    BasicBlock comparisonBlock;
+    comparisonBlock.id = 1;
+    Instruction left;
+    left.opcode = Opcode::Constant;
+    left.result = 1;
+    left.type = i64();
+    left.literal = "3";
+    Instruction right;
+    right.opcode = Opcode::Constant;
+    right.result = 2;
+    right.type = {TypeKind::Float, "f64"};
+    right.literal = "4.0";
+    Instruction comparison;
+    comparison.opcode = Opcode::Binary;
+    comparison.result = 3;
+    comparison.type = boolean();
+    comparison.operation = "<";
+    comparison.operands = {1, 2};
+    comparisonBlock.instructions = {left, right, comparison};
+    comparisonBlock.terminator.kind = Terminator::Kind::Return;
+    comparisonBlock.terminator.value = 3;
+    comparisonFunction.blocks = {comparisonBlock};
+    comparisonModule.functions = {comparisonFunction};
+    const auto invalidComparison = Verifier::verify(comparisonModule);
+    assert(!invalidComparison.ok());
+    bool foundComparisonMismatch = false;
+    for (const auto& diagnostic : invalidComparison.diagnostics)
+        foundComparisonMismatch |= diagnostic.message == "comparison operand types must match";
+    assert(foundComparisonMismatch);
+
+    comparisonModule.functions[0].blocks[0].instructions[1].type = i64();
+    assert(Verifier::verify(comparisonModule).ok());
 }
 
 static void phiSimplificationAfterBranchFolding() {
