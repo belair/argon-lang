@@ -126,11 +126,12 @@ jobs:
           # Run from outside the build and source directories. This catches
           # accidental dependence on the checkout's stdlib/runtime paths.
           mkdir -p smoke
-          cp examples/hello.argon smoke/hello.argon
+          cp examples/hello.argon examples/std_sort.argon smoke/
           cd smoke
           ../stage/bin/argonc --version
-          ../stage/bin/argonc hello.argon
-          ../stage/bin/argonc -c hello.argon -o hello.o
+          ../stage/bin/argonc hello.argon -o hello-program
+          ./hello-program
+          ../stage/bin/argonc -c std_sort.argon -o std_sort.o
 
       - name: Create Linux/macOS archive
         if: runner.os != 'Windows'
