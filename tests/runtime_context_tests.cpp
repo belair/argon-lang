@@ -493,6 +493,12 @@ int main() {
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
     swan_runtime_clear_error(context);
+    constexpr uint64_t unknownCapability = UINT64_C(1) << 63;
+    assert(!swan_runtime_has_capability(context, unknownCapability));
+    assert(!swan_runtime_require_capability(context, unknownCapability));
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
+    swan_runtime_clear_error(context);
 
     assert(swan_runtime_enqueue(context, callback, nullptr));
     assert(swan_runtime_enqueue(context, callback, nullptr));
