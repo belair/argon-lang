@@ -214,6 +214,18 @@ int main() {
     // Context cleanup releases quota accounting before the object itself.
     __swan_release(survivingManagedAllocation);
 
+    // A panic inside a managed run becomes a structured runtime error
+    // instead of terminating the host process.
+    SwanRuntimeContext* panicContext = swan_runtime_create(nullptr);
+    assert(panicContext);
+    swan_runtime_set_current(panicContext);
+    __swan_panic("controlled panic");
+    assert(swan_runtime_get_error(panicContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_PANIC);
+    assert(std::string(error.message) == "controlled panic");
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(panicContext);
+
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
     assert(swan_runtime_add_cleanup(context, throwingCleanup, nullptr));
