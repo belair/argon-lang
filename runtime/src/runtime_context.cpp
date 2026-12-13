@@ -163,9 +163,11 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
 }
 
 extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
-    if (!context) return 0;
+    if (!context || !swan_runtime_check(context)) return 0;
     std::lock_guard<std::mutex> lock(context->mutex);
-    if (context->destroying.load(std::memory_order_acquire)) return 0;
+    if (context->destroying.load(std::memory_order_acquire) ||
+        context->cancelled.load(std::memory_order_acquire) ||
+        context->activeTasks == std::numeric_limits<uint64_t>::max()) return 0;
     ++context->activeTasks;
     return 1;
 }
