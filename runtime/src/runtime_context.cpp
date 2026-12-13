@@ -44,6 +44,7 @@ void copyText(char (&destination)[N], const char* source) {
 
 namespace {
 thread_local SwanRuntimeContext* currentRuntimeContext = nullptr;
+thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
 }
 
 struct SwanRuntimeContext {
@@ -191,6 +192,48 @@ extern "C" SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* cont
 
 extern "C" SwanRuntimeContext* swan_runtime_current(void) {
     return currentRuntimeContext;
+}
+
+extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
+    const char* functionName, const char* fileName, uint32_t line, uint32_t column) {
+    if (!context) return 1;
+    if (!swan_runtime_task_enter(context)) return 0;
+    if (!swan_runtime_enter_frame(context, functionName, fileName, line, column)) {
+        swan_runtime_task_leave(context);
+        return 0;
+    }
+    return 1;
+}
+
+extern "C" void swan_runtime_generated_leave(SwanRuntimeContext* context) {
+    if (!context) return;
+    swan_runtime_leave_frame(context);
+    swan_runtime_task_leave(context);
+}
+
+extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
+    return context ? swan_runtime_safepoint(context) : 1;
+}
+
+extern "C" int32_t swan_runtime_generated_consume_steps(
+    SwanRuntimeContext* context, uint64_t steps) {
+    return context ? swan_runtime_consume_steps(context, steps) : 1;
+}
+
+extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter(void) {
+    if (currentRuntimeContext) return currentRuntimeContext;
+    if (generatedMainOwnedContext) return generatedMainOwnedContext;
+    generatedMainOwnedContext = swan_runtime_create(nullptr);
+    if (generatedMainOwnedContext)
+        currentRuntimeContext = generatedMainOwnedContext;
+    return generatedMainOwnedContext;
+}
+
+extern "C" void swan_runtime_generated_main_leave(SwanRuntimeContext* context) {
+    if (!context || generatedMainOwnedContext != context) return;
+    if (currentRuntimeContext == context) currentRuntimeContext = nullptr;
+    generatedMainOwnedContext = nullptr;
+    swan_runtime_destroy(context);
 }
 
 extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
