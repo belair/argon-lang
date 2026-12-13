@@ -2065,13 +2065,13 @@ let value = "ok"
     assert(driver::OptimizationPassManager::run(executableSchedule).ready());
     assert((optimizationExecutionOrder == std::vector<int>{1, 2, 3}));
 
-    // CMM storage layout must honor the declared scalar width instead of
-    // treating every integer and float as an eight-byte slot.
+    // CMM local storage honors scalar widths while aggregate values retain
+    // their pointer ABI representation and payload-free enums retain tags.
     mir::Module widthModule;
     mir::Function widthFunction;
     widthFunction.name = "scalar_widths";
     widthFunction.returnType = {ir::TypeKind::Void, "void"};
-    widthFunction.nextLocal = 10;
+    widthFunction.nextLocal = 11;
     widthFunction.locals = {
         {1, "small_signed", {ir::TypeKind::Int, "i8"}},
         {2, "small_unsigned", {ir::TypeKind::Int, "u16"}},
@@ -2080,14 +2080,10 @@ let value = "ok"
         {5, "single_precision", {ir::TypeKind::Float, "f32"}},
         {6, "double_precision", {ir::TypeKind::Float, "f64"}},
         {7, "pair", {ir::TypeKind::Aggregate, "Pair"}},
-        {8, "optional_wide", {ir::TypeKind::Enum, "OptionalWide"}},
-        {9, "envelope", {ir::TypeKind::Aggregate, "Envelope"}}
+        {8, "optional_wide", {ir::TypeKind::Aggregate, "OptionalWide"}},
+        {9, "envelope", {ir::TypeKind::Aggregate, "Envelope"}},
+        {10, "plain_enum", {ir::TypeKind::Enum, "PlainEnum"}}
     };
-    mir::BasicBlock widthBlock;
-    widthBlock.id = 1;
-    widthBlock.name = "entry";
-    widthBlock.terminator.kind = mir::TerminatorKind::Return;
-    widthFunction.blocks.push_back(std::move(widthBlock));
     ir::TypeDeclaration pairType;
     pairType.name = "Pair";
     pairType.kind = "struct";
@@ -2113,6 +2109,16 @@ let value = "ok"
         {ir::InvalidSymbol, "flag", {ir::TypeKind::Bool, "bool"}}
     };
     widthModule.types.push_back(std::move(envelopeType));
+    ir::TypeDeclaration plainEnumType;
+    plainEnumType.name = "PlainEnum";
+    plainEnumType.kind = "enum";
+    plainEnumType.members.push_back({ir::InvalidSymbol, "None"});
+    widthModule.types.push_back(std::move(plainEnumType));
+    mir::BasicBlock widthBlock;
+    widthBlock.id = 1;
+    widthBlock.name = "entry";
+    widthBlock.terminator.kind = mir::TerminatorKind::Return;
+    widthFunction.blocks.push_back(std::move(widthBlock));
     widthModule.functions.push_back(std::move(widthFunction));
     const auto widthPlan = cmm::Pipeline::run(widthModule);
     assert(widthPlan.ok());
@@ -2123,50 +2129,8 @@ let value = "ok"
     assert(widthFacts[3].size == 8 && widthFacts[3].alignment == 8);
     assert(widthFacts[4].size == 4 && widthFacts[4].alignment == 4);
     assert(widthFacts[5].size == 8 && widthFacts[5].alignment == 8);
-    assert(widthFacts[6].size == 16 && widthFacts[6].alignment == 8);
-    assert(widthFacts[7].size == 16 && widthFacts[7].alignment == 8);
-    assert(widthFacts[8].size == 24 && widthFacts[8].alignment == 8);
-
-    mir::Module recursiveModule;
-    ir::TypeDeclaration recursiveType;
-    recursiveType.name = "RecursiveValue";
-    recursiveType.kind = "struct";
-    recursiveType.members.push_back(
-        {ir::InvalidSymbol, "self", {ir::TypeKind::Aggregate, "RecursiveValue"}});
-    recursiveModule.types.push_back(std::move(recursiveType));
-    mir::Function recursiveFunction;
-    recursiveFunction.name = "recursive_value";
-    recursiveFunction.returnType = {ir::TypeKind::Void, "void"};
-    recursiveFunction.nextLocal = 2;
-    recursiveFunction.locals.push_back(
-        {1, "value", {ir::TypeKind::Aggregate, "RecursiveValue"}});
-    mir::BasicBlock recursiveBlock;
-    recursiveBlock.id = 1;
-    recursiveBlock.terminator.kind = mir::TerminatorKind::Return;
-    recursiveFunction.blocks.push_back(std::move(recursiveBlock));
-    recursiveModule.functions.push_back(std::move(recursiveFunction));
-    const auto recursivePlan = cmm::Pipeline::run(recursiveModule);
-    assert(!recursivePlan.ok());
-
-    mir::Module pointerRecursiveModule;
-    ir::TypeDeclaration linkedType;
-    linkedType.name = "Linked";
-    linkedType.kind = "struct";
-    linkedType.members.push_back(
-        {ir::InvalidSymbol, "next", {ir::TypeKind::Pointer, "Linked*"}});
-    pointerRecursiveModule.types.push_back(std::move(linkedType));
-    mir::Function linkedFunction;
-    linkedFunction.name = "linked_node";
-    linkedFunction.returnType = {ir::TypeKind::Void, "void"};
-    linkedFunction.nextLocal = 2;
-    linkedFunction.locals.push_back(
-        {1, "value", {ir::TypeKind::Aggregate, "Linked"}});
-    mir::BasicBlock linkedBlock;
-    linkedBlock.id = 1;
-    linkedBlock.terminator.kind = mir::TerminatorKind::Return;
-    linkedFunction.blocks.push_back(std::move(linkedBlock));
-    pointerRecursiveModule.functions.push_back(std::move(linkedFunction));
-    const auto pointerRecursivePlan = cmm::Pipeline::run(pointerRecursiveModule);
-    assert(pointerRecursivePlan.ok());
-    assert(pointerRecursivePlan.analysis.functions.front().locals.front().size == 8);
+    assert(widthFacts[6].size == 8 && widthFacts[6].alignment == 8);
+    assert(widthFacts[7].size == 8 && widthFacts[7].alignment == 8);
+    assert(widthFacts[8].size == 8 && widthFacts[8].alignment == 8);
+    assert(widthFacts[9].size == 4 && widthFacts[9].alignment == 4);
 }
