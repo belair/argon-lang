@@ -484,6 +484,7 @@ std::vector<Diagnostic> Verifier::verify(
         }
         std::unordered_set<std::uint32_t> blockIds;
         std::unordered_map<std::uint32_t, const FlowBlock*> blocks;
+        std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> successors;
         std::unordered_set<hir::NodeId> statements;
         for (const FlowBlock& block : function.blocks) {
             if (block.id == 0 || !blockIds.insert(block.id).second)
@@ -520,15 +521,18 @@ std::vector<Diagnostic> Verifier::verify(
                                       declaration->location});
                 break;
             case FlowTerminatorKind::Branch:
-                validTarget(terminator.first);
+                if (validTarget(terminator.first))
+                    successors[block.id].push_back(terminator.first);
                 if (terminator.condition != hir::InvalidNode ||
                     terminator.returnValue != hir::InvalidNode || terminator.second != 0)
                     errors.push_back({"THIR branch terminator carries unexpected operands",
                                       declaration->location});
                 break;
             case FlowTerminatorKind::Conditional: {
-                validTarget(terminator.first);
-                validTarget(terminator.second);
+                if (validTarget(terminator.first))
+                    successors[block.id].push_back(terminator.first);
+                if (validTarget(terminator.second))
+                    successors[block.id].push_back(terminator.second);
                 const TypedNode* condition = module.get(terminator.condition);
                 if (!condition || !condition->hasType ||
                     condition->type.category != TypeCategory::Boolean)
@@ -544,13 +548,42 @@ std::vector<Diagnostic> Verifier::verify(
                     terminator.first != 0 || terminator.second != 0)
                     errors.push_back({"THIR return terminator carries unexpected branch operands",
                                       declaration->location});
-                if (terminator.returnValue != hir::InvalidNode &&
-                    !module.get(terminator.returnValue))
-                    errors.push_back({"THIR return terminator references an invalid value",
-                                      declaration->location});
+                if (terminator.returnValue != hir::InvalidNode) {
+                    const TypedNode* returnValue = module.get(terminator.returnValue);
+                    if (!returnValue || !returnValue->hasType)
+                        errors.push_back({"THIR return terminator references an invalid or untyped value",
+                                          declaration->location});
+                }
                 break;
             }
         }
+
+        std::unordered_set<std::uint32_t> reachable;
+        std::vector<std::uint32_t> worklist{function.entryBlock};
+        while (!worklist.empty()) {
+            const std::uint32_t id = worklist.back();
+            worklist.pop_back();
+            if (!reachable.insert(id).second) continue;
+            const auto next = successors.find(id);
+            if (next != successors.end())
+                worklist.insert(worklist.end(), next->second.begin(), next->second.end());
+        }
+        for (const FlowBlock& block : function.blocks) {
+            const bool isReachable = reachable.count(block.id) != 0;
+            if (!isReachable && block.terminator.kind != FlowTerminatorKind::Unreachable)
+                errors.push_back({"THIR flow block is disconnected but not marked unreachable",
+                                  declaration->location});
+            if (isReachable && block.terminator.kind == FlowTerminatorKind::Unreachable)
+                errors.push_back({"THIR reachable flow block is marked unreachable",
+                                  declaration->location});
+        }
+    }
+
+    for (const hir::Node& declaration : module.source.nodes) {
+        if (declaration.kind == hir::NodeKind::Function &&
+            !functionDeclarations.count(declaration.id))
+            errors.push_back({"THIR function declaration has no executable flow body",
+                              declaration.location});
     }
     return errors;
 }
