@@ -603,9 +603,15 @@ std::vector<Diagnostic> Verifier::verify(
         while (!subtreeWorklist.empty()) {
             const hir::NodeId id = subtreeWorklist.back();
             subtreeWorklist.pop_back();
-            if (!functionSubtree.insert(id).second) continue;
+            if (functionSubtree.count(id)) continue;
             const hir::Node* owned = module.source.get(id);
-            if (!owned) continue;
+            if (!owned || owned->kind == hir::NodeKind::Function) {
+                // A nested function is a separate executable ownership domain.
+                // Its declaration may be lexically nested, but its body must
+                // never become borrowable by the enclosing function's flow.
+                continue;
+            }
+            functionSubtree.insert(id);
             subtreeWorklist.insert(subtreeWorklist.end(),
                                    owned->children.begin(), owned->children.end());
             subtreeWorklist.insert(subtreeWorklist.end(),
