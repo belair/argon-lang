@@ -58,6 +58,10 @@ int main() {
         "fn unsigned32(value u32) -> u32\n"
         "    return value\n"
         "fn single(value f32) -> f32\n"
+        "    return value\n"
+        "fn signed64(value i64) -> i64\n"
+        "    return value\n"
+        "fn doublePrecision(value f64) -> f64\n"
         "    return value\n",
         "fixed-width.argon");
     assert(fixedWidthCompilation.ok());
@@ -65,12 +69,16 @@ int main() {
     bool sawI8 = false;
     bool sawU32 = false;
     bool sawF32 = false;
+    bool sawI64 = false;
+    bool sawF64 = false;
     for (const auto& function : fixedWidthCompilation.module.functions) {
         sawI8 |= function.returnType.name == "i8";
         sawU32 |= function.returnType.name == "u32";
         sawF32 |= function.returnType.name == "f32";
+        sawI64 |= function.returnType.name == "i64";
+        sawF64 |= function.returnType.name == "f64";
     }
-    assert(sawI8 && sawU32 && sawF32);
+    assert(sawI8 && sawU32 && sawF32 && sawI64 && sawF64);
 
     // THIR declaration facts must remain consistent with the semantic model.
     {
