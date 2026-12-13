@@ -570,7 +570,7 @@ int main() {
                 source.value == "==" && typed.hasType &&
                 typed.type.category == argonc::thir::TypeCategory::Boolean) {
                 if (typed.hasConstantValue && typed.constantValue == "true" &&
-                    source.location.line == 8)
+                    source.location.line == 7)
                     sawFoldedIntegerComparison = true;
                 if (typed.hasConstantValue && typed.constantValue == "true" &&
                     source.location.line == 4)
