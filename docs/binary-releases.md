@@ -11,13 +11,13 @@ The compiler resolves its runtime and standard-library files relative to its own
 
 ## Build a native executable
 
-Native executable linking uses a platform C++ linker driver. Set `ARGON_CXX` to its executable path if it is not available as `clang++` on `PATH`; the standard `CXX` environment variable is also honored. The compiler's LLVM backend and LLVM runtime are included in the archive, but platform SDKs and system development libraries remain platform responsibilities (for example, the Windows SDK or macOS Command Line Tools).
+Native executable linking uses the system C++ driver (`c++`) on Linux and macOS. The Windows archive includes `clang++` and `lld-link`. Set `ARGON_CXX` to override the driver; the standard `CXX` environment variable is also honored. LLVM itself does not need to be installed. Platform SDKs and system development libraries remain platform responsibilities (for example, the Windows SDK or macOS Command Line Tools).
 
 ```sh
 ./bin/argonc program.argon -o program
 ```
 
-On Windows, run `bin\\argonc.exe` and provide an available native C++ linker driver through `ARGON_CXX` when needed.
+On Windows, run `bin\\argonc.exe`; its bundled linker driver is used automatically. Set `ARGON_CXX` only if you want to use a different driver.
 
 ## Publish a release
 
