@@ -97,21 +97,21 @@ int swan_event_iterator_next(SwanEventIterator *it, SwanEventView *event) {
         break;
     case SWAN_EVENT_MOVE:
         need = 8;
-        if (it->size - it->offset < need) return -1;
+        if (it->size - it->offset < need) { it->offset = start; return -1; }
         event->x = static_cast<int32_t>(readU32(it->data + it->offset));
         event->y = static_cast<int32_t>(readU32(it->data + it->offset + 4));
         break;
     case SWAN_EVENT_SAY:
-        if (it->offset == it->size) return -1;
+        if (it->offset == it->size) { it->offset = start; return -1; }
         event->text_length = it->data[it->offset++];
         need = event->text_length;
         break;
     case SWAN_EVENT_TICK:
         need = 4;
-        if (it->size - it->offset < need) return -1;
+        if (it->size - it->offset < need) { it->offset = start; return -1; }
         event->tick = readU32(it->data + it->offset);
         break;
-    default: return -1;
+    default: it->offset = start; return -1;
     }
     if (it->size - it->offset < need) { it->offset = start; return -1; }
     if (tag == SWAN_EVENT_WORD || tag == SWAN_EVENT_SAY)
