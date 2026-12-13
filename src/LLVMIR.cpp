@@ -738,8 +738,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
        else fail(r.diagnostics, "Unsupported string operator '" + i.text + "'", i.location);
       }
      } else {
-      const bool unsignedInteger = i.type.kind == ir::TypeKind::Int &&
-          !i.type.name.empty() && i.type.name.front() == 'u';
+      // Comparisons produce bool, so signedness must come from the
+      // operand type rather than the instruction result type.
+      const bool unsignedInteger = leftIR.kind == ir::TypeKind::Int &&
+          !leftIR.name.empty() && leftIR.name.front() == 'u';
       v = bin(b, i.text, left, right, unsignedInteger, r.diagnostics, i.location);
      }
      break;
