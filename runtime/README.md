@@ -66,8 +66,9 @@ Generated frame locations currently include function name and the first
 instruction's line/column; source filenames and per-instruction source spans
 are not yet propagated to every runtime call. Compiler-generated
 reference-counted objects allocated through __swan_allocate are charged to
-the currently bound context heap quota. Quota leases release when objects are
-freed or detach safely during context teardown. Stack-backed C locals and
+the currently bound context heap quota, including inline array element
+buffers, enum payloads, and task result storage. Quota leases release when
+objects are freed or detach safely during context teardown. Stack-backed C locals and
 compiler-generated temporary storage are not charged.
 
 A __swan_panic raised inside a bound runtime context becomes a structured
