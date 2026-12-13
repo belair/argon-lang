@@ -148,6 +148,16 @@ void swan_runtime_destroy(SwanRuntimeContext* context);
  * unbind before destroying a context and restore nested bindings as needed. */
 SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* context);
 SwanRuntimeContext* swan_runtime_current(void);
+/* Compiler-generated execution helpers. A null context is an unbounded no-op. */
+int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
+                                    const char* function_name, const char* file_name,
+                                    uint32_t line, uint32_t column);
+void swan_runtime_generated_leave(SwanRuntimeContext* context);
+int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context);
+int32_t swan_runtime_generated_consume_steps(SwanRuntimeContext* context, uint64_t steps);
+/* Main-entry helpers create/destroy a default context only when none is bound. */
+SwanRuntimeContext* swan_runtime_generated_main_enter(void);
+void swan_runtime_generated_main_leave(SwanRuntimeContext* context);
 int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
                                  SwanRuntimeCleanup cleanup, void* user_data);
 void swan_runtime_cancel(SwanRuntimeContext* context);
