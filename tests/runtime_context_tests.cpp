@@ -313,6 +313,10 @@ int main() {
     assert(swan_runtime_drain(context, 0) == 2);
     assert(callbackCount == 2);
     assert(callbackThrows == 1);
+    SwanRuntimeError callbackError{};
+    assert(swan_runtime_get_error(context, &callbackError));
+    assert(callbackError.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(context);
 
     // A zero-limit drain processes one entry-time batch only, so callbacks
     // cannot keep the UI frame alive by continually re-enqueueing themselves.
