@@ -152,6 +152,7 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
 extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
     if (currentRuntimeContext == context) currentRuntimeContext = nullptr;
+    if (generatedMainOwnedContext == context) generatedMainOwnedContext = nullptr;
     context->destroying.store(true, std::memory_order_release);
     context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
@@ -230,7 +231,10 @@ extern "C" int32_t swan_runtime_generated_consume_steps(
 
 extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter(void) {
     if (currentRuntimeContext) return currentRuntimeContext;
-    if (generatedMainOwnedContext) return generatedMainOwnedContext;
+    if (generatedMainOwnedContext) {
+        currentRuntimeContext = generatedMainOwnedContext;
+        return generatedMainOwnedContext;
+    }
     generatedMainOwnedContext = swan_runtime_create(nullptr);
     if (generatedMainOwnedContext)
         currentRuntimeContext = generatedMainOwnedContext;
