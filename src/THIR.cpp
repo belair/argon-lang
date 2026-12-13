@@ -568,6 +568,7 @@ std::vector<Diagnostic> Verifier::verify(
 
     std::unordered_set<semantic::SymbolId> functionSymbols;
     std::unordered_set<hir::NodeId> functionDeclarations;
+    std::unordered_map<hir::NodeId, hir::NodeId> executableStatementOwners;
     for (const FunctionBody& function : module.functions) {
         const hir::Node* declaration = module.source.get(function.declaration);
         const TypedNode* typedDeclaration = module.get(function.declaration);
@@ -593,6 +594,24 @@ std::vector<Diagnostic> Verifier::verify(
             errors.push_back({"THIR function has no valid entry block", declaration->location});
             continue;
         }
+        // Executable flow is function-local. Build the complete owned HIR
+        // subtree once so a malformed THIR body cannot borrow statements or
+        // values from a different function while still passing node-ID checks.
+        std::unordered_set<hir::NodeId> functionSubtree;
+        std::vector<hir::NodeId> subtreeWorklist(
+            declaration->body.begin(), declaration->body.end());
+        while (!subtreeWorklist.empty()) {
+            const hir::NodeId id = subtreeWorklist.back();
+            subtreeWorklist.pop_back();
+            if (!functionSubtree.insert(id).second) continue;
+            const hir::Node* owned = module.source.get(id);
+            if (!owned) continue;
+            subtreeWorklist.insert(subtreeWorklist.end(),
+                                   owned->children.begin(), owned->children.end());
+            subtreeWorklist.insert(subtreeWorklist.end(),
+                                   owned->alternative.begin(), owned->alternative.end());
+        }
+
         std::unordered_set<std::uint32_t> blockIds;
         std::unordered_map<std::uint32_t, const FlowBlock*> blocks;
         std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> successors;
@@ -604,9 +623,17 @@ std::vector<Diagnostic> Verifier::verify(
             blocks.emplace(block.id, &block);
             for (hir::NodeId statement : block.statements) {
                 const hir::Node* sourceStatement = module.source.get(statement);
-                if (!sourceStatement || sourceStatement->kind == hir::NodeKind::Function)
+                if (!sourceStatement || sourceStatement->kind == hir::NodeKind::Function) {
                     errors.push_back({"THIR flow block references an invalid executable statement",
                                       declaration->location});
+                } else if (!functionSubtree.count(statement)) {
+                    errors.push_back({"THIR executable statement is not owned by its function declaration",
+                                      sourceStatement->location});
+                }
+                const auto owner = executableStatementOwners.emplace(statement, function.declaration);
+                if (!owner.second && owner.first->second != function.declaration)
+                    errors.push_back({"THIR executable statement is shared by multiple function bodies",
+                                      sourceStatement ? sourceStatement->location : declaration->location});
                 if (!statements.insert(statement).second)
                     errors.push_back({"THIR executable statement appears in multiple flow blocks",
                                       sourceStatement ? sourceStatement->location : declaration->location});
@@ -649,6 +676,10 @@ std::vector<Diagnostic> Verifier::verify(
                     condition->type.category != TypeCategory::Boolean)
                     errors.push_back({"THIR conditional terminator requires a typed boolean condition",
                                       declaration->location});
+                if (terminator.condition != hir::InvalidNode &&
+                    !functionSubtree.count(terminator.condition))
+                    errors.push_back({"THIR conditional value is not owned by its function declaration",
+                                      declaration->location});
                 if (terminator.returnValue != hir::InvalidNode)
                     errors.push_back({"THIR conditional terminator carries a return value",
                                       declaration->location});
@@ -660,6 +691,9 @@ std::vector<Diagnostic> Verifier::verify(
                     errors.push_back({"THIR return terminator carries unexpected branch operands",
                                       declaration->location});
                 if (terminator.returnValue != hir::InvalidNode) {
+                    if (!functionSubtree.count(terminator.returnValue))
+                        errors.push_back({"THIR return value is not owned by its function declaration",
+                                          declaration->location});
                     const TypedNode* returnValue = module.get(terminator.returnValue);
                     if (!returnValue || !returnValue->hasType) {
                         errors.push_back({"THIR return terminator references an invalid or untyped value",
