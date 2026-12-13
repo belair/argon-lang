@@ -1224,6 +1224,28 @@ static void typedThirSignatureValidation() {
     assert(generated.functions.empty());
 }
 
+static void duplicateFunctionSymbolsAreRejected() {
+    Module module;
+    for (const char* name : {"first", "second"}) {
+        Function function;
+        function.symbol = 42;
+        function.name = name;
+        function.returnType = {TypeKind::Void, "void"};
+        BasicBlock entry;
+        entry.id = 1;
+        entry.terminator.kind = Terminator::Kind::Return;
+        function.blocks.push_back(entry);
+        module.functions.push_back(function);
+    }
+    const auto verification = Verifier::verify(module);
+    assert(!verification.ok());
+    bool foundDuplicateSymbol = false;
+    for (const auto& diagnostic : verification.diagnostics)
+        if (diagnostic.message.find("duplicate function symbol") != std::string::npos)
+            foundDuplicateSymbol = true;
+    assert(foundDuplicateSymbol);
+}
+
 static void builtInBooleanOperatorTypesAreVerified() {
     const auto rejects = [](Opcode opcode, Type resultType,
                             std::vector<Type> operandTypes,
@@ -1303,6 +1325,7 @@ static void malformedInstructionAritiesAreRejected() {
 }
 
 int main() {
+    duplicateFunctionSymbolsAreRejected();
     builtInBooleanOperatorTypesAreVerified();
     malformedInstructionAritiesAreRejected();
     arithmeticAndAdapters();
