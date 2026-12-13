@@ -37,7 +37,7 @@ void* __swan_task_new(const void* result, uint64_t result_size,
 void __swan_task_get(void* task, void* output, uint64_t result_size);
 void __swan_print(const char* value);
 void __swan_log(const char* value);
-SWAN_NORETURN void __swan_panic(const char* message);
+void __swan_panic(const char* message);
 char* __swan_string_concat(const char* left, const char* right);
 int __swan_string_compare(const char* left, const char* right);
 uint64_t __swan_string_length(const char* value);
@@ -80,7 +80,8 @@ typedef enum SwanRuntimeErrorKind {
     SWAN_RUNTIME_ERROR_STACK_LIMIT = 5,
     SWAN_RUNTIME_ERROR_CAPABILITY = 6,
     SWAN_RUNTIME_ERROR_QUEUE_FULL = 7,
-    SWAN_RUNTIME_ERROR_HOST = 8
+    SWAN_RUNTIME_ERROR_HOST = 8,
+    SWAN_RUNTIME_ERROR_PANIC = 9
 } SwanRuntimeErrorKind;
 
 typedef enum SwanRuntimeCapability {
