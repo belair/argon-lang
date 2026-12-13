@@ -118,6 +118,24 @@ int main() {
     assert(context);
     SwanRuntimeError error{};
 
+    assert(swan_runtime_current() == nullptr);
+    assert(swan_runtime_set_current(context) == nullptr);
+    assert(swan_runtime_current() == context);
+    std::atomic<bool> isolatedBinding{false};
+    std::thread bindingWorker([&] {
+        isolatedBinding.store(swan_runtime_current() == nullptr);
+        assert(swan_runtime_set_current(context) == nullptr);
+        assert(swan_runtime_current() == context);
+        assert(swan_runtime_set_current(nullptr) == context);
+    });
+    // The worker's context is created below; use the current context here
+    // to validate that bindings are isolated per thread.
+    bindingWorker.join();
+    assert(isolatedBinding.load());
+    assert(swan_runtime_current() == context);
+    assert(swan_runtime_set_current(nullptr) == context);
+    assert(swan_runtime_current() == nullptr);
+
     void* quotaAllocation = swan_runtime_alloc(context, 32);
     assert(quotaAllocation);
     assert(reinterpret_cast<uintptr_t>(quotaAllocation) % alignof(std::max_align_t) == 0);
