@@ -625,6 +625,7 @@ int main(void) {
     SwanRuntimeError error = {0};
     const int sawStepLimit = swan_runtime_get_error(context, &error) &&
         error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT;
+    swan_runtime_clear_error(context);
     SwanRuntimeMetrics metrics = {0};
     swan_runtime_get_metrics(context, &metrics);
     const int frameWasReleased =
