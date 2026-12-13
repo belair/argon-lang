@@ -650,6 +650,7 @@ int main() {
     assert(unsignedC.ok());
     assert(unsignedC.source.find("%llu") != std::string::npos);
     assert(unsignedC.source.find("(unsigned long long)") != std::string::npos);
+    assert(unsignedC.source.find("uint64_t v1") != std::string::npos);
 
     return 0;
 }
