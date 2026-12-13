@@ -1375,12 +1375,15 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
             ir::BasicBlock block = *original->second;
             block.instructions.clear();
             std::unordered_set<std::size_t> consumedOrigins;
+            std::size_t previousOrigin = 0;
+            bool hasPreviousOrigin = false;
             for (const auto& silInstruction : silBlock.instructions) {
                 if (silInstruction.opcode == Opcode::Parameter) continue;
                 const auto origin = silInstruction.sourceInstructionIndex;
                 if (origin == static_cast<std::size_t>(-1) ||
                     origin >= original->second->instructions.size() ||
-                    !consumedOrigins.insert(origin).second) {
+                    !consumedOrigins.insert(origin).second ||
+                    (hasPreviousOrigin && origin <= previousOrigin)) {
                     stage.state = pipeline::StageState::Failed;
                     stage.diagnostics.push_back("optimized SIL instruction lost or duplicated its IR origin in " +
                                                  optimizedFunction.name);
@@ -1405,6 +1408,8 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
                                                  optimizedFunction.name);
                     continue;
                 }
+                previousOrigin = origin;
+                hasPreviousOrigin = true;
                 ir::Instruction instruction = originInstruction;
                 instruction.opcode = opcode;
                 instruction.result = silInstruction.result;
@@ -1413,6 +1418,17 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
                 instruction.text = silInstruction.opcode == Opcode::Constant
                     ? silInstruction.literal : silInstruction.operation;
                 block.instructions.push_back(std::move(instruction));
+            }
+            for (std::size_t origin = 0;
+                 origin < original->second->instructions.size(); ++origin) {
+                const auto& originalInstruction = original->second->instructions[origin];
+                if ((hasSideEffects(originalInstruction.opcode) ||
+                     mayTrap(originalInstruction)) &&
+                    consumedOrigins.find(origin) == consumedOrigins.end()) {
+                    stage.state = pipeline::StageState::Failed;
+                    stage.diagnostics.push_back("optimized SIL dropped an effectful or trapping IR instruction in " +
+                                                 optimizedFunction.name);
+                }
             }
             switch (silBlock.terminator.kind) {
             case Terminator::Kind::Branch:
