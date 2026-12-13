@@ -687,6 +687,21 @@ CompilationResult Compiler::compile(
         result.silModule = sil::Module{};
         return result;
     }
+    if (options_.verifyIR) {
+        ir::Verifier verifier;
+        const auto materializedErrors = verifier.verify(result.module);
+        if (!materializedErrors.empty()) {
+            for (const auto& diagnostic : materializedErrors)
+                result.diagnostics.push_back({
+                    CompilationStage::IRVerification, filename,
+                    "post-SIL IR verification: " + diagnostic.message,
+                    diagnostic.location
+                });
+            result.module = ir::Module{};
+            result.silModule = sil::Module{};
+            return result;
+        }
+    }
 
     ir::Optimizer optimizer;
     ir::OptimizationResult optimized = optimizer.optimize(
