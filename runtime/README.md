@@ -1,0 +1,40 @@
+# Swan Runtime Safety and Execution Context
+
+The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts should create one context per execution, pass it to the generated-code/host adapter, and destroy it when the run ends.
+
+## Execution and memory safety
+
+- Register finalizers with `swan_runtime_add_cleanup`. They run exactly once in reverse registration order when the context is destroyed. A throwing finalizer cannot prevent later finalizers from running.
+- `swan_runtime_reserve_memory` / `swan_runtime_release_memory` provide a per-run accounting budget. The host allocator or generated allocation paths must use these calls; legacy `__swan_allocate` allocations are still tracked by global memory statistics, but are not automatically charged to a context yet.
+- Configure `max_stack_depth` and use `swan_runtime_enter_frame` / `swan_runtime_leave_frame` at generated function boundaries. The runtime reports a structured stack-limit error instead of relying on native stack exhaustion.
+- The existing reference-counted allocator remains the ownership mechanism for managed objects. Context cleanup is for external resources such as file handles, sockets, subscriptions, and host registrations.
+
+## Fault isolation and cancellation
+
+- Errors have stable categories, source coordinates, and up to 32 call frames. Use `swan_runtime_set_error`, `swan_runtime_get_error`, and `swan_runtime_clear_error` at host/runtime boundaries.
+- `swan_runtime_consume_steps` enforces an instruction budget when the interpreter or generated code calls it. Configure `timeout_ns` and poll `swan_runtime_check` at cooperative safepoints.
+- `swan_runtime_cancel` is thread-safe. Cancellation is cooperative: native code that never returns to a safepoint cannot be safely interrupted in-process.
+- This context is not an OS sandbox. Untrusted native code must run in a separate process/container with OS resource and syscall restrictions.
+
+## Concurrency and UI bridge
+
+- Context state and the callback queue are synchronized for concurrent producers.
+- `swan_runtime_enqueue` uses a bounded queue. It rejects excess work and records backpressure rather than growing without limit.
+- Only the context-creating thread can drain callbacks through `swan_runtime_drain`. UI/host mutations should be posted through this queue and drained at the host's designated frame/event-loop boundary.
+- Callback execution is serialized on the owner thread. The runtime does not silently create worker threads or claim that arbitrary user data is thread-safe.
+
+## Resource limits and capabilities
+
+- Configure per-run instruction, reserved-heap, stack-depth, and deadline limits.
+- Capabilities are default-deny. Host adapters must call `swan_runtime_require_capability` before filesystem, network, environment, process, or UI access. The runtime does not expose these host APIs itself.
+- Memory accounting and instruction budgets become enforceable only where allocation and execution paths are instrumented to call the context APIs.
+
+## Observability and deterministic tests
+
+- Metrics expose run ID, elapsed time, steps, current/peak reserved memory, callback queue depth, rejected/executed callbacks, and error count.
+- Structured logging routes messages through a host callback with run ID and severity.
+- Hosts can inject a monotonic clock and fixed random seed for deterministic tests. The runtime API is headless and does not require UI initialization.
+
+## Current integration boundary
+
+This change provides the runtime primitives and their unit tests. Automatic compiler instrumentation (inserting safepoints, stack-frame entry/exit, and per-allocation quota charging), automatic capture of source spans from every generated call, and process-level sandboxing remain follow-up integration work. Do not treat an uninstrumented program as constrained merely because it has a context.
