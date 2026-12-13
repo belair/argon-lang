@@ -193,6 +193,33 @@ static void narrowIntegerOverflowIsNotFolded() {
     assert(unsignedComparison.functions[0].blocks[0].instructions.size() == 1);
     assert(unsignedComparison.functions[0].blocks[0].instructions.front().literal == "true");
 
+    Module unsigned64Wrap;
+    Function wrapFunction;
+    wrapFunction.name = "u64_wrapping_add";
+    wrapFunction.returnType = {TypeKind::Int, "u64"};
+    BasicBlock wrapBlock;
+    wrapBlock.id = 1;
+    Instruction maximumValue = maximumUnsigned;
+    maximumValue.result = 1;
+    Instruction oneValue = smallUnsigned;
+    oneValue.result = 2;
+    Instruction wrapAdd;
+    wrapAdd.opcode = Opcode::Binary;
+    wrapAdd.result = 3;
+    wrapAdd.type = {TypeKind::Int, "u64"};
+    wrapAdd.operation = "+";
+    wrapAdd.operands = {1, 2};
+    wrapBlock.instructions = {maximumValue, oneValue, wrapAdd};
+    wrapBlock.terminator.kind = Terminator::Kind::Return;
+    wrapBlock.terminator.value = 3;
+    wrapFunction.blocks = {wrapBlock};
+    unsigned64Wrap.functions = {wrapFunction};
+    const auto wrapResult = Optimizer::run(unsigned64Wrap);
+    assert(wrapResult.ok());
+    assert(wrapResult.statistics.constantsFolded == 1);
+    assert(unsigned64Wrap.functions[0].blocks[0].instructions.size() == 1);
+    assert(unsigned64Wrap.functions[0].blocks[0].instructions.front().literal == "0");
+
     // Unsigned right shifts are logical and retain the narrow result width.
     Module unsignedShift;
     Function shiftFunction;
