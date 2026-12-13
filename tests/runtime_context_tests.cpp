@@ -105,6 +105,16 @@ int main() {
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
     swan_runtime_clear_error(context);
+    SwanRuntimeContext* foreignContext = swan_runtime_create(nullptr);
+    assert(foreignContext);
+    void* ownedAllocation = swan_runtime_alloc(context, 8);
+    assert(ownedAllocation);
+    swan_runtime_free(foreignContext, ownedAllocation);
+    assert(swan_runtime_get_error(foreignContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(foreignContext);
+    swan_runtime_free(context, ownedAllocation);
+    swan_runtime_destroy(foreignContext);
     SwanRuntimeMetrics allocationMetrics{};
     swan_runtime_get_metrics(context, &allocationMetrics);
     assert(allocationMetrics.reserved_heap_bytes == 0);
@@ -253,6 +263,12 @@ int main() {
     taskReceiver.join();
     assert(taskReceiverStopped.load());
     swan_runtime_channel_destroy(taskShutdownChannel);
+
+    // Context teardown reclaims allocations the host forgot to free.
+    SwanRuntimeContext* allocationShutdownContext = swan_runtime_create(nullptr);
+    assert(allocationShutdownContext);
+    assert(swan_runtime_alloc(allocationShutdownContext, 24));
+    swan_runtime_destroy(allocationShutdownContext);
 
     // Destruction releases a paused safepoint and waits for it to leave
     // before freeing context state, preventing a paused worker from waking
