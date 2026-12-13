@@ -514,8 +514,14 @@ extern "C" uint64_t swan_runtime_drain(SwanRuntimeContext* context, uint64_t max
     if (!context || context->owner != std::this_thread::get_id()) return 0;
     RuntimeTaskGuard task(context);
     if (!task.active) return 0;
+    if (maximum == 0) {
+        // Drain only the batch present at entry. Work posted by a callback
+        // is deferred to the next frame to prevent an unbounded drain loop.
+        std::lock_guard<std::mutex> lock(context->mutex);
+        maximum = static_cast<uint64_t>(context->callbacks.size());
+    }
     uint64_t count = 0;
-    while ((!maximum || count < maximum) && swan_runtime_check(context)) {
+    while (count < maximum && swan_runtime_check(context)) {
         CallbackEntry entry{};
         {
             std::lock_guard<std::mutex> lock(context->mutex);
