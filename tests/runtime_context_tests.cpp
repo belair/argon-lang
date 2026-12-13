@@ -29,6 +29,13 @@ void logHandler(void*, int32_t, const char*, uint64_t run, uint64_t trace, uint6
     loggedFile = file ? file : ""; loggedLine = line; loggedColumn = column;
 }
 std::atomic<int> debugCalls{0};
+SwanRuntimeContext* requeueContext = nullptr;
+int requeueCount = 0;
+bool requeueEnabled = true;
+void requeueCallback(void*) {
+    ++requeueCount;
+    if (requeueEnabled) assert(swan_runtime_enqueue(requeueContext, requeueCallback, nullptr));
+}
 void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 }
 
@@ -192,6 +199,22 @@ int main() {
     assert(swan_runtime_drain(context, 0) == 2);
     assert(callbackCount == 2);
     assert(callbackThrows == 1);
+
+    // A zero-limit drain processes one entry-time batch only, so callbacks
+    // cannot keep the UI frame alive by continually re-enqueueing themselves.
+    requeueContext = context;
+    requeueCount = 0;
+    requeueEnabled = true;
+    assert(swan_runtime_enqueue(context, requeueCallback, nullptr));
+    assert(swan_runtime_drain(context, 0) == 1);
+    assert(requeueCount == 1);
+    swan_runtime_get_metrics(context, &metrics);
+    assert(metrics.callbacks_pending == 1);
+    requeueEnabled = false;
+    assert(swan_runtime_drain(context, 0) == 1);
+    assert(requeueCount == 2);
+    requeueContext = nullptr;
+
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.callbacks_executed == 3);
     assert(swan_runtime_get_error(context, &error));
