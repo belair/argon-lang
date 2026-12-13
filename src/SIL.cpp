@@ -664,9 +664,31 @@ VerificationResult Verifier::verify(const Module&m){
   for(const auto&b:f.blocks){
    const auto&t=b.terminator;
    auto target=[&](BlockId id){if(!id||!blocks.count(id))err("branch targets unknown block",f,b.id);else predecessors[id].insert(b.id);};
-   if(t.kind==Terminator::Kind::None)err("block has no terminator",f,b.id);
-   if(t.kind==Terminator::Kind::Branch)target(t.first);
-   if(t.kind==Terminator::Kind::Conditional){target(t.first);target(t.second);if(!t.condition)err("conditional branch lacks condition",f,b.id);}
+   switch (t.kind) {
+   case Terminator::Kind::None:
+    err("block has no terminator",f,b.id);
+    if(t.condition||t.value||t.first||t.second)
+     err("unterminated block carries unexpected terminator operands",f,b.id);
+    break;
+   case Terminator::Kind::Branch:
+    target(t.first);
+    if(t.condition||t.value||t.second)
+     err("branch terminator carries unexpected operands or targets",f,b.id);
+    break;
+   case Terminator::Kind::Conditional:
+    target(t.first);target(t.second);
+    if(!t.condition)err("conditional branch lacks condition",f,b.id);
+    if(t.value)err("conditional branch carries a return value",f,b.id);
+    break;
+   case Terminator::Kind::Return:
+    if(t.condition||t.first||t.second)
+     err("return terminator carries unexpected condition or branch targets",f,b.id);
+    break;
+   case Terminator::Kind::Unreachable:
+    if(t.condition||t.value||t.first||t.second)
+     err("unreachable terminator carries unexpected operands or targets",f,b.id);
+    break;
+   }
   }
   // Iterative dominator computation over the reachable CFG.
   std::unordered_set<BlockId> reachable;
