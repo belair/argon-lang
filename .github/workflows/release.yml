@@ -117,10 +117,25 @@ jobs:
       - name: Configure
         shell: bash
         run: |
+          extra_args=()
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            extra_args+=(
+              "-DZLIB_INCLUDE_DIR=$ARGON_ZLIB_INCLUDE"
+              "-DZLIB_LIBRARY=$ARGON_ZLIB_LIBRARY"
+              "-DLIBXML2_INCLUDE_DIR=$ARGON_XML2_INCLUDE"
+              "-DLIBXML2_LIBRARY=$ARGON_XML2_LIBRARY"
+              "-DLIBXML2_STATIC_LIBRARY=$ARGON_XML2_LIBRARY"
+              "-DLLVM_USE_STATIC_LIBXML2=ON"
+              "-DLIBXML2_DEFINITIONS=-DLIBXML_STATIC"
+              "-DLibXml2_DIR=$ARGON_XML2_DIR"
+            )
+          fi
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
-            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DLLVM_DIR="$ARGON_LLVM_DIR"
+            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" \
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+            -DLLVM_DIR="$ARGON_LLVM_DIR" "${extra_args[@]}"
 
       - name: Build and test
         shell: bash
