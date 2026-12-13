@@ -1,6 +1,6 @@
 # Swan 1.0.0 binary release
 
-Version tags matching `v*` are published by `.github/workflows/release-external-llvm.yml` as platform-specific compiler packages. The legacy `.github/workflows/release.yml` no longer publishes tag releases.
+Version tags matching `v*` are published by `.github/workflows/release-external-llvm.yml` as platform-specific compiler packages. The former `.github/workflows/release.yml` workflow has been retired; only the external-LLVM workflow builds and publishes release assets.
 
 | Platform | Compiler executable | Download |
 |---|---|---|
