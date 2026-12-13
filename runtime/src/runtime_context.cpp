@@ -49,22 +49,33 @@ thread_local uint64_t currentRuntimeGeneration = 0;
 thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
 thread_local uint64_t generatedMainOwnedGeneration = 0;
 
-std::mutex contextRegistryMutex;
-std::unordered_map<SwanRuntimeContext*, uint64_t> liveContexts;
-std::atomic<uint64_t> nextRuntimeGeneration{1};
+struct ContextRegistry {
+    std::mutex mutex;
+    std::unordered_map<SwanRuntimeContext*, uint64_t> live;
+    std::atomic<uint64_t> nextGeneration{1};
+};
+
+ContextRegistry& contextRegistry() {
+    // Function-local initialization avoids cross-translation-unit static
+    // initialization order dependencies in statically linked executables.
+    static ContextRegistry registry;
+    return registry;
+}
 
 uint64_t generationFor(SwanRuntimeContext* context) {
     if (!context) return 0;
-    std::lock_guard<std::mutex> lock(contextRegistryMutex);
-    const auto found = liveContexts.find(context);
-    return found == liveContexts.end() ? 0 : found->second;
+    auto& registry = contextRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    const auto found = registry.live.find(context);
+    return found == registry.live.end() ? 0 : found->second;
 }
 
 bool isLiveGeneration(SwanRuntimeContext* context, uint64_t generation) {
     if (!context || !generation) return false;
-    std::lock_guard<std::mutex> lock(contextRegistryMutex);
-    const auto found = liveContexts.find(context);
-    return found != liveContexts.end() && found->second == generation;
+    auto& registry = contextRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    const auto found = registry.live.find(context);
+    return found != registry.live.end() && found->second == generation;
 }
 
 uint64_t runtimeCapabilitiesFromEnvironment() {
@@ -195,12 +206,13 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
     context->randomState.store(context->config.random_seed ?
         context->config.random_seed : UINT64_C(0x9e3779b97f4a7c15),
         std::memory_order_relaxed);
-    context->generation = nextRuntimeGeneration.fetch_add(1, std::memory_order_relaxed);
+    auto& registry = contextRegistry();
+    context->generation = registry.nextGeneration.fetch_add(1, std::memory_order_relaxed);
     if (!context->generation)
-        context->generation = nextRuntimeGeneration.fetch_add(1, std::memory_order_relaxed);
+        context->generation = registry.nextGeneration.fetch_add(1, std::memory_order_relaxed);
     try {
-        std::lock_guard<std::mutex> lock(contextRegistryMutex);
-        liveContexts.emplace(context, context->generation);
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        registry.live.emplace(context, context->generation);
     } catch (...) {
         delete context;
         return nullptr;
@@ -248,8 +260,9 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         std::free(header);
     }
     {
-        std::lock_guard<std::mutex> lock(contextRegistryMutex);
-        liveContexts.erase(context);
+        auto& registry = contextRegistry();
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        registry.live.erase(context);
     }
     delete context;
 }
