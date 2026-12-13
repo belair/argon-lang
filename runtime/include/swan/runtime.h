@@ -67,7 +67,8 @@ typedef void (*SwanRuntimeCleanup)(void* user_data);
 typedef void (*SwanRuntimeCallback)(void* user_data);
 typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
                                       const char* message, uint64_t run_id,
-                                      uint64_t trace_id, uint64_t span_id);
+                                      uint64_t trace_id, uint64_t span_id,
+                                      const char* file_name, uint32_t line, uint32_t column);
 typedef uint64_t (*SwanRuntimeClock)(void* user_data);
 
 typedef enum SwanRuntimeErrorKind {
@@ -176,6 +177,8 @@ void swan_runtime_set_log_handler(SwanRuntimeContext* context,
 void swan_runtime_set_trace_context(SwanRuntimeContext* context,
                                     uint64_t trace_id, uint64_t span_id);
 void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* message);
+void swan_runtime_log_at(SwanRuntimeContext* context, int32_t level, const char* message,
+                         const char* file_name, uint32_t line, uint32_t column);
 uint64_t swan_runtime_now_ns(SwanRuntimeContext* context);
 uint64_t swan_runtime_random_u64(SwanRuntimeContext* context);
 void swan_runtime_get_metrics(SwanRuntimeContext* context, SwanRuntimeMetrics* output);
