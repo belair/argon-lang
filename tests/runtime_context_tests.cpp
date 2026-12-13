@@ -323,6 +323,16 @@ int main() {
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes == 0);
 
+    // Repeated allocate/free churn must unregister dead quota leases instead
+    // of accumulating one context finalizer per historical allocation.
+    for (int i = 0; i < 5000; ++i) {
+        void* churned = __swan_allocate(8, nullptr);
+        assert(churned);
+        __swan_release(churned);
+    }
+    swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
+    assert(managedMetrics.reserved_heap_bytes == 0);
+
     void* survivingManagedAllocation = __swan_allocate(48, nullptr);
     assert(survivingManagedAllocation);
     swan_runtime_set_current(nullptr);
