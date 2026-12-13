@@ -1422,8 +1422,12 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
             for (std::size_t origin = 0;
                  origin < original->second->instructions.size(); ++origin) {
                 const auto& originalInstruction = original->second->instructions[origin];
+                const bool overloadedOperator =
+                    originalInstruction.symbol != ir::InvalidSymbol &&
+                    (originalInstruction.opcode == ir::Opcode::Unary ||
+                     originalInstruction.opcode == ir::Opcode::Binary);
                 if ((hasSideEffects(originalInstruction.opcode) ||
-                     mayTrap(originalInstruction)) &&
+                     mayTrap(originalInstruction) || overloadedOperator) &&
                     consumedOrigins.find(origin) == consumedOrigins.end()) {
                     stage.state = pipeline::StageState::Failed;
                     stage.diagnostics.push_back("optimized SIL dropped an effectful or trapping IR instruction in " +
