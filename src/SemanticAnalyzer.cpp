@@ -11,8 +11,17 @@
 namespace argonc::semantic {
 
 namespace {
+bool integerTypeName(const std::string& type) {
+    return type == "int" || type == "Int" || type == "Integer" ||
+           type == "i8" || type == "i16" || type == "i32" || type == "i64" ||
+           type == "u8" || type == "u16" || type == "u32" || type == "u64";
+}
+bool floatingTypeName(const std::string& type) {
+    return type == "float" || type == "Float" || type == "Double" ||
+           type == "f32" || type == "f64";
+}
 bool numericType(const std::string& type) {
-    return type == "int" || type == "float" || type == "Int" || type == "Float";
+    return integerTypeName(type) || floatingTypeName(type);
 }
 std::vector<std::string> tupleTypeElements(const std::string& type) {
     if (type.size() < 2 || type.front() != '(' || type.back() != ')') return {};
@@ -662,6 +671,7 @@ std::string SemanticAnalyzer::canonicalType(const std::string& type) const {
         if (value.empty()) return value;
         if (value == "Int" || value == "Integer") return "int";
         if (value == "Float" || value == "Double") return "float";
+        if (integerTypeName(value) || floatingTypeName(value)) return value;
         if (value == "String" || value == "Str" || value == "str") return "string";
         if (value == "Bool" || value == "Boolean") return "bool";
         if (value == "Void") return "void";
@@ -731,8 +741,8 @@ std::string SemanticAnalyzer::canonicalType(const std::string& type) const {
 bool SemanticAnalyzer::typesCompatible(const std::string& expected, const std::string& actual) const {
     if (expected.empty() || actual.empty() || actual == "never") return true;
     const auto isCanonicalScalar = [](const std::string& value) {
-        return value == "int" || value == "float" || value == "string" ||
-               value == "bool" || value == "void";
+        return integerTypeName(value) || floatingTypeName(value) ||
+               value == "string" || value == "bool" || value == "void";
     };
     if (isCanonicalScalar(expected) && isCanonicalScalar(actual))
         return expected == actual || (expected == "float" && actual == "int");
@@ -791,10 +801,10 @@ std::string SemanticAnalyzer::inferExpressionType(const ast::Expr& expression) {
 
     const auto numeric = [this](const std::string& type) {
         const auto canonical = canonicalType(type);
-        return canonical == "int" || canonical == "float";
+        return numericType(canonical);
     };
     const auto integer = [this](const std::string& type) {
-        return canonicalType(type) == "int";
+        return integerTypeName(canonicalType(type));
     };
     const auto compatible = [this](const std::string& lhs, const std::string& rhs) {
         return typesCompatible(lhs, rhs) || typesCompatible(rhs, lhs) ||
@@ -1119,9 +1129,11 @@ std::string SemanticAnalyzer::inferExpressionType(const ast::Expr& expression) {
                 }
                 if (lhs.empty()) result = rhs;
                 else if (rhs.empty()) result = lhs;
-                else if (canonicalType(lhs) == "float" ||
-                         canonicalType(rhs) == "float" || op == "/")
+                else if (floatingTypeName(canonicalType(lhs)) ||
+                         floatingTypeName(canonicalType(rhs)) || op == "/")
                     result = "float";
+                else if (canonicalType(lhs) == canonicalType(rhs))
+                    result = canonicalType(lhs);
                 else
                     result = "int";
             }
