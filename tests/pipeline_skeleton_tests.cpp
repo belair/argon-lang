@@ -2133,4 +2133,42 @@ let value = "ok"
     assert(widthFacts[7].size == 8 && widthFacts[7].alignment == 8);
     assert(widthFacts[8].size == 8 && widthFacts[8].alignment == 8);
     assert(widthFacts[9].size == 4 && widthFacts[9].alignment == 4);
+
+    // A returned value that remains live over an await must be stored in the
+    // async frame; return escape is not evidence that stack storage is safe.
+    mir::Module asyncModule;
+    mir::Function asyncFunction;
+    asyncFunction.name = "async_return_after_suspend";
+    asyncFunction.isAsync = true;
+    asyncFunction.returnType = {ir::TypeKind::Int, "i64"};
+    asyncFunction.nextLocal = 2;
+    asyncFunction.locals.push_back(
+        {1, "result", {ir::TypeKind::Int, "i64"}});
+    mir::BasicBlock asyncBlock;
+    asyncBlock.id = 1;
+    asyncBlock.name = "entry";
+    asyncBlock.terminator.kind = mir::TerminatorKind::Return;
+    asyncBlock.terminator.returnValue = 1;
+    asyncFunction.blocks.push_back(std::move(asyncBlock));
+    asyncModule.functions.push_back(std::move(asyncFunction));
+    cmm::Plan asyncPlan;
+    cmm::FunctionFacts asyncFacts;
+    asyncFacts.name = "async_return_after_suspend";
+    cmm::LocalFacts returnedValue;
+    returnedValue.local = 1;
+    returnedValue.storage = cmm::StorageKind::Stack;
+    returnedValue.size = 8;
+    returnedValue.alignment = 8;
+    returnedValue.offset = static_cast<std::size_t>(-1);
+    returnedValue.escape = cmm::EscapeKind::Return;
+    returnedValue.liveAcrossSuspend = true;
+    returnedValue.liveBlocks = {1};
+    asyncFacts.locals.push_back(std::move(returnedValue));
+    asyncPlan.analysis.functions.push_back(std::move(asyncFacts));
+    cmm::AsyncStoragePlanner::run(asyncModule, asyncPlan);
+    assert(asyncPlan.diagnostics.empty());
+    assert(asyncPlan.analysis.functions.front().locals.front().storage ==
+           cmm::StorageKind::AsyncFrame);
+    assert(asyncPlan.analysis.functions.front().locals.front().offset == 0);
+    assert(asyncPlan.analysis.functions.front().asyncFrameSize == 8);
 }
