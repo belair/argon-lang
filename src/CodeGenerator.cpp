@@ -1231,7 +1231,7 @@ Result CBackend::generate(const ir::Module& module) const {
         << "extern void swan_runtime_destroy(SwanRuntimeContext *);\n"
         << "extern SwanRuntimeContext *swan_runtime_set_current(SwanRuntimeContext *);\n"
         << "extern SwanRuntimeContext *swan_runtime_current(void);\n"
-        << "extern SwanRuntimeContext *swan_runtime_generated_main_enter(void);\n"
+        << "extern SwanRuntimeContext *swan_runtime_generated_main_enter_with_capabilities(uint64_t);\n"
         << "extern void swan_runtime_generated_main_leave(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_check(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_task_enter(SwanRuntimeContext *);\n"
@@ -1355,12 +1355,16 @@ Result CBackend::generate(const ir::Module& module) const {
         if (!function.isGenericTemplate && function.name == "main") { mainFunction = &function; break; }
     }
     if (mainFunction) {
+        const bool requiresUiCapability =
+            std::find(module.imports.begin(), module.imports.end(), "swanui") !=
+            module.imports.end();
+        const std::uint64_t defaultCapabilities = requiresUiCapability ? 16ULL : 0ULL;
         out << "int main(void) {\n"
             << "    SwanRuntimeContext *swan_previous_context = swan_runtime_current();\n"
             << "    SwanRuntimeContext *swan_owned_context = NULL;\n"
             << "    if (!swan_previous_context) {\n"
-            << "        swan_owned_context = swan_runtime_generated_main_enter("
-            << ");\n"
+            << "        swan_owned_context = swan_runtime_generated_main_enter_with_capabilities("
+            << defaultCapabilities << "ULL);\n"
             << "        if (!swan_owned_context) return 70;\n"
             << "    }\n"
             << "    int swan_exit_code = 0;\n";
