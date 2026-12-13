@@ -971,6 +971,28 @@ int main() {
     unsignedDivide.blocks.push_back(std::move(unsignedBlock));
     fixedWidth.functions.push_back(std::move(unsignedDivide));
 
+    ir::Function unsignedCompare;
+    unsignedCompare.name = "unsigned_compare";
+    unsignedCompare.returnType = {ir::TypeKind::Bool, "bool"};
+    unsignedCompare.parameters.push_back(
+        {4, ir::InvalidSymbol, "left", {ir::TypeKind::Int, "u32"}});
+    unsignedCompare.parameters.push_back(
+        {5, ir::InvalidSymbol, "right", {ir::TypeKind::Int, "u32"}});
+    ir::BasicBlock compareBlock;
+    compareBlock.id = 3;
+    compareBlock.name = "entry";
+    ir::Instruction comparison;
+    comparison.opcode = ir::Opcode::Binary;
+    comparison.result = 6;
+    comparison.type = {ir::TypeKind::Bool, "bool"};
+    comparison.operands = {4, 5};
+    comparison.text = "<";
+    compareBlock.instructions.push_back(comparison);
+    compareBlock.terminator.kind = ir::Terminator::Kind::Return;
+    compareBlock.terminator.value = 6;
+    unsignedCompare.blocks.push_back(std::move(compareBlock));
+    fixedWidth.functions.push_back(std::move(unsignedCompare));
+
     ir::Function singlePrecision;
     singlePrecision.name = "single_precision";
     singlePrecision.returnType = {ir::TypeKind::Float, "f32"};
@@ -998,6 +1020,16 @@ int main() {
         }
     }
     assert(sawUnsignedDivide);
+    auto* loweredCompare = fixedWidthLLVM.module->getFunction("unsigned_compare");
+    assert(loweredCompare && loweredCompare->getReturnType()->isIntegerTy(1));
+    bool sawUnsignedCompare = false;
+    for (const auto& block : *loweredCompare) {
+        for (const auto& instruction : block) {
+            const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(&instruction);
+            sawUnsignedCompare |= compare && compare->getPredicate() == llvm::CmpInst::ICMP_ULT;
+        }
+    }
+    assert(sawUnsignedCompare);
     auto* loweredFloat = fixedWidthLLVM.module->getFunction("single_precision");
     assert(loweredFloat && loweredFloat->getReturnType()->isFloatTy());
     assert(loweredFloat->getArg(0)->getType()->isFloatTy());
