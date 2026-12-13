@@ -25,6 +25,10 @@ jobs:
           done
           sudo apt-get update
           sudo apt-get install --yes clang cmake ninja-build llvm-dev lld
+      - name: Validate GitHub Actions workflow syntax
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/*.yml
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
