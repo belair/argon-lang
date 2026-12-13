@@ -308,7 +308,22 @@ int compileSource(const std::string& filename, const Options& options, const cha
 
     argonc::linker::LinkRequest request;
     // Do not bake the build machine's absolute compiler path into argonc.
-    // Users can select a compatible native linker driver with ARGON_CXX or CXX.
+    // Unix-like systems use their standard C++ driver; Windows packages carry
+    // clang++ because MSVC's link.exe does not accept this driver's arguments.
+#ifdef _WIN32
+    request.driver = "clang++";
+    if (executablePath && *executablePath) {
+        std::error_code executableError;
+        const auto executable = std::filesystem::absolute(executablePath, executableError);
+        if (!executableError) {
+            const auto bundledDriver = executable.parent_path() / "clang++.exe";
+            if (std::filesystem::is_regular_file(bundledDriver, executableError) && !executableError)
+                request.driver = bundledDriver.string();
+        }
+    }
+#else
+    request.driver = "c++";
+#endif
     if (const char* configured = std::getenv("ARGON_CXX")) {
         if (*configured) request.driver = configured;
     } else if (const char* configured = std::getenv("CXX")) {
