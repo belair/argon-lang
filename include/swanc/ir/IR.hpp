@@ -108,6 +108,7 @@ struct Parameter {
 struct Function {
     SymbolId symbol{InvalidSymbol};
     std::string name;
+    std::string sourceFile;
     Type returnType{};
     bool external{false};
     bool isAsync{false};
