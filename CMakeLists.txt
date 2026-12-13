@@ -320,7 +320,7 @@ install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY runtime/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY stdlib/ DESTINATION ${CMAKE_INSTALL_DATADIR}/swan/stdlib)
 install(FILES LICENSE licenses/LLVM-LICENSE.txt DESTINATION .)
-install(FILES README.md LEARNING_GUIDE.md docs/binary-releases.md
+install(FILES README.md LEARNING_GUIDE.md docs/binary-releases.md runtime/README.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/swan
 )
 
