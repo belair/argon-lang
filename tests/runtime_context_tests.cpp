@@ -3,6 +3,7 @@
 #include <cassert>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <thread>
 #include <string>
@@ -91,6 +92,19 @@ int main() {
     SwanRuntimeContext* context = swan_runtime_create(&config);
     assert(context);
     SwanRuntimeError error{};
+
+    void* quotaAllocation = swan_runtime_alloc(context, 32);
+    assert(quotaAllocation);
+    assert(reinterpret_cast<uintptr_t>(quotaAllocation) % alignof(std::max_align_t) == 0);
+    assert(!swan_runtime_alloc(context, 33));
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(context);
+    swan_runtime_free(context, quotaAllocation);
+    SwanRuntimeMetrics allocationMetrics{};
+    swan_runtime_get_metrics(context, &allocationMetrics);
+    assert(allocationMetrics.reserved_heap_bytes == 0);
+    assert(allocationMetrics.peak_reserved_heap_bytes == 32);
 
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
