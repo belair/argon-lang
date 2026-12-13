@@ -555,6 +555,13 @@ int main() {
     assert(generated.source.find("v1.has_environment") != std::string::npos);
     assert(generated.source.find("((int64_t (*) (void *, int64_t))v1.function)") != std::string::npos);
 
+    // Generated entry points receive only capabilities implied by imports.
+    auto uiModule = module;
+    uiModule.imports.push_back("swanui");
+    const auto generatedUi = swanc::codegen::CBackend{}.generate(uiModule);
+    assert(generatedUi.ok());
+    assert(generatedUi.source.find(
+        "swan_runtime_generated_main_enter_with_capabilities(16ULL)") != std::string::npos);
 
     const std::string generatedPath = "swanc_codegen_generated_test.c";
     {
