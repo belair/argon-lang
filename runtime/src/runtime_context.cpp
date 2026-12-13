@@ -50,6 +50,8 @@ struct SwanRuntimeContext {
     uint64_t startedAt{0};
     mutable std::mutex mutex;
     std::condition_variable pauseChanged;
+    std::condition_variable safepointsDrained;
+    uint64_t activeSafepoints{0};
     bool paused{false};
     SwanRuntimeDebugHook debugHook{nullptr};
     void* debugUserData{nullptr};
@@ -117,7 +119,12 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     context->pauseChanged.notify_all();
     std::vector<CleanupEntry> cleanups;
     {
-        std::lock_guard<std::mutex> lock(context->mutex);
+        std::unique_lock<std::mutex> lock(context->mutex);
+        context->paused = false;
+        context->pauseChanged.notify_all();
+        context->safepointsDrained.wait(lock, [context] {
+            return context->activeSafepoints == 0;
+        });
         cleanups.swap(context->cleanups);
         context->callbacks.clear();
         context->frames.clear();
@@ -177,6 +184,18 @@ extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
 
 extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
     if (!context || !swan_runtime_check(context)) return 0;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        if (context->destroying.load(std::memory_order_acquire)) return 0;
+        ++context->activeSafepoints;
+    }
+    struct SafepointGuard {
+        SwanRuntimeContext* context;
+        ~SafepointGuard() {
+            std::lock_guard<std::mutex> lock(context->mutex);
+            if (--context->activeSafepoints == 0) context->safepointsDrained.notify_all();
+        }
+    } guard{context};
     SwanRuntimeDebugHook hook = nullptr;
     void* userData = nullptr;
     SwanRuntimeFrame frame{};
