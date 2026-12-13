@@ -158,6 +158,7 @@ int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_consume_steps(SwanRuntimeContext* context, uint64_t steps);
 /* Main-entry helpers create/destroy a default context only when none is bound. */
 SwanRuntimeContext* swan_runtime_generated_main_enter(void);
+SwanRuntimeContext* swan_runtime_generated_main_enter_with_capabilities(uint64_t capabilities);
 void swan_runtime_generated_main_leave(SwanRuntimeContext* context);
 int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
                                  SwanRuntimeCleanup cleanup, void* user_data);
