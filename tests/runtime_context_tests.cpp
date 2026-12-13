@@ -17,6 +17,8 @@ int callbackThrows = 0;
 SwanRuntimeContext* requeueContext = nullptr;
 int requeueCount = 0;
 int cleanupThrows = 0;
+void retainNoop(void*) {}
+void releaseNoop(void*) {}
 void throwingCleanup(void*) { ++cleanupThrows; throw 1; }
 void callback(void*) { ++callbackCount; }
 void throwingCallback(void*) { ++callbackThrows; throw 1; }
@@ -213,6 +215,30 @@ int main() {
     swan_runtime_destroy(managedQuotaContext);
     // Context cleanup releases quota accounting before the object itself.
     __swan_release(survivingManagedAllocation);
+
+    // Array, enum, and task payload buffers are inline and charged as
+    // part of their owning managed object, not hidden raw malloc allocations.
+    SwanRuntimeConfig aggregateQuotaConfig{};
+    aggregateQuotaConfig.max_heap_bytes = 64;
+    SwanRuntimeContext* aggregateQuotaContext = swan_runtime_create(&aggregateQuotaConfig);
+    assert(aggregateQuotaContext);
+    swan_runtime_set_current(aggregateQuotaContext);
+    assert(!__swan_array_new(4, sizeof(void*), retainNoop, releaseNoop));
+    assert(swan_runtime_get_error(aggregateQuotaContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(aggregateQuotaContext);
+    const std::uint64_t enumPayload[4] = {0, 0, 0, 0};
+    const std::uint8_t enumManaged[4] = {0, 0, 0, 0};
+    assert(!__swan_enum_new(1, 4, enumPayload, enumManaged));
+    assert(swan_runtime_get_error(aggregateQuotaContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(aggregateQuotaContext);
+    const std::uint8_t taskPayload[64] = {};
+    assert(!__swan_task_new(taskPayload, sizeof(taskPayload), nullptr, nullptr));
+    assert(swan_runtime_get_error(aggregateQuotaContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(aggregateQuotaContext);
 
     // A panic inside a managed run becomes a structured runtime error
     // instead of terminating the host process.
