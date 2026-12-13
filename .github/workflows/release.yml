@@ -105,7 +105,9 @@ jobs:
               esac
             done < <(ldd "$library" | awk '/=> \/[^ ]+/ {print $3} /^\// {print $1}')
           done
+          # shellcheck disable=SC2016
           patchelf --set-rpath '$ORIGIN/../lib' stage/bin/argonc
+          # shellcheck disable=SC2016
           find stage/lib -type f -name '*.so*' -exec patchelf --set-rpath '$ORIGIN' {} +
 
       - name: Bundle LLVM runtime (macOS)
