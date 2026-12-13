@@ -525,7 +525,8 @@ int main() {
             "fn makeResult()\n"
             "    let payload = 1\n"
             "    let wrapper = [payload]\n"
-            "    return wrapper\n";
+            "    let alias = ((wrapper))\n"
+            "    return alias\n";
         const auto plan =
             argonc::cmm::source::Pipeline::run(aggregateEscapeSource);
         assert(plan.ok());
@@ -535,10 +536,17 @@ int main() {
         const auto wrapper = std::find_if(
             plan.lifetimes.begin(), plan.lifetimes.end(),
             [](const auto& lifetime) { return lifetime.name == "wrapper"; });
+        const auto alias = std::find_if(
+            plan.lifetimes.begin(), plan.lifetimes.end(),
+            [](const auto& lifetime) { return lifetime.name == "alias"; });
         assert(payload != plan.lifetimes.end());
         assert(wrapper != plan.lifetimes.end());
+        assert(alias != plan.lifetimes.end());
+        assert(alias->escapes);
         assert(wrapper->escapes);
         assert(payload->escapes);
+        assert(alias->storageClass ==
+               argonc::cmm::source::StorageClass::Heap);
         assert(wrapper->storageClass ==
                argonc::cmm::source::StorageClass::Heap);
         assert(payload->storageClass ==
