@@ -1500,7 +1500,7 @@ MonomorphizationPlan Monomorphizer::collect(const Module& module) {
         specialization.callSite = call.id;
         specialization.genericFunction = typed.symbol;
         std::ostringstream key;
-        key << typed.symbol;
+        key << typed.symbol << ':';
         for (const auto& parameter : parameters) {
             const auto value = supplied.find(parameter.name);
             if (value == supplied.end()) {
@@ -1511,7 +1511,10 @@ MonomorphizationPlan Monomorphizer::collect(const Module& module) {
                 continue;
             }
             specialization.typeArguments.emplace_back(parameter.name, value->second);
-            key << '|' << parameter.name << '=' << value->second;
+            // Length-prefix each field so distinct nested/compound type
+            // spellings cannot collide through delimiter ambiguity.
+            key << parameter.name.size() << ':' << parameter.name
+                << value->second.size() << ':' << value->second;
         }
         if (specialization.typeArguments.size() != parameters.size()) continue;
         specializations.insert(key.str());
