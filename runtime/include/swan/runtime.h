@@ -59,6 +59,108 @@ void* __swan_iterator_begin(void* array);
 int __swan_iterator_has_next(void* iterator);
 void __swan_iterator_next(void* iterator, void* output);
 
+
+/* Runtime contexts provide per-execution limits and deterministic teardown. */
+typedef struct SwanRuntimeContext SwanRuntimeContext;
+typedef void (*SwanRuntimeCleanup)(void* user_data);
+typedef void (*SwanRuntimeCallback)(void* user_data);
+typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
+                                      const char* message, uint64_t run_id);
+typedef uint64_t (*SwanRuntimeClock)(void* user_data);
+
+typedef enum SwanRuntimeErrorKind {
+    SWAN_RUNTIME_ERROR_NONE = 0,
+    SWAN_RUNTIME_ERROR_CANCELLED = 1,
+    SWAN_RUNTIME_ERROR_TIMEOUT = 2,
+    SWAN_RUNTIME_ERROR_STEP_LIMIT = 3,
+    SWAN_RUNTIME_ERROR_MEMORY_LIMIT = 4,
+    SWAN_RUNTIME_ERROR_STACK_LIMIT = 5,
+    SWAN_RUNTIME_ERROR_CAPABILITY = 6,
+    SWAN_RUNTIME_ERROR_QUEUE_FULL = 7,
+    SWAN_RUNTIME_ERROR_HOST = 8
+} SwanRuntimeErrorKind;
+
+typedef enum SwanRuntimeCapability {
+    SWAN_CAPABILITY_FILESYSTEM = UINT64_C(1) << 0,
+    SWAN_CAPABILITY_NETWORK = UINT64_C(1) << 1,
+    SWAN_CAPABILITY_ENVIRONMENT = UINT64_C(1) << 2,
+    SWAN_CAPABILITY_PROCESS = UINT64_C(1) << 3,
+    SWAN_CAPABILITY_UI = UINT64_C(1) << 4
+} SwanRuntimeCapability;
+
+typedef struct SwanRuntimeConfig {
+    uint64_t run_id;
+    uint64_t max_heap_bytes;       /* 0 means unlimited */
+    uint64_t max_steps;            /* 0 means unlimited */
+    uint64_t max_stack_depth;      /* 0 means unlimited */
+    uint64_t timeout_ns;           /* 0 means no deadline */
+    uint64_t max_pending_callbacks;/* 0 selects the default bound (1024) */
+    uint64_t capabilities;         /* default-deny; zero grants nothing */
+    uint64_t random_seed;          /* zero selects a fixed deterministic seed */
+    SwanRuntimeClock clock;
+    void* clock_user_data;
+} SwanRuntimeConfig;
+
+typedef struct SwanRuntimeFrame {
+    char function_name[96];
+    char file_name[160];
+    uint32_t line;
+    uint32_t column;
+} SwanRuntimeFrame;
+
+typedef struct SwanRuntimeError {
+    int32_t kind;
+    uint32_t line;
+    uint32_t column;
+    char message[256];
+    uint32_t frame_count;
+    SwanRuntimeFrame frames[32];
+} SwanRuntimeError;
+
+typedef struct SwanRuntimeMetrics {
+    uint64_t run_id;
+    uint64_t steps_consumed;
+    uint64_t reserved_heap_bytes;
+    uint64_t peak_reserved_heap_bytes;
+    uint64_t callbacks_pending;
+    uint64_t callbacks_rejected;
+    uint64_t callbacks_executed;
+    uint64_t errors;
+    uint64_t started_at_ns;
+    uint64_t elapsed_ns;
+} SwanRuntimeMetrics;
+
+SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* config);
+void swan_runtime_destroy(SwanRuntimeContext* context);
+int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
+                                 SwanRuntimeCleanup cleanup, void* user_data);
+void swan_runtime_cancel(SwanRuntimeContext* context);
+int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context);
+int32_t swan_runtime_check(SwanRuntimeContext* context);
+int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t steps);
+int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
+                                 const char* function_name, const char* file_name,
+                                 uint32_t line, uint32_t column);
+void swan_runtime_leave_frame(SwanRuntimeContext* context);
+void swan_runtime_set_error(SwanRuntimeContext* context, int32_t kind,
+                            const char* message, uint32_t line, uint32_t column);
+int32_t swan_runtime_get_error(SwanRuntimeContext* context, SwanRuntimeError* output);
+void swan_runtime_clear_error(SwanRuntimeContext* context);
+int32_t swan_runtime_reserve_memory(SwanRuntimeContext* context, uint64_t bytes);
+void swan_runtime_release_memory(SwanRuntimeContext* context, uint64_t bytes);
+int32_t swan_runtime_has_capability(SwanRuntimeContext* context, uint64_t capability);
+int32_t swan_runtime_require_capability(SwanRuntimeContext* context, uint64_t capability);
+int32_t swan_runtime_enqueue(SwanRuntimeContext* context,
+                             SwanRuntimeCallback callback, void* user_data);
+/* Only the thread that created the context may drain its UI/host callback queue. */
+uint64_t swan_runtime_drain(SwanRuntimeContext* context, uint64_t max_callbacks);
+void swan_runtime_set_log_handler(SwanRuntimeContext* context,
+                                  SwanRuntimeLogHandler handler, void* user_data);
+void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* message);
+uint64_t swan_runtime_now_ns(SwanRuntimeContext* context);
+uint64_t swan_runtime_random_u64(SwanRuntimeContext* context);
+void swan_runtime_get_metrics(SwanRuntimeContext* context, SwanRuntimeMetrics* output);
+
 #ifdef __cplusplus
 }
 #endif
