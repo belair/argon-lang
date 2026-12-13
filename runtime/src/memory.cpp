@@ -32,8 +32,12 @@ struct QuotaLeaseRegistry {
     }
 
     void remove(QuotaLease* lease) noexcept {
-        std::lock_guard<std::mutex> lock(mutex);
-        leases.erase(lease);
+        try {
+            std::lock_guard<std::mutex> lock(mutex);
+            leases.erase(lease);
+        } catch (...) {
+            // Destruction must not throw through a reference-count release.
+        }
     }
 };
 
