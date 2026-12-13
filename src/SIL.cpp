@@ -1318,27 +1318,6 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
                                                    ir::Module& target) {
     pipeline::StageResult stage;
     stage.stage = "SIL-to-IR materialization";
-    const auto lowerType = [](const Type& type) {
-        ir::Type lowered;
-        lowered.name = type.name;
-        switch (type.kind) {
-        case TypeKind::Void: lowered.kind = ir::TypeKind::Void; break;
-        case TypeKind::Bool: lowered.kind = ir::TypeKind::Bool; break;
-        case TypeKind::Int: lowered.kind = ir::TypeKind::Int; break;
-        case TypeKind::Float: lowered.kind = ir::TypeKind::Float; break;
-        case TypeKind::String: lowered.kind = ir::TypeKind::String; break;
-        case TypeKind::Aggregate: lowered.kind = ir::TypeKind::Aggregate; break;
-        case TypeKind::Pointer: case TypeKind::Function:
-            lowered.kind = ir::TypeKind::Pointer; break;
-        case TypeKind::Array: lowered.kind = ir::TypeKind::Array; break;
-        case TypeKind::Enum: lowered.kind = ir::TypeKind::Enum; break;
-        case TypeKind::Task: lowered.kind = ir::TypeKind::Task; break;
-        case TypeKind::Iterator: lowered.kind = ir::TypeKind::Iterator; break;
-        case TypeKind::Null: lowered.kind = ir::TypeKind::Null; break;
-        case TypeKind::Unknown: lowered.kind = ir::TypeKind::Unknown; break;
-        }
-        return lowered;
-    };
     const auto lowerOpcode = [](Opcode opcode, ir::Opcode& lowered) {
         switch (opcode) {
         case Opcode::Constant: lowered = ir::Opcode::Constant; return true;
@@ -1414,7 +1393,6 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
                     original->second->instructions[origin];
                 instruction.opcode = opcode;
                 instruction.result = silInstruction.result;
-                instruction.type = lowerType(silInstruction.type);
                 instruction.operands = silInstruction.operands;
                 instruction.symbol = silInstruction.symbol;
                 instruction.text = silInstruction.opcode == Opcode::Constant
