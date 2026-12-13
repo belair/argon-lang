@@ -1,6 +1,7 @@
 #include "argonc/pipeline/Stages.hpp"
 #include "argonc/pipeline/PipelinePlan.hpp"
 #include "argonc/cmm/SourcePipeline.hpp"
+#include "argonc/cmm/CMM.hpp"
 #include "argonc/hir/HIR.hpp"
 #include "argonc/semantic/SemanticAnalyzer.hpp"
 #include "argonc/thir/THIR.hpp"
@@ -2063,4 +2064,30 @@ let value = "ok"
     assert(executableSchedule.ok());
     assert(driver::OptimizationPassManager::run(executableSchedule).ready());
     assert((optimizationExecutionOrder == std::vector<int>{1, 2, 3}));
+
+    // CMM storage layout must honor the declared scalar width instead of
+    // treating every integer and float as an eight-byte slot.
+    mir::Module widthModule;
+    mir::Function widthFunction;
+    widthFunction.name = "scalar_widths";
+    widthFunction.nextLocal = 5;
+    widthFunction.locals = {
+        {1, "small_signed", {ir::TypeKind::Int, "i8"}},
+        {2, "small_unsigned", {ir::TypeKind::Int, "u16"}},
+        {3, "single_precision", {ir::TypeKind::Float, "f32"}},
+        {4, "double_precision", {ir::TypeKind::Float, "f64"}}
+    };
+    mir::BasicBlock widthBlock;
+    widthBlock.id = 1;
+    widthBlock.name = "entry";
+    widthBlock.terminator.kind = mir::TerminatorKind::Return;
+    widthFunction.blocks.push_back(std::move(widthBlock));
+    widthModule.functions.push_back(std::move(widthFunction));
+    const auto widthPlan = cmm::Pipeline::run(widthModule);
+    assert(widthPlan.ok());
+    const auto& widthFacts = widthPlan.analysis.functions.front().locals;
+    assert(widthFacts[0].size == 1 && widthFacts[0].alignment == 1);
+    assert(widthFacts[1].size == 2 && widthFacts[1].alignment == 2);
+    assert(widthFacts[2].size == 4 && widthFacts[2].alignment == 4);
+    assert(widthFacts[3].size == 8 && widthFacts[3].alignment == 8);
 }
