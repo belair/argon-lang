@@ -761,6 +761,21 @@ static void irToSilGeneration() {
     auto droppedOverloadIR = overloadedSource;
     assert(!Generator::applyToIR(droppedOverloadSIL, droppedOverloadIR).ready());
 
+    auto trappingSource = overloadedSource;
+    trappingSource.functions[0].symbol = 105;
+    trappingSource.functions[0].name = "trapping_division";
+    trappingSource.functions[0].blocks[0].instructions[0].symbol =
+        argonc::ir::InvalidSymbol;
+    trappingSource.functions[0].blocks[0].instructions[0].text = "/";
+    Module trappingSIL;
+    assert(Generator::run(trappingSource, trappingSIL).ready());
+    assert(Optimizer::run(trappingSIL).ok());
+    assert(trappingSIL.functions[0].blocks[0].instructions.back().mayTrap);
+    auto droppedTrapSIL = trappingSIL;
+    droppedTrapSIL.functions[0].blocks[0].instructions.pop_back();
+    auto droppedTrapIR = trappingSource;
+    assert(!Generator::applyToIR(droppedTrapSIL, droppedTrapIR).ready());
+
     // Branch folding and unreachable-block removal also flow back into the
     // IR CFG consumed by MIR construction.
     argonc::ir::Module cfgSource;
