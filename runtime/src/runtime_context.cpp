@@ -45,7 +45,27 @@ void copyText(char (&destination)[N], const char* source) {
 
 namespace {
 thread_local SwanRuntimeContext* currentRuntimeContext = nullptr;
+thread_local uint64_t currentRuntimeGeneration = 0;
 thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
+thread_local uint64_t generatedMainOwnedGeneration = 0;
+
+std::mutex contextRegistryMutex;
+std::unordered_map<SwanRuntimeContext*, uint64_t> liveContexts;
+std::atomic<uint64_t> nextRuntimeGeneration{1};
+
+uint64_t generationFor(SwanRuntimeContext* context) {
+    if (!context) return 0;
+    std::lock_guard<std::mutex> lock(contextRegistryMutex);
+    const auto found = liveContexts.find(context);
+    return found == liveContexts.end() ? 0 : found->second;
+}
+
+bool isLiveGeneration(SwanRuntimeContext* context, uint64_t generation) {
+    if (!context || !generation) return false;
+    std::lock_guard<std::mutex> lock(contextRegistryMutex);
+    const auto found = liveContexts.find(context);
+    return found != liveContexts.end() && found->second == generation;
+}
 
 uint64_t runtimeCapabilitiesFromEnvironment() {
     const char* configured = std::getenv("SWAN_RUNTIME_CAPABILITIES");
@@ -75,6 +95,7 @@ uint64_t runtimeCapabilitiesFromEnvironment() {
 
 struct SwanRuntimeContext {
     SwanRuntimeConfig config{};
+    uint64_t generation{0};
     std::thread::id owner;
     std::atomic<bool> cancelled{false};
     std::atomic<bool> failed{false};
@@ -174,13 +195,29 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
     context->randomState.store(context->config.random_seed ?
         context->config.random_seed : UINT64_C(0x9e3779b97f4a7c15),
         std::memory_order_relaxed);
+    context->generation = nextRuntimeGeneration.fetch_add(1, std::memory_order_relaxed);
+    if (!context->generation)
+        context->generation = nextRuntimeGeneration.fetch_add(1, std::memory_order_relaxed);
+    try {
+        std::lock_guard<std::mutex> lock(contextRegistryMutex);
+        liveContexts.emplace(context, context->generation);
+    } catch (...) {
+        delete context;
+        return nullptr;
+    }
     return context;
 }
 
 extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
-    if (currentRuntimeContext == context) currentRuntimeContext = nullptr;
-    if (generatedMainOwnedContext == context) generatedMainOwnedContext = nullptr;
+    if (currentRuntimeContext == context) {
+        currentRuntimeContext = nullptr;
+        currentRuntimeGeneration = 0;
+    }
+    if (generatedMainOwnedContext == context) {
+        generatedMainOwnedContext = nullptr;
+        generatedMainOwnedGeneration = 0;
+    }
     context->destroying.store(true, std::memory_order_release);
     context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
@@ -210,16 +247,28 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         header->magic = 0;
         std::free(header);
     }
+    {
+        std::lock_guard<std::mutex> lock(contextRegistryMutex);
+        liveContexts.erase(context);
+    }
     delete context;
 }
 
 extern "C" SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* context) {
-    SwanRuntimeContext* previous = currentRuntimeContext;
-    currentRuntimeContext = context;
+    SwanRuntimeContext* previous = swan_runtime_current();
+    const uint64_t generation = generationFor(context);
+    currentRuntimeContext = generation ? context : nullptr;
+    currentRuntimeGeneration = generation;
     return previous;
 }
 
 extern "C" SwanRuntimeContext* swan_runtime_current(void) {
+    if (!currentRuntimeContext) return nullptr;
+    if (!isLiveGeneration(currentRuntimeContext, currentRuntimeGeneration)) {
+        currentRuntimeContext = nullptr;
+        currentRuntimeGeneration = 0;
+        return nullptr;
+    }
     return currentRuntimeContext;
 }
 
@@ -253,18 +302,25 @@ extern "C" int32_t swan_runtime_generated_consume_steps(
 
 extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter_with_capabilities(
     uint64_t capabilities) {
-    if (currentRuntimeContext) return currentRuntimeContext;
-    if (generatedMainOwnedContext) {
+    if (SwanRuntimeContext* current = swan_runtime_current()) return current;
+    if (generatedMainOwnedContext &&
+        isLiveGeneration(generatedMainOwnedContext, generatedMainOwnedGeneration)) {
         currentRuntimeContext = generatedMainOwnedContext;
+        currentRuntimeGeneration = generatedMainOwnedGeneration;
         return generatedMainOwnedContext;
     }
+    generatedMainOwnedContext = nullptr;
+    generatedMainOwnedGeneration = 0;
     SwanRuntimeConfig config{};
     // Environment grants are supplied by the host launcher. An unset or
     // empty variable preserves the runtime's default-deny capability policy.
     config.capabilities = capabilities | runtimeCapabilitiesFromEnvironment();
     generatedMainOwnedContext = swan_runtime_create(&config);
-    if (generatedMainOwnedContext)
+    if (generatedMainOwnedContext) {
+        generatedMainOwnedGeneration = generationFor(generatedMainOwnedContext);
         currentRuntimeContext = generatedMainOwnedContext;
+        currentRuntimeGeneration = generatedMainOwnedGeneration;
+    }
     return generatedMainOwnedContext;
 }
 
@@ -273,9 +329,14 @@ extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter(void) {
 }
 
 extern "C" void swan_runtime_generated_main_leave(SwanRuntimeContext* context) {
-    if (!context || generatedMainOwnedContext != context) return;
-    if (currentRuntimeContext == context) currentRuntimeContext = nullptr;
+    if (!context || generatedMainOwnedContext != context ||
+        !isLiveGeneration(context, generatedMainOwnedGeneration)) return;
+    if (currentRuntimeContext == context) {
+        currentRuntimeContext = nullptr;
+        currentRuntimeGeneration = 0;
+    }
     generatedMainOwnedContext = nullptr;
+    generatedMainOwnedGeneration = 0;
     swan_runtime_destroy(context);
 }
 
