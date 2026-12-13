@@ -257,6 +257,26 @@ std::vector<Diagnostic> Verifier::verify(
         }
         if (node.hasType && node.type.spelling.empty())
             errors.push_back({"THIR typed node has an empty type spelling", source.location});
+        if (node.hasType && !node.type.spelling.empty()) {
+            const Type expectedType = makeType(node.type.spelling);
+            if (node.type.category != expectedType.category)
+                errors.push_back({"THIR type category disagrees with its canonical spelling",
+                                  source.location});
+        }
+        if (!node.genericTypeArguments.empty()) {
+            if (!node.hasSymbol)
+                errors.push_back({"THIR generic instantiation has no resolved function symbol",
+                                  source.location});
+            std::unordered_set<std::string> argumentNames;
+            for (const auto& [name, value] : node.genericTypeArguments) {
+                if (name.empty() || value.empty())
+                    errors.push_back({"THIR generic type argument has an empty name or type",
+                                      source.location});
+                if (!argumentNames.insert(name).second)
+                    errors.push_back({"THIR generic instantiation repeats a type parameter",
+                                      source.location});
+            }
+        }
     }
     return errors;
 }
