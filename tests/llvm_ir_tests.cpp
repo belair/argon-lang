@@ -250,6 +250,11 @@ int main() {
     printBuiltin.kind = semantic::SymbolKind::Builtin;
     printBuiltin.name = "print";
     builtinSource.symbols.push_back(printBuiltin);
+    semantic::SymbolInfo abortBuiltin;
+    abortBuiltin.id = 1;
+    abortBuiltin.kind = semantic::SymbolKind::Builtin;
+    abortBuiltin.name = "abort";
+    builtinSource.symbols.push_back(abortBuiltin);
 
     ir::Function builtinMain;
     builtinMain.name = "main";
@@ -278,6 +283,8 @@ int main() {
     auto builtinGenerated = llvm_backend::IRGenerator{}.generate(builtinSource);
     assert(builtinGenerated.ok());
     assert(builtinGenerated.module->getFunction("__swan_print"));
+    assert(builtinGenerated.module->getFunction("__swan_panic"));
+    assert(!builtinGenerated.module->getFunction("__swan_panic")->hasFnAttribute(llvm::Attribute::NoReturn));
     assert(builtinGenerated.module->getFunction("main")->getReturnType()->isIntegerTy(32));
     auto* builtinLoweredMain = builtinGenerated.module->getFunction("main");
     assert(builtinLoweredMain->getEntryBlock().getName() == "swan.runtime.entry");
