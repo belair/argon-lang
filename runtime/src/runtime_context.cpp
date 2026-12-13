@@ -58,6 +58,7 @@ struct SwanRuntimeContext {
     std::condition_variable pauseChanged;
     std::condition_variable safepointsDrained;
     uint64_t activeSafepoints{0};
+    uint64_t activeTasks{0};
     bool paused{false};
     SwanRuntimeDebugHook debugHook{nullptr};
     void* debugUserData{nullptr};
@@ -134,7 +135,7 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         context->paused = false;
         context->pauseChanged.notify_all();
         context->safepointsDrained.wait(lock, [context] {
-            return context->activeSafepoints == 0;
+            return context->activeSafepoints == 0 && context->activeTasks == 0;
         });
         cleanups.swap(context->cleanups);
         context->callbacks.clear();
@@ -159,6 +160,22 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
         setError(context, SWAN_RUNTIME_ERROR_HOST, "Unable to register cleanup callback", 0, 0);
         return 0;
     }
+}
+
+extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
+    if (!context) return 0;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    if (context->destroying.load(std::memory_order_acquire)) return 0;
+    ++context->activeTasks;
+    return 1;
+}
+
+extern "C" void swan_runtime_task_leave(SwanRuntimeContext* context) {
+    if (!context) return;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    if (context->activeTasks == 0) return;
+    if (--context->activeTasks == 0 && context->activeSafepoints == 0)
+        context->safepointsDrained.notify_all();
 }
 
 extern "C" void swan_runtime_cancel(SwanRuntimeContext* context) {
