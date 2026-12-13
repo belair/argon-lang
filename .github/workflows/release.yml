@@ -231,6 +231,12 @@ jobs:
           New-Item -ItemType Directory -Force stage/bin | Out-Null
           $dlls = Get-ChildItem $env:ARGON_LLVM_BIN -Filter '*.dll' -File
           if ($dlls) { Copy-Item $dlls.FullName stage/bin/ }
+          $licenseDir = "stage/third-party-licenses"
+          New-Item -ItemType Directory -Force $licenseDir | Out-Null
+          $zlibLicense = "$env:ARGON_VCPKG_ROOT/packages/zlib_x64-windows-static-release/share/zlib/copyright"
+          $xmlLicense = "$env:ARGON_VCPKG_ROOT/packages/libxml2_x64-windows-static-release/share/libxml2/copyright"
+          if (Test-Path $zlibLicense) { Copy-Item $zlibLicense "$licenseDir/zlib.txt" }
+          if (Test-Path $xmlLicense) { Copy-Item $xmlLicense "$licenseDir/libxml2.txt" }
 
       - name: Verify relocatable compiler package
         shell: bash
