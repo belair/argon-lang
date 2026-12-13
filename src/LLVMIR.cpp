@@ -19,6 +19,7 @@
 #endif
 #include <cerrno>
 #include <cstdlib>
+#include <limits>
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
@@ -101,7 +102,38 @@ llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm:
 }
 llvm::Value* constant(llvm::IRBuilder<>& b,llvm::LLVMContext& c,const ir::Instruction& i,std::vector<ir::Diagnostic>& d){
  auto* t=ty(c,i.type); if(!t){fail(d,"Unknown LLVM constant type",i.location);return nullptr;}
- if(i.type.kind==ir::TypeKind::Int||i.type.kind==ir::TypeKind::Enum){char* e=nullptr;errno=0;auto n=std::strtoll(i.text.c_str(),&e,10);if(errno||e==i.text.c_str()||*e){fail(d,"Invalid integer literal '"+i.text+"'",i.location);return nullptr;}return llvm::ConstantInt::get(t,static_cast<std::uint64_t>(n),true);}
+ if(i.type.kind==ir::TypeKind::Int||i.type.kind==ir::TypeKind::Enum){
+  const bool isUnsigned=i.type.kind==ir::TypeKind::Int&&
+      !i.type.name.empty()&&i.type.name.front()=='u';
+  char* end=nullptr;errno=0;
+  const unsigned width=llvm::cast<llvm::IntegerType>(t)->getBitWidth();
+  std::uint64_t bits=0;
+  if(isUnsigned){
+   if(i.text.empty()||i.text.front()=='-'){
+    fail(d,"Invalid unsigned integer literal '"+i.text+"'",i.location);return nullptr;
+   }
+   const auto value=std::strtoull(i.text.c_str(),&end,10);
+   if(errno||end==i.text.c_str()||*end||
+      (width<64&&value>=(std::uint64_t{1}<<width))){
+    fail(d,"Unsigned integer literal '"+i.text+"' is out of range for "+i.type.name,i.location);return nullptr;
+   }
+   bits=static_cast<std::uint64_t>(value);
+  }else{
+   const auto value=std::strtoll(i.text.c_str(),&end,10);
+   if(errno||end==i.text.c_str()||*end){
+    fail(d,"Invalid integer literal '"+i.text+"'",i.location);return nullptr;
+   }
+   if(width<64){
+    const auto minimum=-(std::int64_t{1}<<(width-1));
+    const auto maximum=(std::int64_t{1}<<(width-1))-1;
+    if(value<minimum||value>maximum){
+     fail(d,"Integer literal '"+i.text+"' is out of range for "+i.type.name,i.location);return nullptr;
+    }
+   }
+   bits=static_cast<std::uint64_t>(value);
+  }
+  return llvm::ConstantInt::get(t,bits,!isUnsigned);
+ }
  if(i.type.kind==ir::TypeKind::Bool){if(i.text=="true"||i.text=="1")return llvm::ConstantInt::getTrue(c);if(i.text=="false"||i.text=="0")return llvm::ConstantInt::getFalse(c);fail(d,"Invalid boolean literal",i.location);return nullptr;}
  if(i.type.kind==ir::TypeKind::Float){char* e=nullptr;errno=0;double n=std::strtod(i.text.c_str(),&e);if(errno||e==i.text.c_str()||*e){fail(d,"Invalid float literal '"+i.text+"'",i.location);return nullptr;}return llvm::ConstantFP::get(t,n);}
  if(i.type.kind==ir::TypeKind::Null)return llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(t));
