@@ -200,8 +200,6 @@ extern "C" SwanRuntimeContext* swan_runtime_current(void) {
 extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
     const char* functionName, const char* fileName, uint32_t line, uint32_t column) {
     if (!context) return 1;
-    SwanRuntimeError existingError{};
-    if (swan_runtime_get_error(context, &existingError)) return 0;
     if (!swan_runtime_task_enter(context)) return 0;
     if (!swan_runtime_enter_frame(context, functionName, fileName, line, column)) {
         swan_runtime_task_leave(context);
@@ -218,16 +216,12 @@ extern "C" void swan_runtime_generated_leave(SwanRuntimeContext* context) {
 
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
     if (!context) return 1;
-    SwanRuntimeError existingError{};
-    if (swan_runtime_get_error(context, &existingError)) return 0;
     return swan_runtime_safepoint(context);
 }
 
 extern "C" int32_t swan_runtime_generated_consume_steps(
     SwanRuntimeContext* context, uint64_t steps) {
     if (!context) return 1;
-    SwanRuntimeError existingError{};
-    if (swan_runtime_get_error(context, &existingError)) return 0;
     return swan_runtime_consume_steps(context, steps);
 }
 
