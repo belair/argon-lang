@@ -2,6 +2,7 @@
 #include "argonc/pipeline/Stages.hpp"
 
 #include <utility>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace argonc::thir {
