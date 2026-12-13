@@ -118,6 +118,12 @@ bool specialize(ir::Module& m,const ir::Function& generic,const std::vector<std:
     const auto k = key(generic.symbol, generic.genericParameters, map);
     const auto found = cache.find(k);
     if (found != cache.end()) { out = found->second; return true; }
+    // Enforce the cap only for a genuinely new specialization. Repeated
+    // call-sites must remain legal after the cache reaches its limit.
+    if (cache.size() >= 4096) {
+        error = "generic specialization limit (4096) exceeded; possible unbounded recursive type expansion";
+        return false;
+    }
     ir::Function copy=generic;copy.genericSpecializationOf=generic.symbol;copy.isGenericTemplate=false;copy.genericParameters.clear();
     if(!cloneLocals(m,copy,map,next,error))return false;
     if(next==std::numeric_limits<ir::SymbolId>::max()){error="symbol ID space exhausted specializing "+generic.name;return false;}
@@ -185,8 +191,6 @@ pipeline::StageResult Specializer::run(ir::Module& module){
 
                 ir::SymbolId replacement=ir::InvalidSymbol;
                 std::string error;
-                if(cache.size()>=4096)
-                    return fail("monomorphization","generic specialization limit (4096) exceeded; possible unbounded recursive type expansion");
                 if(!specialize(module,*target,arguments,next,cache,replacement,error))
                     return fail("monomorphization",error);
 
