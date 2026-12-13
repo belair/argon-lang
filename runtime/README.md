@@ -94,5 +94,8 @@ when no host context is bound.
 Always restore the previous binding (or bind `nullptr`) before destroying
 the context. A binding on one thread is not inherited by worker threads;
 each worker must bind the context independently and unbind before leaving.
-Destroying a context clears the binding only on the thread performing
-destruction; hosts must coordinate and unbind other workers before teardown.
+Destroying a context clears the binding on the destroying thread and
+generation-invalidates bindings on other threads; their next call to
+swan_runtime_current() returns null without dereferencing the freed context.
+Hosts must still stop all worker use before teardown and must never race
+arbitrary raw-pointer API calls against destruction.
