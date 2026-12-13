@@ -499,10 +499,16 @@ extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
 }
 
 extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
-    if (!context || !swan_runtime_check(context)) return 0;
+    if (!context) return 0;
     const auto currentThread = std::this_thread::get_id();
     {
-        std::lock_guard<std::mutex> lock(context->mutex);
+        // Register the safepoint under the same registry-before-context lock
+        // order as task entry and destruction. This protects even direct host
+        // safepoint calls from teardown racing their first context access.
+        auto& registry = contextRegistry();
+        std::lock_guard<std::mutex> registryLock(registry.mutex);
+        if (registry.live.find(context) == registry.live.end()) return 0;
+        std::lock_guard<std::mutex> contextLock(context->mutex);
         if (context->destroying.load(std::memory_order_acquire) ||
             context->activeSafepoints == std::numeric_limits<uint64_t>::max()) return 0;
         try {
@@ -536,6 +542,7 @@ extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
                 context->safepointsDrained.notify_all();
         }
     } guard{context, currentThread};
+    if (!swan_runtime_check(context)) return 0;
     SwanRuntimeDebugHook hook = nullptr;
     void* userData = nullptr;
     SwanRuntimeFrame frame{};
