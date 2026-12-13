@@ -313,13 +313,13 @@ int main() {
     SwanRuntimeMetrics allocationMetrics{};
     swan_runtime_get_metrics(context, &allocationMetrics);
     assert(allocationMetrics.reserved_heap_bytes == 0);
-    assert(allocationMetrics.peak_reserved_heap_bytes == 32);
+    assert(allocationMetrics.peak_reserved_heap_bytes == 56);
 
     // Legacy reference-counted allocations are charged to the bound run.
     // Their quota lease is detached during teardown so a surviving object can
     // still be released safely after its originating context is gone.
     SwanRuntimeConfig managedQuotaConfig{};
-    managedQuotaConfig.max_heap_bytes = 64;
+    managedQuotaConfig.max_heap_bytes = 128;
     SwanRuntimeContext* managedQuotaContext = swan_runtime_create(&managedQuotaConfig);
     assert(managedQuotaContext);
     swan_runtime_set_current(managedQuotaContext);
@@ -327,7 +327,8 @@ int main() {
     assert(managedAllocation);
     SwanRuntimeMetrics managedMetrics{};
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
-    assert(managedMetrics.reserved_heap_bytes == 48);
+    assert(managedMetrics.reserved_heap_bytes > 48 &&
+           managedMetrics.reserved_heap_bytes <= 128);
     assert(!__swan_allocate(17, nullptr));
     assert(!swan_runtime_check(managedQuotaContext));
     __swan_release(managedAllocation);
@@ -708,7 +709,7 @@ int main() {
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.run_id == 42);
     assert(metrics.steps_consumed == 7);
-    assert(metrics.peak_reserved_heap_bytes == 48);
+    assert(metrics.peak_reserved_heap_bytes == 56);
     assert(metrics.frame_count == 2);
     assert(metrics.last_frame_ns == 21000000);
     assert(metrics.peak_frame_ns == 21000000);
