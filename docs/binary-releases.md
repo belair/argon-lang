@@ -1,6 +1,6 @@
 # Swan 1.0.0 binary release
 
-Version tags matching `v*` build and publish platform-specific compiler packages:
+Version tags matching `v*` are published by `.github/workflows/release-external-llvm.yml` as platform-specific compiler packages. The legacy `.github/workflows/release.yml` no longer publishes tag releases.
 
 | Platform | Compiler executable | Download |
 |---|---|---|
@@ -9,7 +9,7 @@ Version tags matching `v*` build and publish platform-specific compiler packages
 | macOS Intel x64 | `bin/swanc` | `.tar.gz` |
 | macOS Apple Silicon arm64 | `bin/swanc` | `.tar.gz` |
 
-Each package contains the compiler, `swan-lex`, Swan runtime libraries, and the standard library in `share/swan/stdlib/`. LLVM libraries and LLVM tools are **not bundled**.
+Each `swan-*` package contains the compiler, `swan-lex`, Swan runtime libraries, and the standard library in `share/swan/`. LLVM libraries and LLVM tools are **not bundled**. The Windows download is a ZIP containing `bin/swanc.exe`; Linux and macOS downloads are `.tar.gz` archives containing `bin/swanc`.
 
 ## Required dependency: LLVM 20
 
