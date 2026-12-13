@@ -935,7 +935,7 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
             typed.identityReplacement = replacement;
             ++result.statistics.identityRewrites;
         }
-        return completedPass("THIR boolean comparison identity elimination");
+        return completedPass("THIR reflexive and boolean comparison identities");
     };
 
     auto pass17 = [&]() -> pipeline::StageResult {
@@ -1227,7 +1227,7 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
         driver::OptimizationStage::THIR, thirStageBit, pass14});
     registeredPasses.push_back({"thir-unary-plus-elimination",
         driver::OptimizationStage::THIR, thirStageBit, pass15});
-    registeredPasses.push_back({"thir-boolean-comparison-identities",
+    registeredPasses.push_back({"thir-reflexive-and-boolean-comparison-identities",
         driver::OptimizationStage::THIR, thirStageBit, pass16});
     registeredPasses.push_back({"thir-boolean-comparison-negation",
         driver::OptimizationStage::THIR, thirStageBit, pass17});
