@@ -11,7 +11,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 ## Fault isolation and cancellation
 
-- Errors have stable categories, source coordinates, and up to 32 call frames. Use `swan_runtime_set_error`, `swan_runtime_get_error`, and `swan_runtime_clear_error` at host/runtime boundaries.
+- Errors have stable categories, source coordinates, and up to 32 call frames. The first failure is preserved until explicitly cleared so a later cancellation poll cannot hide the root cause. Use `swan_runtime_set_error`, `swan_runtime_get_error`, and `swan_runtime_clear_error` at host/runtime boundaries.
 - `swan_runtime_consume_steps` enforces an instruction budget when the interpreter or generated code calls it. Configure `timeout_ns` and poll `swan_runtime_check` at cooperative safepoints.
 - `swan_runtime_cancel` is thread-safe. Cancellation is cooperative: native code that never returns to a safepoint cannot be safely interrupted in-process.
 - This context is not an OS sandbox. Untrusted native code must run in a separate process/container with OS resource and syscall restrictions.
@@ -21,7 +21,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 - Context state and the callback queue are synchronized for concurrent producers.
 - `swan_runtime_enqueue` uses a bounded queue. It rejects excess work and records backpressure rather than growing without limit.
 - Only the context-creating thread can drain callbacks through `swan_runtime_drain`. UI/host mutations should be posted through this queue and drained at the host's designated frame/event-loop boundary.
-- Callback execution is serialized on the owner thread. The runtime does not silently create worker threads or claim that arbitrary user data is thread-safe.
+- Callback execution is serialized on the owner thread; thrown host callbacks are contained and counted. Enqueueing is rejected after cancellation/deadline expiry. The runtime does not silently create worker threads or claim that arbitrary user data is thread-safe.
 
 ## Resource limits and capabilities
 
