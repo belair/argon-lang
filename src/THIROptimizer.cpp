@@ -1,6 +1,6 @@
-#include "argonc/thir/THIR.hpp"
-#include "argonc/driver/PassManager.hpp"
-#include "argonc/pipeline/PipelinePlan.hpp"
+#include "swanc/thir/THIR.hpp"
+#include "swanc/driver/PassManager.hpp"
+#include "swanc/pipeline/PipelinePlan.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace argonc::thir {
+namespace swanc::thir {
 namespace {
 bool parseInteger(const std::string& text, std::int64_t& value) {
     if (text.empty()) return false;
@@ -1573,4 +1573,4 @@ MonomorphizationPlan Monomorphizer::collect(const Module& module) {
     return plan;
 }
 
-} // namespace argonc::thir
+} // namespace swanc::thir

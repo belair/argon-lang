@@ -1,4 +1,4 @@
-#include "argonc/Lexer.hpp"
+#include "swanc/Lexer.hpp"
 #include <cstdint>
 #include <algorithm>
 #include <string_view>
@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace argonc {
+namespace swanc {
 namespace {
 std::uint64_t fingerprintSource(const std::string& source) noexcept {
     // FNV-1a: checkpoints are tied to source contents, not merely source length.
@@ -824,7 +824,7 @@ void Lexer::scanPunctuation(){
     switch (ch) {
         case '@': enqueue(TokenKind::At, "@", start); break;
         case 0x24: enqueue(TokenKind::Dollar, std::string(1, static_cast<char>(0x24)), start); break;
-        case ':': enqueueError("':' is not part of Argon syntax", start, ":");
+        case ':': enqueueError("':' is not part of Swan syntax", start, ":");
             break;
         case ',':
             enqueue(TokenKind::Comma, ",", start);
@@ -869,7 +869,7 @@ void Lexer::scanPunctuation(){
             break;
         case '{':
         case '}':
-            enqueueError("brace-delimited blocks are not part of Argon syntax", start,
+            enqueueError("brace-delimited blocks are not part of Swan syntax", start,
                          std::string(1, ch));
             break;
         default:
@@ -1043,117 +1043,117 @@ LexResult Lexer::tokenize(){
 
 std::string_view tokenKindName(TokenKind kind) noexcept {
     switch (kind) {
-#define BASIC_C_TOKEN(name) case TokenKind::name: return #name
-        BASIC_C_TOKEN(EndOfFile);
-        BASIC_C_TOKEN(Error);
-        BASIC_C_TOKEN(Newline);
-        BASIC_C_TOKEN(Indent);
-        BASIC_C_TOKEN(Dedent);
-        BASIC_C_TOKEN(Identifier);
-        BASIC_C_TOKEN(Integer);
-        BASIC_C_TOKEN(Float);
-        BASIC_C_TOKEN(String);
-        BASIC_C_TOKEN(KwFn);
-        BASIC_C_TOKEN(KwFnThread);
-        BASIC_C_TOKEN(KwImport);
-        BASIC_C_TOKEN(KwStruct);
-        BASIC_C_TOKEN(KwEnum);
-        BASIC_C_TOKEN(KwType);
-        BASIC_C_TOKEN(KwExport);
-        BASIC_C_TOKEN(KwLet);
-        BASIC_C_TOKEN(KwVar);
-        BASIC_C_TOKEN(KwConst);
-        BASIC_C_TOKEN(KwExtern);
-        BASIC_C_TOKEN(KwIf);
-        BASIC_C_TOKEN(KwElse);
-        BASIC_C_TOKEN(KwWhile);
-        BASIC_C_TOKEN(KwFor);
-        BASIC_C_TOKEN(KwIn);
-        BASIC_C_TOKEN(KwLoop);
-        BASIC_C_TOKEN(KwBlock);
-        BASIC_C_TOKEN(KwGuard);
-        BASIC_C_TOKEN(KwMatch);
-        BASIC_C_TOKEN(KwReturn);
-        BASIC_C_TOKEN(KwBreak);
-        BASIC_C_TOKEN(KwContinue);
-        BASIC_C_TOKEN(KwNull);
-        BASIC_C_TOKEN(KwSelf);
-        BASIC_C_TOKEN(KwTrue);
-        BASIC_C_TOKEN(KwFalse);
-        BASIC_C_TOKEN(KwFrom);
-        BASIC_C_TOKEN(KwUpto);
-        BASIC_C_TOKEN(KwReserved);
-        BASIC_C_TOKEN(Power);
-        BASIC_C_TOKEN(IntegerDivide);
-        BASIC_C_TOKEN(PlusPlus);
-        BASIC_C_TOKEN(MinusMinus);
-        BASIC_C_TOKEN(PowerEqual);
-        BASIC_C_TOKEN(IntegerDivideEqual);
-        BASIC_C_TOKEN(LogicalXor);
-        BASIC_C_TOKEN(ShiftRightUnsigned);
-        BASIC_C_TOKEN(ShiftRightUnsignedEqual);
-        BASIC_C_TOKEN(At);
-        BASIC_C_TOKEN(Dollar);
-        BASIC_C_TOKEN(Colon);
-        BASIC_C_TOKEN(Comma);
-        BASIC_C_TOKEN(Dot);
-        BASIC_C_TOKEN(LeftParen);
-        BASIC_C_TOKEN(RightParen);
-        BASIC_C_TOKEN(LeftBracket);
-        BASIC_C_TOKEN(RightBracket);
-        BASIC_C_TOKEN(LeftBrace);
-        BASIC_C_TOKEN(RightBrace);
-        BASIC_C_TOKEN(Plus);
-        BASIC_C_TOKEN(Minus);
-        BASIC_C_TOKEN(Star);
-        BASIC_C_TOKEN(Slash);
-        BASIC_C_TOKEN(Percent);
-        BASIC_C_TOKEN(Equal);
-        BASIC_C_TOKEN(EqualEqual);
-        BASIC_C_TOKEN(Bang);
-        BASIC_C_TOKEN(BangEqual);
-        BASIC_C_TOKEN(Less);
-        BASIC_C_TOKEN(LessEqual);
-        BASIC_C_TOKEN(Greater);
-        BASIC_C_TOKEN(GreaterEqual);
-        BASIC_C_TOKEN(AndAnd);
-        BASIC_C_TOKEN(OrOr);
-        BASIC_C_TOKEN(Arrow);
-        BASIC_C_TOKEN(PlusEqual);
-        BASIC_C_TOKEN(MinusEqual);
-        BASIC_C_TOKEN(StarEqual);
-        BASIC_C_TOKEN(SlashEqual);
-        BASIC_C_TOKEN(PercentEqual);
-        BASIC_C_TOKEN(Ampersand);
-        BASIC_C_TOKEN(Pipe);
-        BASIC_C_TOKEN(Caret);
-        BASIC_C_TOKEN(Tilde);
-        BASIC_C_TOKEN(AmpersandEqual);
-        BASIC_C_TOKEN(PipeEqual);
-        BASIC_C_TOKEN(CaretEqual);
-        BASIC_C_TOKEN(ShiftLeft);
-        BASIC_C_TOKEN(ShiftRight);
-        BASIC_C_TOKEN(ShiftLeftEqual);
-        BASIC_C_TOKEN(ShiftRightEqual);
-        BASIC_C_TOKEN(Question);
-        BASIC_C_TOKEN(QuestionQuestion);
-        BASIC_C_TOKEN(QuestionDot);
-        BASIC_C_TOKEN(DoubleColon);
-        BASIC_C_TOKEN(Semicolon);
-        BASIC_C_TOKEN(FatArrow);
-        BASIC_C_TOKEN(Range);
-        BASIC_C_TOKEN(RangeInclusive);
-        BASIC_C_TOKEN(Ellipsis);
-        BASIC_C_TOKEN(Spaceship);
-        BASIC_C_TOKEN(DotStar);
-        BASIC_C_TOKEN(ArrowStar);
-        BASIC_C_TOKEN(CustomOperator);
-        BASIC_C_TOKEN(RangeExclusive);
-        BASIC_C_TOKEN(QuestionLeftBracket);
-        BASIC_C_TOKEN(NullCoalescingEqual);
-#undef BASIC_C_TOKEN
+#define SWAN_TOKEN(name) case TokenKind::name: return #name
+        SWAN_TOKEN(EndOfFile);
+        SWAN_TOKEN(Error);
+        SWAN_TOKEN(Newline);
+        SWAN_TOKEN(Indent);
+        SWAN_TOKEN(Dedent);
+        SWAN_TOKEN(Identifier);
+        SWAN_TOKEN(Integer);
+        SWAN_TOKEN(Float);
+        SWAN_TOKEN(String);
+        SWAN_TOKEN(KwFn);
+        SWAN_TOKEN(KwFnThread);
+        SWAN_TOKEN(KwImport);
+        SWAN_TOKEN(KwStruct);
+        SWAN_TOKEN(KwEnum);
+        SWAN_TOKEN(KwType);
+        SWAN_TOKEN(KwExport);
+        SWAN_TOKEN(KwLet);
+        SWAN_TOKEN(KwVar);
+        SWAN_TOKEN(KwConst);
+        SWAN_TOKEN(KwExtern);
+        SWAN_TOKEN(KwIf);
+        SWAN_TOKEN(KwElse);
+        SWAN_TOKEN(KwWhile);
+        SWAN_TOKEN(KwFor);
+        SWAN_TOKEN(KwIn);
+        SWAN_TOKEN(KwLoop);
+        SWAN_TOKEN(KwBlock);
+        SWAN_TOKEN(KwGuard);
+        SWAN_TOKEN(KwMatch);
+        SWAN_TOKEN(KwReturn);
+        SWAN_TOKEN(KwBreak);
+        SWAN_TOKEN(KwContinue);
+        SWAN_TOKEN(KwNull);
+        SWAN_TOKEN(KwSelf);
+        SWAN_TOKEN(KwTrue);
+        SWAN_TOKEN(KwFalse);
+        SWAN_TOKEN(KwFrom);
+        SWAN_TOKEN(KwUpto);
+        SWAN_TOKEN(KwReserved);
+        SWAN_TOKEN(Power);
+        SWAN_TOKEN(IntegerDivide);
+        SWAN_TOKEN(PlusPlus);
+        SWAN_TOKEN(MinusMinus);
+        SWAN_TOKEN(PowerEqual);
+        SWAN_TOKEN(IntegerDivideEqual);
+        SWAN_TOKEN(LogicalXor);
+        SWAN_TOKEN(ShiftRightUnsigned);
+        SWAN_TOKEN(ShiftRightUnsignedEqual);
+        SWAN_TOKEN(At);
+        SWAN_TOKEN(Dollar);
+        SWAN_TOKEN(Colon);
+        SWAN_TOKEN(Comma);
+        SWAN_TOKEN(Dot);
+        SWAN_TOKEN(LeftParen);
+        SWAN_TOKEN(RightParen);
+        SWAN_TOKEN(LeftBracket);
+        SWAN_TOKEN(RightBracket);
+        SWAN_TOKEN(LeftBrace);
+        SWAN_TOKEN(RightBrace);
+        SWAN_TOKEN(Plus);
+        SWAN_TOKEN(Minus);
+        SWAN_TOKEN(Star);
+        SWAN_TOKEN(Slash);
+        SWAN_TOKEN(Percent);
+        SWAN_TOKEN(Equal);
+        SWAN_TOKEN(EqualEqual);
+        SWAN_TOKEN(Bang);
+        SWAN_TOKEN(BangEqual);
+        SWAN_TOKEN(Less);
+        SWAN_TOKEN(LessEqual);
+        SWAN_TOKEN(Greater);
+        SWAN_TOKEN(GreaterEqual);
+        SWAN_TOKEN(AndAnd);
+        SWAN_TOKEN(OrOr);
+        SWAN_TOKEN(Arrow);
+        SWAN_TOKEN(PlusEqual);
+        SWAN_TOKEN(MinusEqual);
+        SWAN_TOKEN(StarEqual);
+        SWAN_TOKEN(SlashEqual);
+        SWAN_TOKEN(PercentEqual);
+        SWAN_TOKEN(Ampersand);
+        SWAN_TOKEN(Pipe);
+        SWAN_TOKEN(Caret);
+        SWAN_TOKEN(Tilde);
+        SWAN_TOKEN(AmpersandEqual);
+        SWAN_TOKEN(PipeEqual);
+        SWAN_TOKEN(CaretEqual);
+        SWAN_TOKEN(ShiftLeft);
+        SWAN_TOKEN(ShiftRight);
+        SWAN_TOKEN(ShiftLeftEqual);
+        SWAN_TOKEN(ShiftRightEqual);
+        SWAN_TOKEN(Question);
+        SWAN_TOKEN(QuestionQuestion);
+        SWAN_TOKEN(QuestionDot);
+        SWAN_TOKEN(DoubleColon);
+        SWAN_TOKEN(Semicolon);
+        SWAN_TOKEN(FatArrow);
+        SWAN_TOKEN(Range);
+        SWAN_TOKEN(RangeInclusive);
+        SWAN_TOKEN(Ellipsis);
+        SWAN_TOKEN(Spaceship);
+        SWAN_TOKEN(DotStar);
+        SWAN_TOKEN(ArrowStar);
+        SWAN_TOKEN(CustomOperator);
+        SWAN_TOKEN(RangeExclusive);
+        SWAN_TOKEN(QuestionLeftBracket);
+        SWAN_TOKEN(NullCoalescingEqual);
+#undef SWAN_TOKEN
     }
     return "Unknown";
 }
 
-} // namespace argonc
+} // namespace swanc

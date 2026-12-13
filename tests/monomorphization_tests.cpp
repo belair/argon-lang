@@ -1,10 +1,10 @@
-#include "argonc/pipeline/Stages.hpp"
+#include "swanc/pipeline/Stages.hpp"
 #include <cassert>
 #include <string>
 #include <utility>
 
 int main() {
-    using namespace argonc;
+    using namespace swanc;
     ir::Module module;
     semantic::SymbolInfo genericSymbol;
     genericSymbol.id = 0;

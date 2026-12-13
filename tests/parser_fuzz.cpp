@@ -1,5 +1,5 @@
-#include "argonc/Lexer.hpp"
-#include "argonc/parser/Parser.hpp"
+#include "swanc/Lexer.hpp"
+#include "swanc/parser/Parser.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,14 +10,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::string source;
     if (size != 0) source.assign(reinterpret_cast<const char*>(data), size);
 
-    argonc::Lexer lexer(source, "<parser-fuzz>");
+    swanc::Lexer lexer(source, "<parser-fuzz>");
     auto lexed = lexer.tokenize();
     if (lexed.tokens.empty() ||
-        lexed.tokens.back().kind != argonc::TokenKind::EndOfFile) {
+        lexed.tokens.back().kind != swanc::TokenKind::EndOfFile) {
         __builtin_trap();
     }
 
-    argonc::parser::Parser parser(std::move(lexed.tokens));
+    swanc::parser::Parser parser(std::move(lexed.tokens));
     auto parsed = parser.parse();
     for (const auto& diagnostic : parsed.diagnostics) {
         if (diagnostic.location.offset > source.size()) {

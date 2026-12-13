@@ -1,4 +1,4 @@
-#include "argonc/mir/MIR.hpp"
+#include "swanc/mir/MIR.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -11,7 +11,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace argonc::mir {
+namespace swanc::mir {
 
 LocalDecl* Function::local(LocalId id) noexcept {
     if (id == InvalidLocal || static_cast<std::size_t>(id) > locals.size()) return nullptr;
@@ -908,4 +908,4 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
     return result;
 }
 
-} // namespace argonc::mir
+} // namespace swanc::mir

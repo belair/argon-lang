@@ -1,10 +1,10 @@
-#include "argonc/driver/PassManager.hpp"
+#include "swanc/driver/PassManager.hpp"
 
 #include <algorithm>
 #include <limits>
 #include <unordered_set>
 
-namespace argonc::driver {
+namespace swanc::driver {
 void PassManager::add(Pass pass) {
     if (pass) passes_.push_back(pass);
 }
