@@ -168,12 +168,7 @@ public:
 
     void run(const hir::Node& declaration) {
         output_.entryBlock = createBlock();
-        const std::uint32_t exit = emitStatements(output_.entryBlock, declaration.body);
-        if (exit != 0) {
-            FlowBlock* block = getBlock(exit);
-            if (block && block->terminator.kind == FlowTerminatorKind::Fallthrough)
-                block->terminator.kind = FlowTerminatorKind::Return;
-        }
+        (void)emitStatements(output_.entryBlock, declaration.body);
     }
 
 private:
@@ -308,6 +303,24 @@ LoweringResult Lowering::run(
     Annotator annotator(result.module, semantics);
     annotator.run(program);
     result.diagnostics = std::move(annotator.errors_);
+    if (result.diagnostics.empty()) {
+        for (const hir::Node& declaration : result.module.source.nodes) {
+            if (declaration.kind != hir::NodeKind::Function) continue;
+            const TypedNode* typed = result.module.get(declaration.id);
+            if (!typed || !typed->hasSymbol) {
+                result.diagnostics.push_back({
+                    "THIR function declaration has no resolved symbol",
+                    declaration.location
+                });
+                continue;
+            }
+            FunctionBody body;
+            body.declaration = declaration.id;
+            body.symbol = typed->symbol;
+            FlowBuilder(result.module.source, body).run(declaration);
+            result.module.functions.push_back(std::move(body));
+        }
+    }
     if (result.diagnostics.empty()) {
         auto errors = Verifier::verify(result.module, semantics);
         result.diagnostics.insert(result.diagnostics.end(), errors.begin(), errors.end());
