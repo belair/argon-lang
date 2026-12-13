@@ -639,8 +639,12 @@ VerificationResult Verifier::verify(const Module&m){
  VerificationResult r;
  auto err=[&](std::string s,const Function&f,BlockId b=0,ValueId v=0){r.diagnostics.push_back({std::move(s),f.name,b,v});};
  std::unordered_set<std::string> names;
+ std::unordered_set<std::uint32_t> symbols;
  for(const auto&f:m.functions){
   if(f.name.empty()||!names.insert(f.name).second)err("empty or duplicate function name",f);
+  if(f.symbol != 0 && f.symbol != ir::InvalidSymbol &&
+     !symbols.insert(f.symbol).second)
+   err("duplicate function symbol",f);
   if(f.blocks.empty()){err("function has no entry block",f);continue;}
   std::unordered_set<BlockId> blockIds;
   std::unordered_map<BlockId,const BasicBlock*> blocks;
