@@ -84,6 +84,22 @@ int main() {
             argonc::thir::Verifier::verify(inconsistentMutability, analyzed.model);
         assert(!mutabilityErrors.empty());
 
+        auto inconsistentConstness = typed.module;
+        bool changedConstness = false;
+        for (auto& node : inconsistentConstness.nodes) {
+            const auto* source = inconsistentConstness.source.get(node.id);
+            if (node.hasSymbol && source &&
+                source->kind == argonc::hir::NodeKind::Variable) {
+                node.isConstant = !node.isConstant;
+                changedConstness = true;
+                break;
+            }
+        }
+        assert(changedConstness);
+        const auto constnessErrors =
+            argonc::thir::Verifier::verify(inconsistentConstness, analyzed.model);
+        assert(!constnessErrors.empty());
+
         auto inconsistentType = typed.module;
         for (auto& node : inconsistentType.nodes) {
             if (node.hasType && node.type.spelling == "int") {
