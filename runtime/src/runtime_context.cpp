@@ -111,6 +111,7 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
     context->destroying.store(true, std::memory_order_release);
     context->cancelled.store(true, std::memory_order_release);
+    context->pauseChanged.notify_all();
     std::vector<CleanupEntry> cleanups;
     {
         std::lock_guard<std::mutex> lock(context->mutex);
@@ -140,7 +141,9 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
 }
 
 extern "C" void swan_runtime_cancel(SwanRuntimeContext* context) {
-    if (context) context->cancelled.store(true, std::memory_order_release);
+    if (!context) return;
+    context->cancelled.store(true, std::memory_order_release);
+    context->pauseChanged.notify_all();
 }
 extern "C" int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context) {
     return context && context->cancelled.load(std::memory_order_acquire) ? 1 : 0;
