@@ -690,14 +690,15 @@ extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes)
         return nullptr;
     }
     void* result = nullptr;
-    if (swan_runtime_reserve_memory(context, bytes)) {
-        const size_t total = sizeof(RuntimeAllocationHeader) + static_cast<size_t>(bytes);
+    const size_t total = sizeof(RuntimeAllocationHeader) + static_cast<size_t>(bytes);
+    const uint64_t allocationCharge = static_cast<uint64_t>(total);
+    if (swan_runtime_reserve_memory(context, allocationCharge)) {
         auto* header = static_cast<RuntimeAllocationHeader*>(std::malloc(total));
         if (!header) {
-            swan_runtime_release_memory(context, bytes);
+            swan_runtime_release_memory(context, allocationCharge);
             setError(context, SWAN_RUNTIME_ERROR_HOST, "Runtime allocation failed", 0, 0);
         } else {
-            header->size = bytes;
+            header->size = allocationCharge;
             header->magic = RuntimeAllocationMagic;
             header->owner = context;
             result = header + 1;
@@ -707,7 +708,7 @@ extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes)
             } catch (...) {
                 header->magic = 0;
                 std::free(header);
-                swan_runtime_release_memory(context, bytes);
+                swan_runtime_release_memory(context, allocationCharge);
                 setError(context, SWAN_RUNTIME_ERROR_HOST,
                          "Unable to register runtime allocation", 0, 0);
                 result = nullptr;
