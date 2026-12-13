@@ -23,6 +23,13 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 - Only the context-creating thread can drain callbacks through `swan_runtime_drain`. UI/host mutations should be posted through this queue and drained at the host's designated frame/event-loop boundary.
 - Callback execution is serialized on the owner thread; thrown host callbacks are contained and counted. Enqueueing is rejected after cancellation/deadline expiry. The runtime does not silently create worker threads or claim that arbitrary user data is thread-safe.
 
+## Worker channels
+
+- `swan_runtime_channel_create` creates a bounded multi-producer/multi-consumer channel for opaque message pointers.
+- Send and receive support nonblocking calls (`timeout_ns = 0`) and timed waits. Supplying a runtime context makes waits cooperatively observe cancellation/deadlines.
+- Closing a channel wakes blocked senders and receivers. Buffered messages remain receivable after close; once drained, receives fail.
+- The channel does not own or free message payloads. Join all threads using a channel before destroying it; close first to wake waiters.
+
 ## Resource limits and capabilities
 
 - Configure per-run instruction, reserved-heap, stack-depth, and deadline limits.
