@@ -185,7 +185,8 @@ struct Layout {
     bool valid{true};
 };
 
-Layout layoutType(const ir::Type& type) {
+Layout layoutType(const mir::Module& module, const ir::Type& type,
+                  std::unordered_set<std::string>& active) {
     switch (type.kind) {
     case ir::TypeKind::Void: return {0, 1, true};
     case ir::TypeKind::Bool: return {1, 1, true};
@@ -206,8 +207,81 @@ Layout layoutType(const ir::Type& type) {
     case ir::TypeKind::Task:
     case ir::TypeKind::Null: return {8, 8, true};
     case ir::TypeKind::Unknown: return {8, 8, false};
-    case ir::TypeKind::Aggregate: return {8, 8, true};
-    case ir::TypeKind::Enum: return {4, 4, true};
+    case ir::TypeKind::Aggregate:
+    case ir::TypeKind::Enum: {
+        std::string name = type.name;
+        const std::size_t genericStart = name.find('<');
+        if (genericStart != std::string::npos) name.resize(genericStart);
+        const auto declaration = std::find_if(module.types.begin(), module.types.end(),
+            [&](const ir::TypeDeclaration& item) { return item.name == name; });
+        // Opaque external aggregates retain the pointer-sized ABI layout.
+        if (declaration == module.types.end()) {
+            return type.kind == ir::TypeKind::Enum ? Layout{4, 4, true}
+                                                   : Layout{8, 8, true};
+        }
+        if (!active.insert(name).second) return {8, 8, false};
+
+        const auto alignOffset = [](std::size_t offset, std::size_t alignment,
+                                    std::size_t& aligned) {
+            if (!alignment || (alignment & (alignment - 1)) != 0 ||
+                offset > std::numeric_limits<std::size_t>::max() - (alignment - 1))
+                return false;
+            aligned = (offset + alignment - 1) & ~(alignment - 1);
+            return true;
+        };
+        const auto layoutFields = [&](const std::vector<ir::Type>& fields,
+                                      std::size_t& size, std::size_t& alignment) {
+            size = 0;
+            alignment = 1;
+            for (const ir::Type& field : fields) {
+                const Layout fieldLayout = layoutType(module, field, active);
+                if (!fieldLayout.valid || !fieldLayout.alignment) return false;
+                std::size_t offset = 0;
+                if (!alignOffset(size, fieldLayout.alignment, offset) ||
+                    offset > std::numeric_limits<std::size_t>::max() - fieldLayout.size)
+                    return false;
+                size = offset + fieldLayout.size;
+                alignment = std::max(alignment, fieldLayout.alignment);
+            }
+            return alignOffset(size, alignment, size);
+        };
+
+        Layout result{1, 1, true};
+        if (type.kind == ir::TypeKind::Aggregate) {
+            std::vector<ir::Type> fields;
+            fields.reserve(declaration->members.size());
+            for (const auto& member : declaration->members)
+                fields.push_back(member.type);
+            result.valid = layoutFields(fields, result.size, result.alignment);
+        } else {
+            std::size_t largestPayload = 0;
+            std::size_t payloadAlignment = 1;
+            for (const auto& variant : declaration->members) {
+                std::size_t payloadSize = 0;
+                std::size_t variantAlignment = 1;
+                if (!layoutFields(variant.payloadTypes, payloadSize, variantAlignment)) {
+                    result.valid = false;
+                    break;
+                }
+                largestPayload = std::max(largestPayload, payloadSize);
+                payloadAlignment = std::max(payloadAlignment, variantAlignment);
+            }
+            if (result.valid) {
+                result.alignment = std::max<std::size_t>(4, payloadAlignment);
+                std::size_t payloadOffset = 0;
+                if (!alignOffset(4, payloadAlignment, payloadOffset) ||
+                    payloadOffset > std::numeric_limits<std::size_t>::max() - largestPayload) {
+                    result.valid = false;
+                } else {
+                    result.size = payloadOffset + largestPayload;
+                    if (!alignOffset(result.size, result.alignment, result.size))
+                        result.valid = false;
+                }
+            }
+        }
+        active.erase(name);
+        return result;
+    }
     }
     return {8, 8, false};
 }
@@ -1025,7 +1099,8 @@ void AggregateLayout::run(const mir::Module& module, AnalysisResult& result) {
             const ir::Type type = local.originOpcode == ir::Opcode::TaskConstruct
                 ? ir::Type{ir::TypeKind::Task, "Task<" + local.type.name + ">"}
                 : resolvedType(module, local);
-            const Layout layout = layoutType(type);
+            std::unordered_set<std::string> activeTypes;
+            const Layout layout = layoutType(module, type, activeTypes);
             item->size = layout.size;
             item->alignment = std::max<std::size_t>(1, layout.alignment);
             if (!layout.valid && type.kind == ir::TypeKind::Aggregate)
