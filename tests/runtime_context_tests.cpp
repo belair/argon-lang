@@ -14,10 +14,16 @@ std::vector<int> cleanupOrder;
 void cleanup(void* value) { cleanupOrder.push_back(*static_cast<int*>(value)); }
 int callbackCount = 0;
 int callbackThrows = 0;
+SwanRuntimeContext* requeueContext = nullptr;
+int requeueCount = 0;
 int cleanupThrows = 0;
 void throwingCleanup(void*) { ++cleanupThrows; throw 1; }
 void callback(void*) { ++callbackCount; }
 void throwingCallback(void*) { ++callbackThrows; throw 1; }
+void requeueCallback(void*) {
+    ++requeueCount;
+    if (requeueCount == 1) assert(swan_runtime_enqueue(requeueContext, requeueCallback, nullptr));
+}
 uint64_t fakeTime = 100;
 uint64_t clock(void*) { return fakeTime; }
 uint64_t loggedRun = 0, loggedTrace = 0, loggedSpan = 0;
@@ -220,6 +226,13 @@ int main() {
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
     swan_runtime_clear_error(context);
+
+    requeueContext = context;
+    assert(swan_runtime_enqueue(context, requeueCallback, nullptr));
+    assert(swan_runtime_drain(context, 0) == 1);
+    assert(requeueCount == 1);
+    assert(swan_runtime_drain(context, 0) == 1);
+    assert(requeueCount == 2);
 
     swan_runtime_set_log_handler(context, logHandler, nullptr);
     swan_runtime_set_trace_context(context, 33, 44);
