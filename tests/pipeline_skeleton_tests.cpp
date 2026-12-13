@@ -2105,4 +2105,47 @@ let value = "ok"
     assert(widthFacts[4].size == 4 && widthFacts[4].alignment == 4);
     assert(widthFacts[5].size == 8 && widthFacts[5].alignment == 8);
     assert(widthFacts[6].size == 16 && widthFacts[6].alignment == 8);
+
+    mir::Module recursiveModule;
+    ir::TypeDeclaration recursiveType;
+    recursiveType.name = "RecursiveValue";
+    recursiveType.kind = "struct";
+    recursiveType.members.push_back(
+        {ir::InvalidSymbol, "self", {ir::TypeKind::Aggregate, "RecursiveValue"}});
+    recursiveModule.types.push_back(std::move(recursiveType));
+    mir::Function recursiveFunction;
+    recursiveFunction.name = "recursive_value";
+    recursiveFunction.returnType = {ir::TypeKind::Void, "void"};
+    recursiveFunction.nextLocal = 2;
+    recursiveFunction.locals.push_back(
+        {1, "value", {ir::TypeKind::Aggregate, "RecursiveValue"}});
+    mir::BasicBlock recursiveBlock;
+    recursiveBlock.id = 1;
+    recursiveBlock.terminator.kind = mir::TerminatorKind::Return;
+    recursiveFunction.blocks.push_back(std::move(recursiveBlock));
+    recursiveModule.functions.push_back(std::move(recursiveFunction));
+    const auto recursivePlan = cmm::Pipeline::run(recursiveModule);
+    assert(!recursivePlan.ok());
+
+    mir::Module pointerRecursiveModule;
+    ir::TypeDeclaration linkedType;
+    linkedType.name = "Linked";
+    linkedType.kind = "struct";
+    linkedType.members.push_back(
+        {ir::InvalidSymbol, "next", {ir::TypeKind::Pointer, "Linked*"}});
+    pointerRecursiveModule.types.push_back(std::move(linkedType));
+    mir::Function linkedFunction;
+    linkedFunction.name = "linked_node";
+    linkedFunction.returnType = {ir::TypeKind::Void, "void"};
+    linkedFunction.nextLocal = 2;
+    linkedFunction.locals.push_back(
+        {1, "value", {ir::TypeKind::Aggregate, "Linked"}});
+    mir::BasicBlock linkedBlock;
+    linkedBlock.id = 1;
+    linkedBlock.terminator.kind = mir::TerminatorKind::Return;
+    linkedFunction.blocks.push_back(std::move(linkedBlock));
+    pointerRecursiveModule.functions.push_back(std::move(linkedFunction));
+    const auto pointerRecursivePlan = cmm::Pipeline::run(pointerRecursiveModule);
+    assert(pointerRecursivePlan.ok());
+    assert(pointerRecursivePlan.analysis.functions.front().locals.front().size == 8);
 }
