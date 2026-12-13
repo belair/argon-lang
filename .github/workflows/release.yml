@@ -167,7 +167,7 @@ jobs:
               name="$(basename "$dependency")"
               case "$name" in
                 libz3.so*|libxml2.so*|libz.so*|libtinfo.so*|libffi.so*|libedit.so*|liblzma.so*|libzstd.so*|libicu*.so*)
-                  cp -L "$dependency" "stage/lib/$name"
+                  if [[ ! -e "stage/lib/$name" ]]; then cp -L "$dependency" "stage/lib/$name"; fi
                   ;;
               esac
             done < <(ldd "$library" | awk '/=> \/[^ ]+/ {print $3} /^\// {print $1}')
