@@ -11,9 +11,11 @@ namespace {
 std::vector<int> cleanupOrder;
 void cleanup(void* value) { cleanupOrder.push_back(*static_cast<int*>(value)); }
 int callbackCount = 0;
+int callbackThrows = 0;
 int cleanupThrows = 0;
 void throwingCleanup(void*) { ++cleanupThrows; throw 1; }
 void callback(void*) { ++callbackCount; }
+void throwingCallback(void*) { ++callbackThrows; throw 1; }
 uint64_t fakeTime = 100;
 uint64_t clock(void*) { return fakeTime; }
 uint64_t loggedRun = 0;
@@ -42,7 +44,6 @@ int main() {
 
     assert(swan_runtime_reserve_memory(context, 48));
     assert(!swan_runtime_reserve_memory(context, 17));
-    SwanRuntimeError error{};
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
     swan_runtime_clear_error(context);
@@ -74,6 +75,10 @@ int main() {
     assert(swan_runtime_enqueue(context, callback, nullptr));
     assert(swan_runtime_enqueue(context, callback, nullptr));
     assert(!swan_runtime_enqueue(context, callback, nullptr));
+    SwanRuntimeError error{};
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_QUEUE_FULL);
+    swan_runtime_clear_error(context);
     SwanRuntimeMetrics metrics{};
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.callbacks_pending == 2);
@@ -82,10 +87,14 @@ int main() {
     assert(callbackCount == 1);
 
     // Work can be posted from workers, but host/UI callbacks run only on owner.
-    std::thread producer([&] { assert(swan_runtime_enqueue(context, callback, nullptr)); });
+    std::thread producer([&] { assert(swan_runtime_enqueue(context, throwingCallback, nullptr)); });
     producer.join();
     assert(swan_runtime_drain(context, 0) == 2);
-    assert(callbackCount == 3);
+    assert(callbackCount == 2);
+    assert(callbackThrows == 1);
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(context);
 
     swan_runtime_set_log_handler(context, logHandler, nullptr);
     swan_runtime_log(context, 2, "test");
