@@ -46,27 +46,36 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 ## Compiler and host integration boundary
 
-The C backend now instruments every non-external generated function when a
-runtime context is bound:
+Both the C backend and production LLVM backend instrument non-external generated
+functions when a runtime context is bound:
 
-- Function entry registers a task and pushes a stack frame; every normal return
-  pops the frame and leaves the task.
+- Function entry registers a task and pushes a stack frame; normal returns and
+  guarded failures release both registrations.
 - Each basic-block entry is a cooperative safepoint, and each emitted IR
   instruction consumes one step from the run budget.
+- Return boundaries poll once more so a panic or structured error raised by a
+  final nested call cannot be returned as a successful result.
 - If cancellation, timeout, stack depth, or the step budget fails, generated
-  functions stop at the next guard, release their frame/task registrations,
-  and return a zero-initialized value (or return normally for `void`).
-- The C backend's generated executable entry point creates a default, unlimited context
-  when the host has not already bound one. Embedded hosts can bind a configured
+  functions stop at the next guard and return a zero-initialized value. A
+  generated main returns status 70 on a runtime guard failure.
+- Generated executable entry points create a default, unlimited context when
+  the host has not already bound one. Embedded hosts can bind a configured
   context before invoking generated functions.
 
 Generated frame locations currently include function name and the first
 instruction's line/column; source filenames and per-instruction source spans
-are not yet propagated to every runtime call. Compiler-generated allocations
-still use the legacy allocator and are not yet charged to context heap quotas.
-The existing `__swan_panic` path still aborts rather than unwinding through a
-structured runtime error. Process-level isolation remains an OS/container
-responsibility. Do not treat cooperative in-process controls as a sandbox.
+are not yet propagated to every runtime call. Compiler-generated
+reference-counted objects allocated through __swan_allocate are charged to
+the currently bound context heap quota. Quota leases release when objects are
+freed or detach safely during context teardown. Stack-backed C locals and
+compiler-generated temporary storage are not charged.
+
+A __swan_panic raised inside a bound runtime context becomes a structured
+SWAN_RUNTIME_ERROR_PANIC; generated code observes it at the next guard and
+unwinds its runtime frame/task registrations. A panic without a bound context
+retains fail-fast process-abort behavior. Process-level isolation remains an
+OS/container responsibility. Do not treat cooperative in-process controls as
+a sandbox.
 
 ## Generated-code context binding
 
