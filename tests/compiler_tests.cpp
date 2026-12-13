@@ -496,10 +496,10 @@ int main() {
     // frame, while ordinary non-escaping locals remain stack allocated.
     {
         const std::string asyncLifetimeSource =
-            "async fn task()\\n"
-            "    let payload = 1\\n"
-            "    await pause()\\n"
-            "    let result = payload + 1\\n";
+            "async fn task()\n"
+            "    let payload = 1\n"
+            "    await pause()\n"
+            "    let result = payload + 1\n";
         const auto plan =
             argonc::cmm::source::Pipeline::run(asyncLifetimeSource);
         assert(plan.ok());
@@ -522,10 +522,10 @@ int main() {
     // returning the aggregate promotes its contained local as well.
     {
         const std::string aggregateEscapeSource =
-            "fn makeResult()\\n"
-            "    let payload = 1\\n"
-            "    let wrapper = [payload]\\n"
-            "    return wrapper\\n";
+            "fn makeResult()\n"
+            "    let payload = 1\n"
+            "    let wrapper = [payload]\n"
+            "    return wrapper\n";
         const auto plan =
             argonc::cmm::source::Pipeline::run(aggregateEscapeSource);
         assert(plan.ok());
