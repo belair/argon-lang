@@ -37,8 +37,17 @@ struct QuotaLeaseRegistry {
     }
 };
 
-std::mutex quotaRegistriesMutex;
-std::unordered_map<SwanRuntimeContext*, std::weak_ptr<QuotaLeaseRegistry>> quotaRegistries;
+struct QuotaRegistryMap {
+    std::mutex mutex;
+    std::unordered_map<SwanRuntimeContext*, std::weak_ptr<QuotaLeaseRegistry>> entries;
+};
+
+QuotaRegistryMap& quotaRegistryMap() {
+    // Lazy initialization avoids cross-translation-unit static constructor
+    // ordering in executables linked against the runtime archive.
+    static QuotaRegistryMap registries;
+    return registries;
+}
 
 struct QuotaLease {
     QuotaLease(SwanRuntimeContext* owner, std::uint64_t amount,
@@ -72,10 +81,11 @@ void detachQuotaRegistry(void* data) {
     auto registry = *holder;
     delete holder;
     {
-        std::lock_guard<std::mutex> lock(quotaRegistriesMutex);
-        for (auto it = quotaRegistries.begin(); it != quotaRegistries.end();) {
+        auto& registries = quotaRegistryMap();
+        std::lock_guard<std::mutex> lock(registries.mutex);
+        for (auto it = registries.entries.begin(); it != registries.entries.end();) {
             if (it->second.expired() || it->second.lock() == registry)
-                it = quotaRegistries.erase(it);
+                it = registries.entries.erase(it);
             else
                 ++it;
         }
@@ -91,11 +101,12 @@ void detachQuotaRegistry(void* data) {
 
 std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context) {
     if (!context) return {};
-    std::lock_guard<std::mutex> lock(quotaRegistriesMutex);
-    const auto found = quotaRegistries.find(context);
-    if (found != quotaRegistries.end()) {
+    auto& registries = quotaRegistryMap();
+    std::lock_guard<std::mutex> lock(registries.mutex);
+    const auto found = registries.entries.find(context);
+    if (found != registries.entries.end()) {
         if (auto existing = found->second.lock()) return existing;
-        quotaRegistries.erase(found);
+        registries.entries.erase(found);
     }
 
     auto registry = std::make_shared<QuotaLeaseRegistry>();
@@ -103,13 +114,13 @@ std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context
         new (std::nothrow) std::shared_ptr<QuotaLeaseRegistry>(registry);
     if (!cleanupData) return {};
     try {
-        quotaRegistries.emplace(context, registry);
+        registries.entries.emplace(context, registry);
     } catch (...) {
         delete cleanupData;
         return {};
     }
     if (!swan_runtime_add_cleanup(context, detachQuotaRegistry, cleanupData)) {
-        quotaRegistries.erase(context);
+        registries.entries.erase(context);
         delete cleanupData;
         return {};
     }
