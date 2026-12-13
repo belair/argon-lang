@@ -62,7 +62,7 @@ llvm::Type* ty(llvm::LLVMContext& c,const ir::Type& t){
  case ir::TypeKind::Unknown:return nullptr;
  } return nullptr;
 }
-llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm::Value* y,std::vector<ir::Diagnostic>& d,SourceLocation l){
+llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm::Value* y,bool isUnsigned,std::vector<ir::Diagnostic>& d,SourceLocation l){
  if(!x||!y||x->getType()!=y->getType()){fail(d,"LLVM binary operands have incompatible types",l);return nullptr;}
  bool f=x->getType()->isFloatingPointTy();
  bool integer=x->getType()->isIntegerTy()&&!x->getType()->isIntegerTy(1);
@@ -82,21 +82,21 @@ llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm:
  if(op=="+")return f?b.CreateFAdd(x,y):b.CreateAdd(x,y);
  if(op=="-")return f?b.CreateFSub(x,y):b.CreateSub(x,y);
  if(op=="*")return f?b.CreateFMul(x,y):b.CreateMul(x,y);
- if(op=="/")return f?b.CreateFDiv(x,y):b.CreateSDiv(x,y);
- if(op=="//")return b.CreateSDiv(x,y);
- if(op=="%")return f?b.CreateFRem(x,y):b.CreateSRem(x,y);
+ if(op=="/")return f?b.CreateFDiv(x,y):(isUnsigned?b.CreateUDiv(x,y):b.CreateSDiv(x,y));
+ if(op=="//")return isUnsigned?b.CreateUDiv(x,y):b.CreateSDiv(x,y);
+ if(op=="%")return f?b.CreateFRem(x,y):(isUnsigned?b.CreateURem(x,y):b.CreateSRem(x,y));
  if(op=="<<")return b.CreateShl(x,y);
- if(op==">>")return b.CreateAShr(x,y);
+ if(op==">>")return isUnsigned?b.CreateLShr(x,y):b.CreateAShr(x,y);
  if(op==">>>")return b.CreateLShr(x,y);
  if(op=="&&"||op=="and")return b.CreateAnd(x,y);
  if(op=="||"||op=="or")return b.CreateOr(x,y);
  if(op=="^^")return b.CreateXor(x,y);
  if(op=="==")return f?b.CreateFCmpOEQ(x,y):b.CreateICmpEQ(x,y);
  if(op=="!=")return f?b.CreateFCmpONE(x,y):b.CreateICmpNE(x,y);
- if(op=="<")return f?b.CreateFCmpOLT(x,y):b.CreateICmpSLT(x,y);
- if(op=="<=")return f?b.CreateFCmpOLE(x,y):b.CreateICmpSLE(x,y);
- if(op==">")return f?b.CreateFCmpOGT(x,y):b.CreateICmpSGT(x,y);
- if(op==">=")return f?b.CreateFCmpOGE(x,y):b.CreateICmpSGE(x,y);
+ if(op=="<")return f?b.CreateFCmpOLT(x,y):(isUnsigned?b.CreateICmpULT(x,y):b.CreateICmpSLT(x,y));
+ if(op=="<=")return f?b.CreateFCmpOLE(x,y):(isUnsigned?b.CreateICmpULE(x,y):b.CreateICmpSLE(x,y));
+ if(op==">")return f?b.CreateFCmpOGT(x,y):(isUnsigned?b.CreateICmpUGT(x,y):b.CreateICmpSGT(x,y));
+ if(op==">=")return f?b.CreateFCmpOGE(x,y):(isUnsigned?b.CreateICmpUGE(x,y):b.CreateICmpSGE(x,y));
  fail(d,"Unsupported LLVM binary operator '"+op+"'",l);return nullptr;
 }
 llvm::Value* constant(llvm::IRBuilder<>& b,llvm::LLVMContext& c,const ir::Instruction& i,std::vector<ir::Diagnostic>& d){
@@ -738,7 +738,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
        else fail(r.diagnostics, "Unsupported string operator '" + i.text + "'", i.location);
       }
      } else {
-      v = bin(b, i.text, left, right, r.diagnostics, i.location);
+      const bool unsignedInteger = i.type.kind == ir::TypeKind::Int &&
+          !i.type.name.empty() && i.type.name.front() == 'u';
+      v = bin(b, i.text, left, right, unsignedInteger, r.diagnostics, i.location);
      }
      break;
     }
