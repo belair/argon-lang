@@ -128,8 +128,8 @@ typedef struct SwanRuntimeError {
 typedef struct SwanRuntimeMetrics {
     uint64_t run_id;
     uint64_t steps_consumed;
-    uint64_t reserved_heap_bytes;
-    uint64_t peak_reserved_heap_bytes;
+    uint64_t reserved_heap_bytes;      /* Includes fixed headers for runtime-managed allocations. */
+    uint64_t peak_reserved_heap_bytes; /* Peak of the same quota-accounted total. */
     uint64_t callbacks_pending;
     uint64_t callbacks_rejected;
     uint64_t callbacks_executed;
