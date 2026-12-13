@@ -1,23 +1,55 @@
 # Swan 1.0.0 binary release
 
-Version tags matching `v*` build and publish compiler archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. Each archive contains:
+Version tags matching `v*` build and publish platform-specific compiler packages:
 
-- `bin/swanc` and `bin/swan-lex`
-- Swan's native runtime libraries in `lib/`
-- The Swan standard library in `share/swan/stdlib/`
-- The LLVM backend runtime (bundled as shared libraries where supported and statically linked on Windows)
+| Platform | Compiler executable | Download |
+|---|---|---|
+| Windows x64 | `bin/swanc.exe` | `.zip` |
+| Linux x64 | `bin/swanc` | `.tar.gz` |
+| macOS Intel x64 | `bin/swanc` | `.tar.gz` |
+| macOS Apple Silicon arm64 | `bin/swanc` | `.tar.gz` |
 
-The compiler resolves its runtime and standard-library files relative to its own installation directory, so the archive can be extracted anywhere. LLVM does not need to be installed separately.
+Each package contains the compiler, `swan-lex`, Swan runtime libraries, and the standard library in `share/swan/stdlib/`. LLVM libraries and LLVM tools are **not bundled**.
+
+## Required dependency: LLVM 20
+
+Install LLVM 20 separately on the target machine. The compiler dynamically links against LLVM, so the LLVM shared libraries must be discoverable by the operating system's dynamic loader.
+
+- **Windows:** install the LLVM 20 x64 distribution and add its `bin` directory to `PATH`. This provides the required LLVM DLLs and `clang++` linker driver.
+- **Linux:** install the LLVM 20 runtime and Clang packages (for example, `llvm-20` and `clang-20`). Ensure the LLVM 20 library directory is visible to the dynamic loader; use the distribution's library configuration or `LD_LIBRARY_PATH` if needed.
+- **macOS:** install LLVM 20 (for example, `brew install llvm@20`). Ensure its library directory is discoverable; Homebrew's standard LLVM installation path is used by the release build.
+
+Check the installation with:
+
+```sh
+llvm-config --version
+```
+
+On Linux installations where the versioned command is used, run `llvm-config-20 --version`.
 
 ## Build a native executable
 
-Native executable linking uses the system C++ driver (`c++`) on Linux and macOS. The Windows archive includes `clang++` and `lld-link`. Set `SWAN_CXX` to override the driver; the standard `CXX` environment variable is also honored. LLVM itself does not need to be installed. Platform SDKs and system development libraries remain platform responsibilities (for example, the Windows SDK or macOS Command Line Tools).
+Native executable linking also requires the platform's C++ toolchain and SDK:
+
+- Windows: LLVM's `clang++` plus the Windows SDK and supported MSVC build environment.
+- macOS: Xcode Command Line Tools.
+- Linux: a compatible C++ compiler/linker driver and system development libraries.
+
+Set `SWAN_CXX` to select a linker driver explicitly; otherwise Swan uses `c++` on Linux/macOS and `clang++` on Windows (which must be on `PATH`).
+
+Linux/macOS:
 
 ```sh
 ./bin/swanc program.swan -o program
 ```
 
-On Windows, run `bin\\swanc.exe`; its bundled linker driver is used automatically. Set `SWAN_CXX` only if you want to use a different driver.
+Windows PowerShell:
+
+```powershell
+.\bin\swanc.exe program.swan -o program.exe
+```
+
+The compiler locates Swan's runtime and standard-library files relative to its own installation directory, so the archive can be extracted anywhere. LLVM remains a separate system dependency.
 
 ## Publish a release
 
@@ -28,4 +60,4 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub Actions builds all four archives, runs the test suite, verifies the installed compiler from outside the checkout, generates SHA-256 checksums, and attaches the assets to the matching GitHub Release. The workflow can also be run manually to validate packaging without publishing a release.
+GitHub Actions builds all four platform packages, runs the test suite, verifies the compiler package while using the separately installed LLVM dependency, generates SHA-256 checksums, and attaches the assets to the matching GitHub Release. The workflow can also be run manually to validate packaging without publishing a release.
