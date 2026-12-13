@@ -413,6 +413,7 @@ int main() {
     // Stale raw handles are rejected by the registry without dereferencing
     // freed storage, including late duplicate destroy and task registration.
     assert(!swan_runtime_task_enter(concurrentDestroyContext));
+    assert(swan_runtime_drain(concurrentDestroyContext, 1) == 0);
     std::vector<std::thread> lateDestroyers;
     for (int i = 0; i < 8; ++i)
         lateDestroyers.emplace_back([&] {
