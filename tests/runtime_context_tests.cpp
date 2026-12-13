@@ -36,6 +36,7 @@ int main() {
     config.clock = clock;
     SwanRuntimeContext* context = swan_runtime_create(&config);
     assert(context);
+    SwanRuntimeError error{};
 
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
@@ -75,7 +76,6 @@ int main() {
     assert(swan_runtime_enqueue(context, callback, nullptr));
     assert(swan_runtime_enqueue(context, callback, nullptr));
     assert(!swan_runtime_enqueue(context, callback, nullptr));
-    SwanRuntimeError error{};
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_QUEUE_FULL);
     swan_runtime_clear_error(context);
@@ -92,6 +92,8 @@ int main() {
     assert(swan_runtime_drain(context, 0) == 2);
     assert(callbackCount == 2);
     assert(callbackThrows == 1);
+    swan_runtime_get_metrics(context, &metrics);
+    assert(metrics.callbacks_executed == 3);
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
     swan_runtime_clear_error(context);
