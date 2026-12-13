@@ -632,7 +632,7 @@ int main(void) {
     if (frameWasReleased) swan_runtime_leave_frame(context);
     swan_runtime_set_current(NULL);
     swan_runtime_destroy(context);
-    return result == 0 && sawStepLimit && metrics.steps_consumed == 1 &&
+    return result == 70 && sawStepLimit && metrics.steps_consumed == 1 &&
         frameWasReleased ? 0 : 91;
 }
 )";
