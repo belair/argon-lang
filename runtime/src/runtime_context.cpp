@@ -43,6 +43,10 @@ struct SwanRuntimeContext {
     std::atomic<uint64_t> callbacksRejected{0};
     std::atomic<uint64_t> callbacksExecuted{0};
     std::atomic<uint64_t> errors{0};
+    std::atomic<uint64_t> logsEmitted{0};
+    std::atomic<uint64_t> logsDropped{0};
+    std::atomic<uint64_t> traceId{0};
+    std::atomic<uint64_t> spanId{0};
     std::atomic<uint64_t> frameCount{0};
     std::atomic<uint64_t> lastFrameNs{0};
     std::atomic<uint64_t> peakFrameNs{0};
@@ -106,6 +110,8 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
         context->config.max_pending_callbacks = 1024;
     context->owner = std::this_thread::get_id();
     context->startedAt = context->now();
+    context->traceId.store(context->config.trace_id, std::memory_order_relaxed);
+    context->spanId.store(context->config.span_id, std::memory_order_relaxed);
     context->randomState.store(context->config.random_seed ?
         context->config.random_seed : UINT64_C(0x9e3779b97f4a7c15),
         std::memory_order_relaxed);
@@ -413,8 +419,24 @@ extern "C" void swan_runtime_set_log_handler(SwanRuntimeContext* context,
     context->logHandler = handler;
     context->logUserData = userData;
 }
+extern "C" void swan_runtime_set_trace_context(SwanRuntimeContext* context,
+    uint64_t traceId, uint64_t spanId) {
+    if (!context) return;
+    context->traceId.store(traceId, std::memory_order_relaxed);
+    context->spanId.store(spanId, std::memory_order_relaxed);
+}
+
 extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* message) {
     if (!context || !message) return;
+    uint64_t emitted = context->logsEmitted.load(std::memory_order_relaxed);
+    for (;;) {
+        if (context->config.max_logs_per_run && emitted >= context->config.max_logs_per_run) {
+            context->logsDropped.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (context->logsEmitted.compare_exchange_weak(emitted, emitted + 1,
+            std::memory_order_relaxed, std::memory_order_relaxed)) break;
+    }
     SwanRuntimeLogHandler handler;
     void* userData;
     {
@@ -422,12 +444,16 @@ extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, con
         handler = context->logHandler;
         userData = context->logUserData;
     }
+    const uint64_t traceId = context->traceId.load(std::memory_order_relaxed);
+    const uint64_t spanId = context->spanId.load(std::memory_order_relaxed);
     if (handler) {
-        try { handler(userData, level, message, context->config.run_id); }
+        try { handler(userData, level, message, context->config.run_id, traceId, spanId); }
         catch (...) { setError(context, SWAN_RUNTIME_ERROR_HOST, "Log handler threw an exception", 0, 0); }
     } else {
-        std::fprintf(stderr, "[swan:%llu:%d] %s\n",
-            static_cast<unsigned long long>(context->config.run_id), level, message);
+        std::fprintf(stderr, "[swan:%llu:%llu:%llu:%d] %s\\n",
+            static_cast<unsigned long long>(context->config.run_id),
+            static_cast<unsigned long long>(traceId),
+            static_cast<unsigned long long>(spanId), level, message);
     }
 }
 
@@ -466,4 +492,6 @@ extern "C" void swan_runtime_get_metrics(SwanRuntimeContext* context, SwanRuntim
     output->frame_count = context->frameCount.load(std::memory_order_relaxed);
     output->last_frame_ns = context->lastFrameNs.load(std::memory_order_relaxed);
     output->peak_frame_ns = context->peakFrameNs.load(std::memory_order_relaxed);
+    output->logs_emitted = context->logsEmitted.load(std::memory_order_relaxed);
+    output->logs_dropped = context->logsDropped.load(std::memory_order_relaxed);
 }
