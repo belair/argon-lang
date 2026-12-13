@@ -230,11 +230,6 @@ static void overloadedOperatorsRemainEffectful() {
     block.terminator.value = 4;
     function.blocks.push_back(block);
     source.functions.push_back(function);
-    const auto originalSource = source;
-    Module missingFunctionSIL;
-    auto missingFunctionIR = originalSource;
-    assert(!Generator::applyToIR(missingFunctionSIL, missingFunctionIR).ready());
-    assert(missingFunctionIR.functions[0].blocks[0].instructions.size() == 3);
 
     Module generated;
     const auto generation = Generator::run(source, generated);
@@ -632,6 +627,11 @@ static void irToSilGeneration() {
     block.terminator.value = 4;
     function.blocks.push_back(block);
     source.functions.push_back(function);
+    const auto originalSource = source;
+    Module missingFunctionSIL;
+    auto missingFunctionIR = originalSource;
+    assert(!Generator::applyToIR(missingFunctionSIL, missingFunctionIR).ready());
+    assert(missingFunctionIR.functions[0].blocks[0].instructions.size() == 3);
 
     Module generated;
     assert(Generator::run(source, generated).ready());
