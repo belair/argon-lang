@@ -102,7 +102,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
             -DLLVM_LINK_LLVM_DYLIB=ON \
-            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" -DLLVM_DIR="$ARGON_LLVM_DIR"
+            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DLLVM_DIR="$ARGON_LLVM_DIR"
 
       - name: Build and test
         shell: bash
