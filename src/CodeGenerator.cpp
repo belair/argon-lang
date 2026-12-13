@@ -1082,7 +1082,10 @@ private:
                       term.location);
                 return;
             }
-            out << "    if (swan_frame_active) swan_runtime_leave_frame(swan_context);\n"
+            out << "    if (swan_context && !swan_runtime_safepoint(swan_context)) {\n";
+            emitRuntimeExit(out, "        ");
+            out << "    }\n"
+                << "    if (swan_frame_active) swan_runtime_leave_frame(swan_context);\n"
                 << "    if (swan_task_active) swan_runtime_task_leave(swan_context);\n"
                 << "    return";
             if (term.value != InvalidValue) out << " " << valueName(term.value);
