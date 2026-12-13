@@ -43,10 +43,10 @@ struct QuotaRegistryMap {
 };
 
 QuotaRegistryMap& quotaRegistryMap() {
-    // Lazy initialization avoids cross-translation-unit static constructor
-    // ordering in executables linked against the runtime archive.
-    static QuotaRegistryMap registries;
-    return registries;
+    // Intentionally process-lifetime: global destructors may release managed
+    // objects after ordinary function-local statics have begun destruction.
+    static QuotaRegistryMap* registries = new QuotaRegistryMap();
+    return *registries;
 }
 
 struct QuotaLease {
@@ -170,11 +170,11 @@ struct AllocationShard {
 // lock while retaining safe validation of every externally supplied pointer.
 constexpr std::size_t AllocationShardCount = 64;
 std::array<AllocationShard, AllocationShardCount>& allocationShards() {
-    // Initialize synchronization primitives on first runtime use. This avoids
-    // depending on cross-translation-unit/global constructor ordering in
-    // executables emitted and linked by the Swan compiler.
-    static std::array<AllocationShard, AllocationShardCount> shards{};
-    return shards;
+    // Keep shard mutexes and registries alive through global destruction:
+    // static objects may release managed references during process teardown.
+    static auto* shards =
+        new std::array<AllocationShard, AllocationShardCount>{};
+    return *shards;
 }
 
 AllocationShard& allocationShard(void* object) noexcept {
