@@ -414,14 +414,19 @@ extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
             ++context->activeTasks;
             registered = true;
         } catch (...) {
-            // Report outside the mutex below.
+            // Record the failure while both lifetime locks still protect the
+            // context; reporting after unlock could race final destruction.
+            if (context->error.kind == SWAN_RUNTIME_ERROR_NONE) {
+                context->error = {};
+                context->error.kind = SWAN_RUNTIME_ERROR_HOST;
+                copyText(context->error.message,
+                         "Unable to register runtime task lifetime");
+                context->errors.fetch_add(1, std::memory_order_relaxed);
+                context->failed.store(true, std::memory_order_release);
+            }
         }
     }
-    if (!registered) {
-        setError(context, SWAN_RUNTIME_ERROR_HOST,
-                 "Unable to register runtime task lifetime", 0, 0);
-        return 0;
-    }
+    if (!registered) return 0;
     return 1;
 }
 
