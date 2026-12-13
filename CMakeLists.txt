@@ -88,6 +88,7 @@ add_executable(swan_runtime_context_tests tests/runtime_context_tests.cpp)
 target_link_libraries(swan_runtime_context_tests PRIVATE swan_runtime)
 target_compile_options(swan_runtime_context_tests PRIVATE -UNDEBUG)
 add_test(NAME swan_runtime_context_tests COMMAND swan_runtime_context_tests)
+set_tests_properties(swan_runtime_context_tests PROPERTIES TIMEOUT 30)
 
 add_library(swanc_lexer
     src/Lexer.cpp
