@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <climits>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <unordered_map>
@@ -99,6 +100,37 @@ bool fitsIntegerType(const Type& type, long long value) {
  long long minimum = 0, maximum = 0;
  return signedIntegerBounds(type, minimum, maximum) &&
         value >= minimum && value <= maximum;
+}
+bool unsignedIntegerType(const Type& type) {
+ return type.kind == TypeKind::Int && type.name.size() > 1 &&
+        type.name.front() == 'u';
+}
+bool unsignedIntegerWidth(const Type& type, unsigned& width) {
+ if (!unsignedIntegerType(type)) return false;
+ try {
+  const auto parsed = std::stoul(type.name.substr(1));
+  if (parsed == 0 || parsed > 64) return false;
+  width = static_cast<unsigned>(parsed);
+  return true;
+ } catch (...) { return false; }
+}
+bool unsignedInteger(const std::string& text, std::uint64_t& value) {
+ if (text.empty() || text.front() == '-') return false;
+ char* end = nullptr;
+ errno = 0;
+ const auto parsed = std::strtoull(text.c_str(), &end, 10);
+ if (errno == ERANGE || end == text.c_str() || *end != '\\0') return false;
+ value = static_cast<std::uint64_t>(parsed);
+ return true;
+}
+std::uint64_t unsignedIntegerMask(unsigned width) {
+ return width == 64 ? std::numeric_limits<std::uint64_t>::max()
+                    : ((std::uint64_t{1} << width) - 1);
+}
+bool fitsUnsignedIntegerType(const Type& type, std::uint64_t value) {
+ unsigned width = 0;
+ return unsignedIntegerWidth(type, width) &&
+        (width == 64 || value <= unsignedIntegerMask(width));
 }
 bool fold(const Instruction&i,const Defs&d,std::string&out){
  if(i.mayTrap || i.sideEffect || i.symbol != ir::InvalidSymbol)return false;
