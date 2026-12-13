@@ -119,7 +119,7 @@ bool unsignedInteger(const std::string& text, std::uint64_t& value) {
  char* end = nullptr;
  errno = 0;
  const auto parsed = std::strtoull(text.c_str(), &end, 10);
- if (errno == ERANGE || end == text.c_str() || *end != '\\0') return false;
+ if (errno == ERANGE || end == text.c_str() || *end != '\0') return false;
  value = static_cast<std::uint64_t>(parsed);
  return true;
 }
