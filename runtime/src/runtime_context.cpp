@@ -51,6 +51,7 @@ struct SwanRuntimeContext {
     SwanRuntimeConfig config{};
     std::thread::id owner;
     std::atomic<bool> cancelled{false};
+    std::atomic<bool> failed{false};
     std::atomic<bool> destroying{false};
     std::atomic<uint64_t> steps{0};
     std::atomic<uint64_t> reserved{0};
@@ -119,6 +120,7 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
             context->error.frames[i] = stack[stack.size() - count + i];
     }
     context->errors.fetch_add(1, std::memory_order_relaxed);
+    context->failed.store(true, std::memory_order_release);
 }
 
 struct RuntimeTaskGuard {
@@ -367,6 +369,9 @@ extern "C" void swan_runtime_record_frame(SwanRuntimeContext* context, uint64_t 
 
 extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
     if (!context) return 0;
+    // A structured failure is sticky until explicitly cleared. Generated C
+    // and LLVM code both poll this fast atomic at safepoints and step guards.
+    if (context->failed.load(std::memory_order_acquire)) return 0;
     if (context->cancelled.load(std::memory_order_acquire)) {
         setError(context, SWAN_RUNTIME_ERROR_CANCELLED, "Execution cancelled", 0, 0);
         return 0;
@@ -457,6 +462,7 @@ extern "C" void swan_runtime_clear_error(SwanRuntimeContext* context) {
     if (!context) return;
     std::lock_guard<std::mutex> lock(context->mutex);
     context->error = {};
+    context->failed.store(false, std::memory_order_release);
 }
 
 extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes) {
