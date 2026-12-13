@@ -81,15 +81,7 @@ struct SwanRuntimeContext {
 };
 
 
-struct SwanRuntimeChannel {
-    explicit SwanRuntimeChannel(uint64_t requestedCapacity)
-        : capacity(static_cast<size_t>(requestedCapacity)) {}
-    const size_t capacity;
-    std::mutex mutex;
-    std::condition_variable changed;
-    std::deque<void*> messages;
-    bool closed{false};
-};
+
 
 namespace {
 void updatePeak(std::atomic<uint64_t>& peak, uint64_t value) {
@@ -492,77 +484,6 @@ extern "C" uint64_t swan_runtime_random_u64(SwanRuntimeContext* context) {
             std::memory_order_relaxed, std::memory_order_relaxed))
             return next * UINT64_C(2685821657736338717);
     }
-}
-
-extern "C" SwanRuntimeChannel* swan_runtime_channel_create(uint64_t capacity) {
-    if (capacity == 0 || capacity > static_cast<uint64_t>(std::numeric_limits<size_t>::max()))
-        return nullptr;
-    return new (std::nothrow) SwanRuntimeChannel(capacity);
-}
-
-extern "C" void swan_runtime_channel_close(SwanRuntimeChannel* channel) {
-    if (!channel) return;
-    {
-        std::lock_guard<std::mutex> lock(channel->mutex);
-        channel->closed = true;
-    }
-    channel->changed.notify_all();
-}
-
-extern "C" void swan_runtime_channel_destroy(SwanRuntimeChannel* channel) {
-    if (!channel) return;
-    swan_runtime_channel_close(channel);
-    delete channel;
-}
-
-extern "C" int32_t swan_runtime_channel_send(SwanRuntimeContext* context,
-    SwanRuntimeChannel* channel, void* message, uint64_t timeoutNs) {
-    if (!channel) return 0;
-    const auto deadline = channelDeadline(timeoutNs);
-    std::unique_lock<std::mutex> lock(channel->mutex);
-    while (!channel->closed && channel->messages.size() >= channel->capacity) {
-        if (context && !swan_runtime_check(context)) return 0;
-        if (timeoutNs == 0) return 0;
-        channel->changed.wait_for(lock, std::chrono::milliseconds(1));
-        if (std::chrono::steady_clock::now() >= deadline &&
-            channel->messages.size() >= channel->capacity) return 0;
-    }
-    if (channel->closed || (context && !swan_runtime_check(context))) return 0;
-    channel->messages.push_back(message);
-    lock.unlock();
-    channel->changed.notify_all();
-    return 1;
-}
-
-extern "C" int32_t swan_runtime_channel_receive(SwanRuntimeContext* context,
-    SwanRuntimeChannel* channel, void** message, uint64_t timeoutNs) {
-    if (!channel || !message) return 0;
-    const auto boundedNs = timeoutNs > static_cast<uint64_t>(
-        std::chrono::nanoseconds::max().count())
-        ? std::chrono::nanoseconds::max().count()
-        : static_cast<int64_t>(timeoutNs);
-    const auto deadline = std::chrono::steady_clock::now() +
-        std::chrono::nanoseconds(boundedNs);
-    std::unique_lock<std::mutex> lock(channel->mutex);
-    while (channel->messages.empty() && !channel->closed) {
-        if (context && !swan_runtime_check(context)) return 0;
-        if (timeoutNs == 0) return 0;
-        channel->changed.wait_for(lock, std::chrono::milliseconds(1));
-        if (std::chrono::steady_clock::now() >= deadline &&
-            channel->messages.empty()) return 0;
-    }
-    if (channel->messages.empty()) return 0;
-    *message = channel->messages.front();
-    channel->messages.pop_front();
-    lock.unlock();
-    channel->changed.notify_all();
-    return 1;
-}
-
-extern "C" uint64_t swan_runtime_channel_size(SwanRuntimeChannel* channel) {
-    if (!channel) return 0;
-    std::lock_guard<std::mutex> lock(channel->mutex);
-    return static_cast<uint64_t>(channel->messages.size());
 }
 
 extern "C" void swan_runtime_get_metrics(SwanRuntimeContext* context, SwanRuntimeMetrics* output) {
