@@ -62,7 +62,11 @@ int main() {
         "fn signed64(value i64) -> i64\n"
         "    return value\n"
         "fn doublePrecision(value f64) -> f64\n"
-        "    return value\n",
+        "    return value\n"
+        "fn addSingle(left f32, right f32) -> f32\n"
+        "    return left + right\n"
+        "fn addUnsigned(left u32, right u32) -> u32\n"
+        "    return left + right\n",
         "fixed-width.argon");
     assert(fixedWidthCompilation.ok());
     assert(argonc::ir::Verifier{}.verify(fixedWidthCompilation.module).empty());
@@ -79,6 +83,21 @@ int main() {
         sawF64 |= function.returnType.name == "f64";
     }
     assert(sawI8 && sawU32 && sawF32 && sawI64 && sawF64);
+    bool sawF32Arithmetic = false;
+    bool sawU32Arithmetic = false;
+    for (const auto& function : fixedWidthCompilation.module.functions) {
+        for (const auto& block : function.blocks) {
+            for (const auto& instruction : block.instructions) {
+                if (instruction.opcode != argonc::ir::Opcode::Binary ||
+                    instruction.text != "+") continue;
+                sawF32Arithmetic |= instruction.type.kind == argonc::ir::TypeKind::Float &&
+                                    instruction.type.name == "f32";
+                sawU32Arithmetic |= instruction.type.kind == argonc::ir::TypeKind::Int &&
+                                    instruction.type.name == "u32";
+            }
+        }
+    }
+    assert(sawF32Arithmetic && sawU32Arithmetic);
 
     // THIR declaration facts must remain consistent with the semantic model.
     {
