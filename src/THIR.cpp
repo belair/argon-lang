@@ -14,6 +14,15 @@ const TypedNode* Module::get(hir::NodeId id) const noexcept {
 
 
 namespace {
+std::vector<hir::NodeId> expressionOperands(const hir::Node& node) {
+    std::vector<hir::NodeId> operands;
+    if (node.left != hir::InvalidNode) operands.push_back(node.left);
+    if (node.right != hir::InvalidNode) operands.push_back(node.right);
+    for (const hir::NodeId argument : node.arguments)
+        if (argument != hir::InvalidNode) operands.push_back(argument);
+    return operands;
+}
+
 Type makeType(const std::string& spelling) {
     Type type;
     type.spelling = spelling;
@@ -360,7 +369,7 @@ LoweringResult Lowering::run(
                 });
                 continue;
             }
-            typedNode->operands = sourceNode.children;
+            typedNode->operands = expressionOperands(sourceNode);
             switch (sourceNode.kind) {
             case hir::NodeKind::Unary:
             case hir::NodeKind::Binary:
@@ -424,8 +433,8 @@ std::vector<Diagnostic> Verifier::verify(
     for (std::size_t index = 0; index < module.nodes.size(); ++index) {
         const TypedNode& node = module.nodes[index];
         const hir::Node& source = module.source.nodes[index];
-        if (node.operands != source.children)
-            errors.push_back({"THIR operand edges disagree with source HIR ownership edges",
+        if (node.operands != expressionOperands(source))
+            errors.push_back({"THIR expression operands disagree with source HIR expression edges",
                               source.location});
         for (const hir::NodeId operand : node.operands) {
             if (!module.source.get(operand))
