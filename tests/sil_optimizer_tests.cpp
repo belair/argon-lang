@@ -230,6 +230,7 @@ static void overloadedOperatorsRemainEffectful() {
     block.terminator.value = 4;
     function.blocks.push_back(block);
     source.functions.push_back(function);
+    const auto originalSource = source;
 
     Module generated;
     const auto generation = Generator::run(source, generated);
@@ -692,6 +693,16 @@ static void irToSilGeneration() {
     Module storeSIL;
     assert(Generator::run(storeSource, storeSIL).ready());
     assert(Optimizer::run(storeSIL).ok());
+
+    auto partialTarget = originalSource;
+    partialTarget.functions.push_back(storeSource.functions[0]);
+    Module partialOptimized = generated;
+    auto malformedSecondFunction = storeSIL.functions[0];
+    malformedSecondFunction.blocks[0].instructions.back().sourceInstructionIndex = 0;
+    partialOptimized.functions.push_back(malformedSecondFunction);
+    assert(!Generator::applyToIR(partialOptimized, partialTarget).ready());
+    assert(partialTarget.functions[0].blocks[0].instructions.size() == 3);
+    assert(partialTarget.functions[1].blocks[0].instructions.size() == 2);
 
     auto droppedStoreSIL = storeSIL;
     droppedStoreSIL.functions[0].blocks[0].instructions.pop_back();
