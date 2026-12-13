@@ -1187,11 +1187,9 @@ static void integerIdentitySimplification() {
     mismatchedBlock.terminator.value = 3;
     mismatchedFunction.blocks = {mismatchedBlock};
     mismatchedModule.functions = {mismatchedFunction};
-    const auto mismatchedResult = Optimizer::run(mismatchedModule);
-    assert(mismatchedResult.ok());
-    assert(mismatchedResult.statistics.integerIdentitiesSimplified == 0);
-    assert(mismatchedModule.functions[0].blocks[0].instructions.back().opcode ==
-           Opcode::Binary);
+    // Mixed-width/type arithmetic is rejected by SIL verification before
+    // optimization; the optimizer must not be asked to normalize malformed SIL.
+    assert(!Verifier::verify(mismatchedModule).ok());
 
     Module comparisonModule;
     Function comparisonFunction;
