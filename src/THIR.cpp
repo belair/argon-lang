@@ -256,6 +256,7 @@ private:
             }
             case hir::NodeKind::Loop: {
                 const std::uint32_t bodyBlock = createBlock();
+                block = getBlock(current);
                 block->terminator.kind = FlowTerminatorKind::Branch;
                 block->terminator.first = bodyBlock;
                 const std::uint32_t bodyExit = emitStatements(bodyBlock, node->body);
