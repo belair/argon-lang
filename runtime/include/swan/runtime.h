@@ -66,7 +66,6 @@ typedef void (*SwanRuntimeCleanup)(void* user_data);
 typedef void (*SwanRuntimeCallback)(void* user_data);
 typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
                                       const char* message, uint64_t run_id);
-typedef void (*SwanRuntimeDebugHook)(void* user_data, const SwanRuntimeFrame* frame);
 typedef uint64_t (*SwanRuntimeClock)(void* user_data);
 
 typedef enum SwanRuntimeErrorKind {
@@ -108,6 +107,7 @@ typedef struct SwanRuntimeFrame {
     uint32_t line;
     uint32_t column;
 } SwanRuntimeFrame;
+typedef void (*SwanRuntimeDebugHook)(void* user_data, const SwanRuntimeFrame* frame);
 
 typedef struct SwanRuntimeError {
     int32_t kind;
