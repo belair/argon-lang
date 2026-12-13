@@ -646,6 +646,61 @@ static void phiValidation() {
     assert(!Verifier::verify(valid).ok());
 }
 
+static void operatorOperandTypeValidation() {
+    Module module;
+    Function function;
+    function.name = "operator_type_validation";
+    function.returnType = i64();
+    BasicBlock entry;
+    entry.id = 1;
+    Instruction integerValue;
+    integerValue.opcode = Opcode::Constant;
+    integerValue.result = 1;
+    integerValue.type = i64();
+    integerValue.literal = "7";
+    Instruction floatingValue;
+    floatingValue.opcode = Opcode::Constant;
+    floatingValue.result = 2;
+    floatingValue.type = {TypeKind::Float, "f64"};
+    floatingValue.literal = "2.5";
+    Instruction addition;
+    addition.opcode = Opcode::Binary;
+    addition.result = 3;
+    addition.type = i64();
+    addition.operation = "+";
+    addition.operands = {1, 2};
+    entry.instructions = {integerValue, floatingValue, addition};
+    entry.terminator.kind = Terminator::Kind::Return;
+    entry.terminator.value = 3;
+    function.blocks = {entry};
+    module.functions = {function};
+
+    const auto invalidArithmetic = Verifier::verify(module);
+    assert(!invalidArithmetic.ok());
+    bool foundOperandMismatch = false;
+    for (const auto& diagnostic : invalidArithmetic.diagnostics)
+        foundOperandMismatch |= diagnostic.message == "binary operand types must match";
+    assert(foundOperandMismatch);
+
+    module.functions[0].blocks[0].instructions[2].operands = {1, 1};
+    assert(Verifier::verify(module).ok());
+
+    Instruction logical;
+    logical.opcode = Opcode::Binary;
+    logical.result = 4;
+    logical.type = boolean();
+    logical.operation = "&&";
+    logical.operands = {1, 1};
+    module.functions[0].blocks[0].instructions.push_back(logical);
+    module.functions[0].blocks[0].terminator.value = 3;
+    const auto invalidLogical = Verifier::verify(module);
+    assert(!invalidLogical.ok());
+    bool foundLogicalOperandMismatch = false;
+    for (const auto& diagnostic : invalidLogical.diagnostics)
+        foundLogicalOperandMismatch |= diagnostic.message == "logical binary operands must be boolean";
+    assert(foundLogicalOperandMismatch);
+}
+
 static void phiSimplificationAfterBranchFolding() {
     Module module = makePhiModule();
     auto result = Optimizer::run(module);
@@ -1776,6 +1831,7 @@ int main() {
     malformedCfgAndReachability();
     integerSignednessIsVerified();
     ssaOrderingAndDominance();
+    operatorOperandTypeValidation();
     phiValidation();
     phiSimplificationAfterBranchFolding();
     branchAndTypeOptimization();
