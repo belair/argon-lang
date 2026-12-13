@@ -231,6 +231,10 @@ static void overloadedOperatorsRemainEffectful() {
     function.blocks.push_back(block);
     source.functions.push_back(function);
     const auto originalSource = source;
+    Module missingFunctionSIL;
+    auto missingFunctionIR = originalSource;
+    assert(!Generator::applyToIR(missingFunctionSIL, missingFunctionIR).ready());
+    assert(missingFunctionIR.functions[0].blocks[0].instructions.size() == 3);
 
     Module generated;
     const auto generation = Generator::run(source, generated);
