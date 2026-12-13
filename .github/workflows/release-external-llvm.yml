@@ -8,6 +8,7 @@ on:
       - "CMakeLists.txt"
       - "tools/swanc.cpp"
       - ".github/workflows/release.yml"
+      - ".github/workflows/release-external-llvm.yml"
       - "docs/binary-releases.md"
   workflow_dispatch:
 
