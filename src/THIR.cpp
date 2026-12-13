@@ -511,6 +511,13 @@ std::vector<Diagnostic> Verifier::verify(
             !functionDeclarations.insert(function.declaration).second)
             errors.push_back({"THIR contains duplicate executable function bodies",
                               declaration->location});
+        const semantic::SymbolInfo* functionSymbol = semantics.find(function.symbol);
+        const bool hasDeclaredReturnType =
+            functionSymbol && !functionSymbol->returnType.empty();
+        const Type declaredReturnType = hasDeclaredReturnType
+            ? makeType(functionSymbol->returnType) : Type{};
+        const bool returnsVoid = hasDeclaredReturnType &&
+            declaredReturnType.category == TypeCategory::Void;
         if (function.blocks.empty() || function.entryBlock == 0 ||
             static_cast<std::size_t>(function.entryBlock) > function.blocks.size()) {
             errors.push_back({"THIR function has no valid entry block", declaration->location});
@@ -584,9 +591,20 @@ std::vector<Diagnostic> Verifier::verify(
                                       declaration->location});
                 if (terminator.returnValue != hir::InvalidNode) {
                     const TypedNode* returnValue = module.get(terminator.returnValue);
-                    if (!returnValue || !returnValue->hasType)
+                    if (!returnValue || !returnValue->hasType) {
                         errors.push_back({"THIR return terminator references an invalid or untyped value",
                                           declaration->location});
+                    } else if (returnsVoid) {
+                        errors.push_back({"THIR void function returns a value",
+                                          declaration->location});
+                    } else if (hasDeclaredReturnType &&
+                               returnValue->type.category != declaredReturnType.category) {
+                        errors.push_back({"THIR return value category disagrees with the function signature",
+                                          declaration->location});
+                    }
+                } else if (hasDeclaredReturnType && !returnsVoid) {
+                    errors.push_back({"THIR non-void function has a value-less return",
+                                      declaration->location});
                 }
                 break;
             }
@@ -609,6 +627,10 @@ std::vector<Diagnostic> Verifier::verify(
                                   declaration->location});
             if (isReachable && block.terminator.kind == FlowTerminatorKind::Unreachable)
                 errors.push_back({"THIR reachable flow block is marked unreachable",
+                                  declaration->location});
+            if (isReachable && block.terminator.kind == FlowTerminatorKind::Fallthrough &&
+                hasDeclaredReturnType && !returnsVoid)
+                errors.push_back({"THIR non-void function has a reachable fallthrough path",
                                   declaration->location});
         }
     }
