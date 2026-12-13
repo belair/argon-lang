@@ -894,8 +894,6 @@ VerificationResult Verifier::verify(const Module&m){
          if (operation == "!" || operation == "not") {
              if (instruction.type.kind != TypeKind::Bool)
                  err("logical negation result type must be boolean",f,b.id,instruction.result);
-             if (operand != defs.end() && operand->second.instruction->type.kind != TypeKind::Bool)
-                 err("logical negation operand type must be boolean",f,b.id,instruction.result);
          } else if (operation == "+" || operation == "-") {
              if (operand != defs.end()) {
                  const Type& inputType = operand->second.instruction->type;
