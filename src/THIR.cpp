@@ -17,7 +17,10 @@ void rebuildControlFlow(Module& module) {
     for (const hir::Node& declaration : module.source.nodes) {
         if (declaration.kind != hir::NodeKind::Function) continue;
         const TypedNode* typed = module.get(declaration.id);
-        if (!typed || !typed->hasSymbol) continue;
+        if (!typed || !typed->hasSymbol) {
+            if (declaration.body.empty()) continue;
+            continue;
+        }
         FunctionBody body;
         body.declaration = declaration.id;
         body.symbol = typed->symbol;
@@ -346,6 +349,9 @@ LoweringResult Lowering::run(
             if (declaration.kind != hir::NodeKind::Function) continue;
             const TypedNode* typed = result.module.get(declaration.id);
             if (!typed || !typed->hasSymbol) {
+                // Trait/interface prototypes have no executable body and may
+                // intentionally remain unresolved until an implementation is selected.
+                if (declaration.body.empty()) continue;
                 result.diagnostics.push_back({
                     "THIR function declaration has no resolved symbol",
                     declaration.location
@@ -608,6 +614,7 @@ std::vector<Diagnostic> Verifier::verify(
 
     for (const hir::Node& declaration : module.source.nodes) {
         if (declaration.kind == hir::NodeKind::Function &&
+            !declaration.body.empty() &&
             !functionDeclarations.count(declaration.id))
             errors.push_back({"THIR function declaration has no executable flow body",
                               declaration.location});
