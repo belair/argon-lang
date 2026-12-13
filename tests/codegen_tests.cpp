@@ -748,5 +748,35 @@ int main(void) {
     assert(unsignedC.source.find("(unsigned long long)") != std::string::npos);
     assert(unsignedC.source.find("uint64_t v1") != std::string::npos);
 
+    // The C backend lowers abort through a structured runtime panic. The
+    // return guard immediately after it observes the error and unwinds.
+    swanc::ir::Module panicModule;
+    swanc::ir::Function panicMain;
+    panicMain.symbol = 1;
+    panicMain.name = "main";
+    panicMain.returnType = {swanc::ir::TypeKind::Void, "void"};
+    swanc::ir::BasicBlock panicEntry;
+    panicEntry.id = 1;
+    panicEntry.name = "entry";
+    swanc::ir::Instruction panicMessage;
+    panicMessage.opcode = swanc::ir::Opcode::Constant;
+    panicMessage.result = 1;
+    panicMessage.type = {swanc::ir::TypeKind::String, "string"};
+    panicMessage.text = "\"controlled panic\"";
+    panicEntry.instructions.push_back(panicMessage);
+    swanc::ir::Instruction panicCall;
+    panicCall.opcode = swanc::ir::Opcode::Call;
+    panicCall.type = {swanc::ir::TypeKind::Void, "void"};
+    panicCall.operands = {1};
+    panicCall.text = "abort";
+    panicEntry.instructions.push_back(panicCall);
+    panicEntry.terminator.kind = swanc::ir::Terminator::Kind::Return;
+    panicMain.blocks.push_back(panicEntry);
+    panicModule.functions.push_back(panicMain);
+    const auto panicC = swanc::codegen::CBackend{}.generate(panicModule);
+    assert(panicC.ok());
+    assert(panicC.source.find("__swan_panic(v1);") != std::string::npos);
+    assert(panicC.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
+
     return 0;
 }
