@@ -215,17 +215,26 @@ The semantic and IR layers normalize aliases. Common spellings include:
 
 | Concept | Accepted spellings / aliases |
 |---|---|
-| Integer | `int`, `Int`, `Integer`, `i64` |
-| Floating point | `float`, `Float`, `Double`, `f64` |
+| Integer | `int`, `Int`, `Integer` (default signed 64-bit) |
+| Signed integer | `i8`, `i16`, `i32`, `i64` |
+| Unsigned integer | `u8`, `u16`, `u32`, `u64` |
+| Floating point | `float`, `Float`, `Double` (default 64-bit) |
+| Floating-point width | `f32`, `f64` |
 | Boolean | `bool`, `Bool`, `Boolean` |
 | String | `str`, `Str`, `string`, `String` |
 | No return value | `void`, `Void` |
 | Null | `null`, `Null` |
 
-The current IR maps the common integer type to a 64-bit integer and floating point
-to a 64-bit floating-point value. Do not assume that every width-like spelling
-accepted by an intermediate type parser is supported uniformly across all
-language operations and targets.
+Explicit-width scalar names are recognized by semantic analysis and retained in
+function signatures and IR. The LLVM backend lowers them to the corresponding
+integer or floating-point width; unsigned integer division, remainder, ordering,
+and right shift use unsigned LLVM operations. The C backend uses matching
+fixed-width C integer types and unsigned-safe formatting for unsigned output.
+The common `int`/ `Int` and `float`/ `Float` spellings remain 64-bit defaults.
+
+**Current limitation:** do not assume that an unsuffixed integer literal is
+contextually narrowed to an explicitly narrower integer type. Width-sensitive
+literal initialization and conversion rules still require additional work.
 
 ### Arrays, tuples, tasks, and function types
 
