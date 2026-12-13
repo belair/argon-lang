@@ -160,7 +160,7 @@ jobs:
             echo "No shared LLVM runtime found in $llvm_libdir" >&2
             exit 1
           }
-          cp -a "$llvm_libdir"/libLLVM*.so* stage/lib/
+          cp -L "$llvm_libdir"/libLLVM*.so* stage/lib/
           # Bundle common non-core LLVM dependencies; keep the OS ABI supplied by the host.
           for library in stage/lib/libLLVM*.so*; do
             while IFS= read -r dependency; do
@@ -249,13 +249,13 @@ jobs:
           # Run from outside the build and source directories. This catches
           # accidental dependence on the checkout's stdlib/runtime paths.
           mkdir -p smoke
-          cp examples/hello.argon examples/std_sort.argon smoke/
+          cp examples/std_sort.argon smoke/
           cd smoke
           if [[ "$RUNNER_OS" == "Linux" ]]; then export ARGON_CXX=clang++-20; fi
           if [[ "$RUNNER_OS" == "macOS" ]]; then export ARGON_CXX=/usr/bin/clang++; fi
           ../stage/bin/argonc --version
-          ../stage/bin/argonc hello.argon -o hello-program
-          ./hello-program
+          ../stage/bin/argonc std_sort.argon -o std_sort-program
+          ./std_sort-program
           ../stage/bin/argonc -c std_sort.argon -o std_sort.o
 
       - name: Create Linux/macOS archive
