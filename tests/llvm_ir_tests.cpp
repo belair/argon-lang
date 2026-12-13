@@ -1071,6 +1071,39 @@ int main() {
         {ir::TypeKind::Int, "u8"};
     assert(!llvm_backend::IRGenerator{}.generate(outOfRangeUnsigned).ok());
 
+    ir::Module outOfRangeSigned = outOfRangeUnsigned;
+    outOfRangeSigned.functions.front().returnType = {ir::TypeKind::Int, "i8"};
+    outOfRangeSigned.functions.front().parameters.front().type =
+        {ir::TypeKind::Int, "i8"};
+    outOfRangeSigned.functions.front().blocks.front().instructions.front().type =
+        {ir::TypeKind::Int, "i8"};
+    outOfRangeSigned.functions.front().blocks.front().instructions.front().text = "128";
+    outOfRangeSigned.functions.front().blocks.front().instructions.back().type =
+        {ir::TypeKind::Int, "i8"};
+    assert(!llvm_backend::IRGenerator{}.generate(outOfRangeSigned).ok());
+
+    ir::Module maximumUnsigned;
+    ir::Function maximumFunction;
+    maximumFunction.name = "maximum_u64";
+    maximumFunction.returnType = {ir::TypeKind::Int, "u64"};
+    ir::BasicBlock maximumBlock;
+    maximumBlock.id = 6;
+    maximumBlock.name = "entry";
+    ir::Instruction maximumConstant;
+    maximumConstant.opcode = ir::Opcode::Constant;
+    maximumConstant.result = 1;
+    maximumConstant.type = {ir::TypeKind::Int, "u64"};
+    maximumConstant.text = "18446744073709551615";
+    maximumBlock.instructions.push_back(maximumConstant);
+    maximumBlock.terminator.kind = ir::Terminator::Kind::Return;
+    maximumBlock.terminator.value = 1;
+    maximumFunction.blocks.push_back(std::move(maximumBlock));
+    maximumUnsigned.functions.push_back(std::move(maximumFunction));
+    const auto maximumLLVM = llvm_backend::IRGenerator{}.generate(maximumUnsigned);
+    assert(maximumLLVM.ok());
+    auto* maximumLowered = maximumLLVM.module->getFunction("maximum_u64");
+    assert(maximumLowered && maximumLowered->getReturnType()->isIntegerTy(64));
+
     auto* loweredShift = fixedWidthLLVM.module->getFunction("unsigned_shift");
     assert(loweredShift);
     bool sawLogicalRightShift = false;
