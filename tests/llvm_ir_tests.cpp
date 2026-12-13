@@ -994,15 +994,24 @@ int main() {
     fixedWidth.functions.push_back(std::move(unsignedCompare));
 
     ir::Function singlePrecision;
-    singlePrecision.name = "single_precision";
+    singlePrecision.name = "single_precision_add";
     singlePrecision.returnType = {ir::TypeKind::Float, "f32"};
     singlePrecision.parameters.push_back(
-        {4, ir::InvalidSymbol, "value", {ir::TypeKind::Float, "f32"}});
+        {7, ir::InvalidSymbol, "left", {ir::TypeKind::Float, "f32"}});
+    singlePrecision.parameters.push_back(
+        {8, ir::InvalidSymbol, "right", {ir::TypeKind::Float, "f32"}});
     ir::BasicBlock floatBlock;
-    floatBlock.id = 2;
+    floatBlock.id = 4;
     floatBlock.name = "entry";
+    ir::Instruction floatSum;
+    floatSum.opcode = ir::Opcode::Binary;
+    floatSum.result = 9;
+    floatSum.type = {ir::TypeKind::Float, "f32"};
+    floatSum.operands = {7, 8};
+    floatSum.text = "+";
+    floatBlock.instructions.push_back(floatSum);
     floatBlock.terminator.kind = ir::Terminator::Kind::Return;
-    floatBlock.terminator.value = 4;
+    floatBlock.terminator.value = 9;
     singlePrecision.blocks.push_back(std::move(floatBlock));
     fixedWidth.functions.push_back(std::move(singlePrecision));
 
@@ -1046,8 +1055,18 @@ int main() {
         }
     }
     assert(sawUnsignedCompare);
-    auto* loweredFloat = fixedWidthLLVM.module->getFunction("single_precision");
+    auto* loweredFloat = fixedWidthLLVM.module->getFunction("single_precision_add");
     assert(loweredFloat && loweredFloat->getReturnType()->isFloatTy());
     assert(loweredFloat->getArg(0)->getType()->isFloatTy());
+    assert(loweredFloat->getArg(1)->getType()->isFloatTy());
+    bool sawFloatAdd = false;
+    for (const auto& block : *loweredFloat) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawFloatAdd |= binary && binary->getOpcode() == llvm::Instruction::FAdd &&
+                           binary->getType()->isFloatTy();
+        }
+    }
+    assert(sawFloatAdd);
     return 0;
 }
