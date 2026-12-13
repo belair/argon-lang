@@ -1224,6 +1224,56 @@ static void typedThirSignatureValidation() {
     assert(generated.functions.empty());
 }
 
+static void malformedTerminatorShapesAreRejected() {
+    const auto rejects = [](Terminator terminator, bool withCondition,
+                            const char* name) {
+        Module module;
+        Function function;
+        function.name = name;
+        function.returnType = {TypeKind::Void, "void"};
+        BasicBlock entry;
+        entry.id = 1;
+        if (withCondition) {
+            Instruction condition;
+            condition.opcode = Opcode::Parameter;
+            condition.result = 1;
+            condition.type = boolean();
+            entry.instructions.push_back(condition);
+        }
+        entry.terminator = terminator;
+        BasicBlock exit;
+        exit.id = 2;
+        exit.terminator.kind = Terminator::Kind::Return;
+        function.blocks = {entry, exit};
+        module.functions.push_back(function);
+        assert(!Verifier::verify(module).ok());
+    };
+
+    Terminator branch;
+    branch.kind = Terminator::Kind::Branch;
+    branch.first = 2;
+    branch.second = 2;
+    rejects(branch, false, "branch_with_extra_target");
+
+    Terminator conditional;
+    conditional.kind = Terminator::Kind::Conditional;
+    conditional.condition = 1;
+    conditional.first = 1;
+    conditional.second = 2;
+    conditional.value = 1;
+    rejects(conditional, true, "conditional_with_return_value");
+
+    Terminator returned;
+    returned.kind = Terminator::Kind::Return;
+    returned.first = 2;
+    rejects(returned, false, "return_with_branch_target");
+
+    Terminator unreachable;
+    unreachable.kind = Terminator::Kind::Unreachable;
+    unreachable.condition = 1;
+    rejects(unreachable, true, "unreachable_with_condition");
+}
+
 static void duplicateFunctionSymbolsAreRejected() {
     Module module;
     for (const char* name : {"first", "second"}) {
@@ -1325,6 +1375,7 @@ static void malformedInstructionAritiesAreRejected() {
 }
 
 int main() {
+    malformedTerminatorShapesAreRejected();
     duplicateFunctionSymbolsAreRejected();
     builtInBooleanOperatorTypesAreVerified();
     malformedInstructionAritiesAreRejected();
