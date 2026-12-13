@@ -348,8 +348,9 @@ int compileSource(const std::string& filename, const Options& options,
 
     swanc::linker::LinkRequest request;
     // Do not bake the build machine's absolute compiler path into swanc.
-    // Unix-like systems use their standard C++ driver; Windows packages carry
-    // clang++ because MSVC's link.exe does not accept this driver's arguments.
+    // Unix-like systems use their standard C++ driver; Windows uses clang++
+    // from the separately installed LLVM distribution because link.exe does
+    // not accept this driver's arguments.
 #ifdef _WIN32
     bool useBundledWindowsDriver = false;
     request.driver = "clang++";
