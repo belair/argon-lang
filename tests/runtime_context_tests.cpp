@@ -21,6 +21,8 @@ int reentrantCleanupCalls = 0;
 std::atomic<bool> blockingCleanupStarted{false};
 std::atomic<bool> finishBlockingCleanup{false};
 SwanRuntimeContext* reentrantDestroyContext = nullptr;
+SwanRuntimeContext* selfDestroyTaskContext = nullptr;
+std::atomic<bool> selfDestroyCallbackReturned{false};
 void retainNoop(void*) {}
 void releaseNoop(void*) {}
 void throwingCleanup(void*) { ++cleanupThrows; throw 1; }
@@ -32,6 +34,10 @@ void blockingCleanup(void*) {
     blockingCleanupStarted.store(true, std::memory_order_release);
     while (!finishBlockingCleanup.load(std::memory_order_acquire))
         std::this_thread::yield();
+}
+void destroyFromCallback(void*) {
+    swan_runtime_destroy(selfDestroyTaskContext);
+    selfDestroyCallbackReturned.store(true, std::memory_order_release);
 }
 void callback(void*) { ++callbackCount; }
 void throwingCallback(void*) { ++callbackThrows; throw 1; }
@@ -335,6 +341,19 @@ int main() {
     swan_runtime_destroy(reentrantDestroyContext);
     assert(reentrantCleanupCalls == 1);
     reentrantDestroyContext = nullptr;
+
+    // A callback cannot destroy the context whose drain task is currently
+    // executing; the request is rejected and the host can tear down later.
+    selfDestroyTaskContext = swan_runtime_create(nullptr);
+    assert(selfDestroyTaskContext);
+    selfDestroyCallbackReturned.store(false, std::memory_order_relaxed);
+    assert(swan_runtime_enqueue(
+        selfDestroyTaskContext, destroyFromCallback, nullptr));
+    assert(swan_runtime_drain(selfDestroyTaskContext, 1) == 1);
+    assert(selfDestroyCallbackReturned.load(std::memory_order_acquire));
+    assert(!swan_runtime_is_cancelled(selfDestroyTaskContext));
+    swan_runtime_destroy(selfDestroyTaskContext);
+    selfDestroyTaskContext = nullptr;
 
     // Concurrent destroy attempts must not run cleanup twice or free the
     // context while the first teardown owner is still executing finalizers.
