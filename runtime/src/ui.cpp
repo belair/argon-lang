@@ -67,6 +67,13 @@ bool uiCapabilityAllowed() {
         swan_runtime_require_capability(runtimeContext, SWAN_CAPABILITY_UI);
 }
 
+void destroyUiContext(void* userData) {
+    auto* id = static_cast<swan_ui_handle*>(userData);
+    if (!id) return;
+    contexts.erase(*id);
+    delete id;
+}
+
 Context *get(swan_ui_handle id) {
     if (!uiCapabilityAllowed()) return nullptr;
     auto it = contexts.find(id);
@@ -246,7 +253,22 @@ extern "C" {
 swan_ui_handle swan_ui_create(void) {
     if (!uiCapabilityAllowed()) return 0;
     const auto id=nextContext++;
-    contexts.emplace(id,std::make_unique<Context>());
+    try {
+        contexts.emplace(id,std::make_unique<Context>());
+    } catch (...) {
+        return 0;
+    }
+    // Tie the UI tree to the active runtime run. Runtime teardown invokes
+    // this callback after registered execution tasks have drained.
+    if (SwanRuntimeContext* runtimeContext = swan_runtime_current()) {
+        auto* cleanupId = new (std::nothrow) swan_ui_handle(id);
+        if (!cleanupId ||
+            !swan_runtime_add_cleanup(runtimeContext, destroyUiContext, cleanupId)) {
+            delete cleanupId;
+            contexts.erase(id);
+            return 0;
+        }
+    }
     return id;
 }
 void swan_ui_destroy(swan_ui_handle id) {
