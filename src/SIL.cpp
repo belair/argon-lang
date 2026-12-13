@@ -168,9 +168,9 @@ bool fold(const Instruction&i,const Defs&d,std::string&out){
   return false;
  }
  if(i.opcode!=Opcode::Binary||i.operands.size()!=2)return false;
- const bool comparison=i.operation=="=="||i.operation=="!="||i.operation=="<"||
+ const bool unsignedComparison=i.operation=="=="||i.operation=="!="||i.operation=="<"||
      i.operation=="<="||i.operation==">"||i.operation==">=";
- if(comparison&&i.type.kind==TypeKind::Bool){
+ if(unsignedComparison&&i.type.kind==TypeKind::Bool){
   const auto left=d.find(i.operands[0]),right=d.find(i.operands[1]);
   if(left!=d.end()&&right!=d.end()&&left->second->opcode==Opcode::Constant&&
      right->second->opcode==Opcode::Constant&&
