@@ -1,4 +1,5 @@
 #include "swan/ui.h"
+#include "swan/runtime.h"
 #include <cassert>
 #include <cmath>
 #include <string>
@@ -268,4 +269,31 @@ int main() {
     assert(swan_ui_view_add(context,field,root)==0);
     swan_ui_destroy(context);
     assert(swan_ui_command_count(context)==0);
+
+    // Managed runs are default-deny for UI access; explicit UI capability
+    // grants enable the same host API.
+    SwanRuntimeContext* deniedUi = swan_runtime_create(nullptr);
+    assert(deniedUi);
+    swan_runtime_set_current(deniedUi);
+    assert(swan_ui_create() == 0);
+    SwanRuntimeError runtimeError{};
+    assert(swan_runtime_get_error(deniedUi, &runtimeError));
+    assert(runtimeError.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
+    swan_runtime_clear_error(deniedUi);
+    const auto preexistingUi = swan_ui_create();
+    assert(preexistingUi == 0);
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(deniedUi);
+
+    SwanRuntimeConfig uiConfig{};
+    uiConfig.capabilities = SWAN_CAPABILITY_UI;
+    SwanRuntimeContext* allowedUi = swan_runtime_create(&uiConfig);
+    assert(allowedUi);
+    swan_runtime_set_current(allowedUi);
+    const auto permittedUi = swan_ui_create();
+    assert(permittedUi != 0);
+    assert(swan_ui_view_create(permittedUi, SWAN_UI_VIEW) != 0);
+    swan_ui_destroy(permittedUi);
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(allowedUi);
 }
