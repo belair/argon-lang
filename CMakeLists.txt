@@ -58,6 +58,7 @@ target_include_directories(swan_ui_runtime PUBLIC
 )
 target_compile_options(swan_ui_runtime PRIVATE -Wall -Wextra -Wpedantic)
 set_target_properties(swan_ui_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(swan_ui_runtime PUBLIC swan_runtime)
 
 add_executable(swan_ui_runtime_tests tests/runtime_ui_tests.cpp)
 target_link_libraries(swan_ui_runtime_tests PRIVATE swan_ui_runtime)
