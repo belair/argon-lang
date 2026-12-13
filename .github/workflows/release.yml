@@ -23,19 +23,23 @@ jobs:
         include:
           - name: linux-x64
             os: ubuntu-22.04
-            compiler: clang
+            c_compiler: clang
+            cxx_compiler: clang++
             archive: tar.gz
           - name: macos-arm64
             os: macos-15
-            compiler: clang
+            c_compiler: /usr/bin/clang
+            cxx_compiler: /usr/bin/clang++
             archive: tar.gz
           - name: macos-x64
             os: macos-15-intel
-            compiler: clang
+            c_compiler: /usr/bin/clang
+            cxx_compiler: /usr/bin/clang++
             archive: tar.gz
           - name: windows-x64
             os: windows-2022
-            compiler: clang-cl
+            c_compiler: clang-cl
+            cxx_compiler: clang-cl
             archive: zip
     runs-on: ${{ matrix.os }}
     steps:
