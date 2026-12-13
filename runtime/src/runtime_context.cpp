@@ -131,6 +131,7 @@ struct SwanRuntimeContext {
     std::condition_variable safepointsDrained;
     uint64_t activeSafepoints{0};
     uint64_t activeTasks{0};
+    std::unordered_map<std::thread::id, uint64_t> activeTaskThreads;
     bool paused{false};
     SwanRuntimeDebugHook debugHook{nullptr};
     void* debugUserData{nullptr};
@@ -222,10 +223,19 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
 
 extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
-    bool expectedDestroying = false;
-    if (!context->destroying.compare_exchange_strong(
-            expectedDestroying, true, std::memory_order_acq_rel,
-            std::memory_order_acquire)) return;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        const auto currentTasks =
+            context->activeTaskThreads.find(std::this_thread::get_id());
+        // Refuse self-destruction rather than deadlocking while waiting for
+        // the caller's own task registration to drain.
+        if (currentTasks != context->activeTaskThreads.end() &&
+            currentTasks->second != 0) return;
+        bool expectedDestroying = false;
+        if (!context->destroying.compare_exchange_strong(
+                expectedDestroying, true, std::memory_order_acq_rel,
+                std::memory_order_acquire)) return;
+    }
     if (currentRuntimeContext == context) {
         currentRuntimeContext = nullptr;
         currentRuntimeGeneration = 0;
@@ -372,17 +382,36 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
 
 extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
     if (!context || !swan_runtime_check(context)) return 0;
-    std::lock_guard<std::mutex> lock(context->mutex);
-    if (context->destroying.load(std::memory_order_acquire) ||
-        context->cancelled.load(std::memory_order_acquire) ||
-        context->activeTasks == std::numeric_limits<uint64_t>::max()) return 0;
-    ++context->activeTasks;
+    bool registered = false;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        if (context->destroying.load(std::memory_order_acquire) ||
+            context->cancelled.load(std::memory_order_acquire) ||
+            context->activeTasks == std::numeric_limits<uint64_t>::max()) return 0;
+        try {
+            auto& threadTasks = context->activeTaskThreads[std::this_thread::get_id()];
+            if (threadTasks == std::numeric_limits<uint64_t>::max()) return 0;
+            ++threadTasks;
+            ++context->activeTasks;
+            registered = true;
+        } catch (...) {
+            // Report outside the mutex below.
+        }
+    }
+    if (!registered) {
+        setError(context, SWAN_RUNTIME_ERROR_HOST,
+                 "Unable to register runtime task lifetime", 0, 0);
+        return 0;
+    }
     return 1;
 }
 
 extern "C" void swan_runtime_task_leave(SwanRuntimeContext* context) {
     if (!context) return;
     std::lock_guard<std::mutex> lock(context->mutex);
+    const auto found = context->activeTaskThreads.find(std::this_thread::get_id());
+    if (found == context->activeTaskThreads.end() || found->second == 0) return;
+    if (--found->second == 0) context->activeTaskThreads.erase(found);
     if (context->activeTasks == 0) return;
     if (--context->activeTasks == 0 && context->activeSafepoints == 0)
         context->safepointsDrained.notify_all();
