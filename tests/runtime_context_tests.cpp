@@ -352,6 +352,9 @@ int main() {
     assert(swan_runtime_drain(selfDestroyTaskContext, 1) == 1);
     assert(selfDestroyCallbackReturned.load(std::memory_order_acquire));
     assert(!swan_runtime_is_cancelled(selfDestroyTaskContext));
+    assert(swan_runtime_get_error(selfDestroyTaskContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(selfDestroyTaskContext);
     swan_runtime_destroy(selfDestroyTaskContext);
     selfDestroyTaskContext = nullptr;
 
