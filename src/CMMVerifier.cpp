@@ -275,11 +275,13 @@ Plan Pipeline::run(const mir::Module& module) {
     StaticStoragePlanner::run(module, plan);
     AsyncStoragePlanner::run(module, plan);
     ABIStoragePlanner::run(module, plan);
-    InternalOperationGenerator::run(module, plan);
     InitializationPlanner::run(module, plan);
     DestructionPlanner::run(module, plan);
     LifetimeBoundaryPlanner::run(module, plan);
     StorageReleasePlanner::run(module, plan);
+    // Validate the complete operation stream only after every planner has
+    // emitted its initialization, destruction, and lifetime-boundary work.
+    InternalOperationGenerator::run(module, plan);
 
     const auto errors = Verifier::verify(module, plan);
     plan.diagnostics = errors;
