@@ -543,6 +543,8 @@ int main() {
         const std::string reflexiveComparisonSource =
             "fn floatSelf(value f64) -> bool\n"
             "    return value == value\n"
+            "fn boolSelf(value bool) -> bool\n"
+            "    return value == value\n"
             "fn main() -> int\n"
             "    let value int = 7\n"
             "    if value == value\n"
@@ -557,6 +559,7 @@ int main() {
         }
         assert(comparisonResult.ok());
         bool sawFoldedIntegerComparison = false;
+        bool sawFoldedBooleanComparison = false;
         bool sawConstantTrueBranch = false;
         bool sawUnfoldedFloatingComparison = false;
         for (std::size_t index = 0;
@@ -566,8 +569,12 @@ int main() {
             if (source.kind == argonc::hir::NodeKind::Binary &&
                 source.value == "==" && typed.hasType &&
                 typed.type.category == argonc::thir::TypeCategory::Boolean) {
-                if (typed.hasConstantValue && typed.constantValue == "true")
+                if (typed.hasConstantValue && typed.constantValue == "true" &&
+                    source.location.line == 8)
                     sawFoldedIntegerComparison = true;
+                if (typed.hasConstantValue && typed.constantValue == "true" &&
+                    source.location.line == 4)
+                    sawFoldedBooleanComparison = true;
                 if (!typed.hasConstantValue &&
                     source.location.line == 2)
                     sawUnfoldedFloatingComparison = true;
@@ -577,6 +584,7 @@ int main() {
                 sawConstantTrueBranch = true;
         }
         assert(sawFoldedIntegerComparison);
+        assert(sawFoldedBooleanComparison);
         assert(sawConstantTrueBranch);
         assert(sawUnfoldedFloatingComparison);
     }
