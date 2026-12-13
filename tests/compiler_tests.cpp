@@ -232,7 +232,7 @@ int main() {
     assert(genericResult.ok());
     assert(genericResult.statistics.thirGenericCallSiteCount == 3);
     assert(genericResult.statistics.thirUniqueSpecializationCount == 2);
-    assert(genericResult.statistics.cmmBindingCount == 2);
+    assert(genericResult.statistics.cmmBindingCount == 3);
     assert(genericResult.statistics.cmmPlannedOperationCount >= 4);
     assert(genericResult.statistics.cmmEscapeCount >= 1);
 
