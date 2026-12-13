@@ -109,12 +109,8 @@ std::string findRuntimeLibrary(const char* executablePath) {
     std::vector<std::filesystem::path> candidates;
     if (const char* configured = std::getenv("ARGON_RUNTIME_LIBRARY"))
         if (*configured) candidates.emplace_back(configured);
-#ifdef ARGON_RUNTIME_LIBRARY_PATH
-    candidates.emplace_back(ARGON_RUNTIME_LIBRARY_PATH);
-#endif
-#ifdef ARGON_INSTALL_RUNTIME_LIBRARY_PATH
-    candidates.emplace_back(ARGON_INSTALL_RUNTIME_LIBRARY_PATH);
-#endif
+    // Prefer the relocatable package layout over build-tree and configure-time
+    // absolute paths, otherwise a developer checkout can mask packaging bugs.
 #ifdef ARGON_RUNTIME_LIBRARY_FILENAME
     if (executablePath && *executablePath) {
         std::error_code executableError;
@@ -126,6 +122,12 @@ std::string findRuntimeLibrary(const char* executablePath) {
 #endif
         }
     }
+#endif
+#ifdef ARGON_RUNTIME_LIBRARY_PATH
+    candidates.emplace_back(ARGON_RUNTIME_LIBRARY_PATH);
+#endif
+#ifdef ARGON_INSTALL_RUNTIME_LIBRARY_PATH
+    candidates.emplace_back(ARGON_INSTALL_RUNTIME_LIBRARY_PATH);
 #endif
     for (const auto& candidate : candidates) {
         std::error_code error;
@@ -139,9 +141,6 @@ std::string findUiRuntimeLibrary(const char* executablePath) {
     std::vector<std::filesystem::path> candidates;
     if (const char* configured = std::getenv("ARGON_UI_RUNTIME_LIBRARY"))
         if (*configured) candidates.emplace_back(configured);
-#ifdef ARGON_UI_RUNTIME_LIBRARY_PATH
-    candidates.emplace_back(ARGON_UI_RUNTIME_LIBRARY_PATH);
-#endif
 #ifdef ARGON_UI_RUNTIME_LIBRARY_FILENAME
     if (executablePath && *executablePath) {
         std::error_code executableError;
@@ -153,6 +152,9 @@ std::string findUiRuntimeLibrary(const char* executablePath) {
 #endif
         }
     }
+#endif
+#ifdef ARGON_UI_RUNTIME_LIBRARY_PATH
+    candidates.emplace_back(ARGON_UI_RUNTIME_LIBRARY_PATH);
 #endif
     for (const auto& candidate : candidates) {
         std::error_code error;
