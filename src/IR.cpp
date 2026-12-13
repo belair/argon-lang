@@ -30,8 +30,15 @@ Type typeFromName(
     if (name == "Int" || name == "Integer" || name == "int") {
         return makeType(TypeKind::Int, "i64");
     }
+    if (name == "i8" || name == "i16" || name == "i32" || name == "i64" ||
+        name == "u8" || name == "u16" || name == "u32" || name == "u64") {
+        return makeType(TypeKind::Int, name);
+    }
     if (name == "Float" || name == "Double" || name == "float") {
         return makeType(TypeKind::Float, "f64");
+    }
+    if (name == "f32" || name == "f64") {
+        return makeType(TypeKind::Float, name);
     }
     if (name == "String" || name == "Str" || name == "str" ||
         name == "string") {
