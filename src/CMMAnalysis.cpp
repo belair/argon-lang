@@ -219,6 +219,8 @@ Layout layoutType(const mir::Module& module, const ir::Type& type,
             return type.kind == ir::TypeKind::Enum ? Layout{4, 4, true}
                                                    : Layout{8, 8, true};
         }
+        if ((type.kind == ir::TypeKind::Enum) != (declaration->kind == "enum"))
+            return {8, 8, false};
         if (!active.insert(name).second) return {8, 8, false};
 
         const auto alignOffset = [](std::size_t offset, std::size_t alignment,
@@ -252,7 +254,11 @@ Layout layoutType(const mir::Module& module, const ir::Type& type,
             fields.reserve(declaration->members.size());
             for (const auto& member : declaration->members)
                 fields.push_back(member.type);
-            result.valid = layoutFields(fields, result.size, result.alignment);
+            if (fields.empty()) {
+                result = {1, 1, true};
+            } else {
+                result.valid = layoutFields(fields, result.size, result.alignment);
+            }
         } else {
             std::size_t largestPayload = 0;
             std::size_t payloadAlignment = 1;
