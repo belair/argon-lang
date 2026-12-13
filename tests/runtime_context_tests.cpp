@@ -377,6 +377,34 @@ int main() {
     assert(!swan_runtime_task_enter(concurrentDestroyContext));
     swan_runtime_destroy(concurrentDestroyContext);
 
+    // Race task admission against teardown. Either admission wins and teardown
+    // drains it, or teardown wins and admission is rejected; no raw-pointer
+    // dereference is allowed after the registry entry disappears.
+    SwanRuntimeContext* admissionRaceContext = swan_runtime_create(nullptr);
+    assert(admissionRaceContext);
+    std::atomic<bool> startAdmissionRace{false};
+    std::atomic<bool> admissionRaceFinished{false};
+    std::atomic<bool> lateAdmissionSucceeded{false};
+    std::thread admissionWorker([&] {
+        while (!startAdmissionRace.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        if (swan_runtime_task_enter(admissionRaceContext)) {
+            std::this_thread::yield();
+            swan_runtime_task_leave(admissionRaceContext);
+        }
+        lateAdmissionSucceeded.store(
+            swan_runtime_task_enter(admissionRaceContext) != 0,
+            std::memory_order_release);
+        if (lateAdmissionSucceeded.load(std::memory_order_acquire))
+            swan_runtime_task_leave(admissionRaceContext);
+        admissionRaceFinished.store(true, std::memory_order_release);
+    });
+    startAdmissionRace.store(true, std::memory_order_release);
+    swan_runtime_destroy(admissionRaceContext);
+    admissionWorker.join();
+    assert(!lateAdmissionSucceeded.load(std::memory_order_acquire));
+    assert(admissionRaceFinished.load(std::memory_order_acquire));
+
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
     assert(swan_runtime_add_cleanup(context, throwingCleanup, nullptr));
