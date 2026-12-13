@@ -223,6 +223,11 @@ int main() {
     assert(swan_runtime_get_error(panicContext, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_PANIC);
     assert(std::string(error.message) == "controlled panic");
+    assert(!swan_runtime_check(panicContext));
+    assert(!swan_runtime_safepoint(panicContext));
+    assert(!swan_runtime_consume_steps(panicContext, 1));
+    swan_runtime_clear_error(panicContext);
+    assert(swan_runtime_check(panicContext));
     swan_runtime_set_current(nullptr);
     swan_runtime_destroy(panicContext);
 
