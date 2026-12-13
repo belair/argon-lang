@@ -28,6 +28,12 @@ struct TypedNode {
     semantic::SymbolId symbol{0};
     bool hasType{false};
     bool hasSymbol{false};
+    // Typed structural edges and operator/literal facts form the expression graph
+    // consumed by downstream typed lowering without re-decoding AST payloads.
+    std::vector<hir::NodeId> operands;
+    std::string operation;
+    std::string literal;
+    bool hasLiteral{false};
     bool isMutable{false};
     bool isConstant{false};
     std::vector<semantic::SymbolId> parameters;
