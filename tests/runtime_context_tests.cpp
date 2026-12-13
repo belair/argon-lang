@@ -109,7 +109,8 @@ int main() {
         assert(swan_runtime_safepoint(context));
         safepointReturned.store(true);
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    while (debugCalls.load() == 0) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     assert(!safepointReturned.load());
     swan_runtime_resume(context);
     pausedWorker.join();
