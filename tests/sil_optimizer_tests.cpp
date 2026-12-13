@@ -224,6 +224,61 @@ static void narrowIntegerOverflowIsNotFolded() {
     assert(shiftResult.statistics.constantsFolded == 1);
     assert(unsignedShift.functions[0].blocks[0].instructions.size() == 1);
     assert(unsignedShift.functions[0].blocks[0].instructions.front().literal == "64");
+
+    Module unsignedNegation;
+    Function negateFunction;
+    negateFunction.name = "u8_wrapping_negation";
+    negateFunction.returnType = {TypeKind::Int, "u8"};
+    BasicBlock negateBlock;
+    negateBlock.id = 1;
+    Instruction oneUnsigned;
+    oneUnsigned.opcode = Opcode::Constant;
+    oneUnsigned.result = 1;
+    oneUnsigned.type = {TypeKind::Int, "u8"};
+    oneUnsigned.literal = "1";
+    Instruction negateUnsigned;
+    negateUnsigned.opcode = Opcode::Unary;
+    negateUnsigned.result = 2;
+    negateUnsigned.type = {TypeKind::Int, "u8"};
+    negateUnsigned.operation = "-";
+    negateUnsigned.operands = {1};
+    negateBlock.instructions = {oneUnsigned, negateUnsigned};
+    negateBlock.terminator.kind = Terminator::Kind::Return;
+    negateBlock.terminator.value = 2;
+    negateFunction.blocks = {negateBlock};
+    unsignedNegation.functions = {negateFunction};
+    const auto negateResult = Optimizer::run(unsignedNegation);
+    assert(negateResult.ok());
+    assert(negateResult.statistics.constantsFolded == 1);
+    assert(unsignedNegation.functions[0].blocks[0].instructions.size() == 1);
+    assert(unsignedNegation.functions[0].blocks[0].instructions.front().literal == "255");
+
+    Module unsignedRemainder;
+    Function remainderFunction;
+    remainderFunction.name = "u8_remainder";
+    remainderFunction.returnType = {TypeKind::Int, "u8"};
+    BasicBlock remainderBlock;
+    remainderBlock.id = 1;
+    Instruction dividend = nearMaximum;
+    dividend.result = 1;
+    Instruction divisor = increment;
+    divisor.result = 2;
+    Instruction remainder;
+    remainder.opcode = Opcode::Binary;
+    remainder.result = 3;
+    remainder.type = {TypeKind::Int, "u8"};
+    remainder.operation = "%";
+    remainder.operands = {1, 2};
+    remainderBlock.instructions = {dividend, divisor, remainder};
+    remainderBlock.terminator.kind = Terminator::Kind::Return;
+    remainderBlock.terminator.value = 3;
+    remainderFunction.blocks = {remainderBlock};
+    unsignedRemainder.functions = {remainderFunction};
+    const auto remainderResult = Optimizer::run(unsignedRemainder);
+    assert(remainderResult.ok());
+    assert(remainderResult.statistics.constantsFolded == 1);
+    assert(unsignedRemainder.functions[0].blocks[0].instructions.size() == 1);
+    assert(unsignedRemainder.functions[0].blocks[0].instructions.front().literal == "0");
 }
 
 
