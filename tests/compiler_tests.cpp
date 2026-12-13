@@ -96,6 +96,41 @@ int main() {
         assert(!typeErrors.empty());
     }
 
+    // Generic substitution metadata must be unique and complete in THIR.
+    {
+        const std::string genericTypedSource =
+            "fn identity<T>(value T) -> T\n"
+            "    return value\n"
+            "fn main() -> int\n"
+            "    let number int = identity(1)\n"
+            "    return number\n";
+        argonc::ast::Arena arena;
+        argonc::ast::ArenaScope arenaScope(arena);
+        argonc::Lexer lexer(genericTypedSource, "thir-generic-verifier.argon");
+        auto lexed = lexer.tokenize();
+        assert(lexed.ok());
+        argonc::parser::Parser parser(std::move(lexed.tokens));
+        auto parsed = parser.parse();
+        assert(parsed.ok());
+        argonc::semantic::SemanticAnalyzer analyzer;
+        auto analyzed = analyzer.analyze(parsed);
+        assert(analyzed.ok());
+        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        assert(typed.ok());
+        auto duplicateSubstitution = typed.module;
+        bool foundGenericCall = false;
+        for (auto& node : duplicateSubstitution.nodes) {
+            if (node.genericTypeArguments.empty()) continue;
+            node.genericTypeArguments.push_back(node.genericTypeArguments.front());
+            foundGenericCall = true;
+            break;
+        }
+        assert(foundGenericCall);
+        const auto genericErrors =
+            argonc::thir::Verifier::verify(duplicateSubstitution, analyzed.model);
+        assert(!genericErrors.empty());
+    }
+
     const std::string genericSource =
         "fn identity<T>(value T) -> T\n"
         "    return value\n"
