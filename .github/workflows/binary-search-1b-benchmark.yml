@@ -104,7 +104,7 @@ jobs:
               Path(p.decode("utf-8"))
               for p in subprocess.check_output(
                   ["git", "ls-files", "-z", "--", "*.argon"]
-              ).split(b"\\0")
+              ).split(b"\0")
               if p
           ]
           def count_argon(paths):
