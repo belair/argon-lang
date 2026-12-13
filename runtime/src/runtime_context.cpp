@@ -42,6 +42,10 @@ void copyText(char (&destination)[N], const char* source) {
 
 }
 
+namespace {
+thread_local SwanRuntimeContext* currentRuntimeContext = nullptr;
+}
+
 struct SwanRuntimeContext {
     SwanRuntimeConfig config{};
     std::thread::id owner;
@@ -146,6 +150,7 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
 
 extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
+    if (currentRuntimeContext == context) currentRuntimeContext = nullptr;
     context->destroying.store(true, std::memory_order_release);
     context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
@@ -176,6 +181,16 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         std::free(header);
     }
     delete context;
+}
+
+extern "C" SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* context) {
+    SwanRuntimeContext* previous = currentRuntimeContext;
+    currentRuntimeContext = context;
+    return previous;
+}
+
+extern "C" SwanRuntimeContext* swan_runtime_current(void) {
+    return currentRuntimeContext;
 }
 
 extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
