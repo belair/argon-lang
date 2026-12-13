@@ -27,6 +27,50 @@ void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 }
 
 int main() {
+    // Bounded MPMC channels block producers under pressure and wake on close.
+    SwanRuntimeChannel* channel = swan_runtime_channel_create(1);
+    assert(channel);
+    int firstMessage = 1, secondMessage = 2;
+    assert(swan_runtime_channel_send(nullptr, channel, &firstMessage, 0));
+    assert(swan_runtime_channel_size(channel) == 1);
+    assert(!swan_runtime_channel_send(nullptr, channel, &secondMessage, 1000000));
+    void* received = nullptr;
+    assert(swan_runtime_channel_receive(nullptr, channel, &received, 0));
+    assert(received == &firstMessage);
+
+    std::atomic<bool> senderStarted{false};
+    std::atomic<bool> senderFinished{false};
+    assert(swan_runtime_channel_send(nullptr, channel, &firstMessage, 0));
+    std::thread blockedSender([&] {
+        senderStarted.store(true);
+        senderFinished.store(swan_runtime_channel_send(nullptr, channel, &secondMessage, 0));
+    });
+    while (!senderStarted.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    assert(!senderFinished.load());
+    assert(swan_runtime_channel_receive(nullptr, channel, &received, 0));
+    assert(received == &firstMessage);
+    blockedSender.join();
+    assert(senderFinished.load());
+    assert(swan_runtime_channel_receive(nullptr, channel, &received, 0));
+    assert(received == &secondMessage);
+
+    std::atomic<bool> receiverStarted{false};
+    std::atomic<bool> receiverFinished{false};
+    std::thread blockedReceiver([&] {
+        receiverStarted.store(true);
+        void* ignored = nullptr;
+        receiverFinished.store(swan_runtime_channel_receive(nullptr, channel, &ignored, 0));
+    });
+    while (!receiverStarted.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    assert(!receiverFinished.load());
+    swan_runtime_channel_close(channel);
+    blockedReceiver.join();
+    assert(!receiverFinished.load());
+    assert(!swan_runtime_channel_send(nullptr, channel, &firstMessage, 0));
+    swan_runtime_channel_destroy(channel);
+
     SwanRuntimeConfig config{};
     config.run_id = 42;
     config.trace_id = 11;
