@@ -210,6 +210,7 @@ struct Stmt {
 
     Kind kind{Kind::Expression};
     SourceLocation location{};
+    std::string sourceFile;
     std::string name;
     std::string annotation;
     std::string operatorSymbol;
