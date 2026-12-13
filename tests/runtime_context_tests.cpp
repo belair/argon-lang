@@ -350,5 +350,15 @@ int main() {
     assert(cleanupOrder.size() == 2);
     assert(cleanupOrder[0] == 2 && cleanupOrder[1] == 1);
     assert(cleanupThrows == 1);
+
+    // Unlimited execution metrics saturate rather than wrapping on overflow.
+    SwanRuntimeContext* unbounded = swan_runtime_create(nullptr);
+    assert(unbounded);
+    assert(swan_runtime_consume_steps(unbounded, UINT64_MAX));
+    assert(swan_runtime_consume_steps(unbounded, 1));
+    SwanRuntimeMetrics unboundedMetrics{};
+    swan_runtime_get_metrics(unbounded, &unboundedMetrics);
+    assert(unboundedMetrics.steps_consumed == UINT64_MAX);
+    swan_runtime_destroy(unbounded);
     return 0;
 }
