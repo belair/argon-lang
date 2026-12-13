@@ -702,10 +702,14 @@ extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes)
             header->magic = RuntimeAllocationMagic;
             header->owner = context;
             result = header + 1;
+            bool registered = false;
             try {
                 std::lock_guard<std::mutex> lock(context->mutex);
-                context->allocations.insert(result);
+                registered = context->allocations.insert(result).second;
             } catch (...) {
+                registered = false;
+            }
+            if (!registered) {
                 header->magic = 0;
                 std::free(header);
                 swan_runtime_release_memory(context, allocationCharge);
