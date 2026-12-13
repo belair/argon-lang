@@ -144,6 +144,10 @@ typedef struct SwanRuntimeMetrics {
 
 SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* config);
 void swan_runtime_destroy(SwanRuntimeContext* context);
+/* Thread-local binding for generated code and host adapters. The caller must
+ * unbind before destroying a context and restore nested bindings as needed. */
+SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* context);
+SwanRuntimeContext* swan_runtime_current(void);
 int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
                                  SwanRuntimeCleanup cleanup, void* user_data);
 void swan_runtime_cancel(SwanRuntimeContext* context);
