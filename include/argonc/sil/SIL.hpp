@@ -34,6 +34,9 @@ struct Instruction {
     bool sideEffect{false};
     bool mayTrap{false};
     std::uint32_t symbol{ir::InvalidSymbol};
+    // Stable origin in the pre-SIL IR block. Preserved through SIL rewrites
+    // so optimized instructions can be materialized back into IR safely.
+    std::size_t sourceInstructionIndex{static_cast<std::size_t>(-1)};
 };
 struct Terminator {
     enum class Kind { None, Branch, Conditional, Return, Unreachable };
@@ -92,5 +95,7 @@ public:
     static pipeline::StageResult run(const ir::Module& source, Module& output);
     static pipeline::StageResult run(const thir::Module& typed,
                                      const ir::Module& source, Module& output);
+    static pipeline::StageResult applyToIR(const Module& optimized,
+                                           ir::Module& target);
 };
 } // namespace argonc::sil
