@@ -18,6 +18,8 @@ SwanRuntimeContext* requeueContext = nullptr;
 int requeueCount = 0;
 int cleanupThrows = 0;
 int reentrantCleanupCalls = 0;
+std::atomic<bool> blockingCleanupStarted{false};
+std::atomic<bool> finishBlockingCleanup{false};
 SwanRuntimeContext* reentrantDestroyContext = nullptr;
 void retainNoop(void*) {}
 void releaseNoop(void*) {}
@@ -25,6 +27,11 @@ void throwingCleanup(void*) { ++cleanupThrows; throw 1; }
 void reentrantDestroyCleanup(void*) {
     ++reentrantCleanupCalls;
     swan_runtime_destroy(reentrantDestroyContext);
+}
+void blockingCleanup(void*) {
+    blockingCleanupStarted.store(true, std::memory_order_release);
+    while (!finishBlockingCleanup.load(std::memory_order_acquire))
+        std::this_thread::yield();
 }
 void callback(void*) { ++callbackCount; }
 void throwingCallback(void*) { ++callbackThrows; throw 1; }
@@ -328,6 +335,21 @@ int main() {
     swan_runtime_destroy(reentrantDestroyContext);
     assert(reentrantCleanupCalls == 1);
     reentrantDestroyContext = nullptr;
+
+    // Concurrent destroy attempts must not run cleanup twice or free the
+    // context while the first teardown owner is still executing finalizers.
+    SwanRuntimeContext* concurrentDestroyContext = swan_runtime_create(nullptr);
+    assert(concurrentDestroyContext);
+    blockingCleanupStarted.store(false, std::memory_order_relaxed);
+    finishBlockingCleanup.store(false, std::memory_order_relaxed);
+    assert(swan_runtime_add_cleanup(
+        concurrentDestroyContext, blockingCleanup, nullptr));
+    std::thread destroyOwner([&] { swan_runtime_destroy(concurrentDestroyContext); });
+    while (!blockingCleanupStarted.load(std::memory_order_acquire))
+        std::this_thread::yield();
+    swan_runtime_destroy(concurrentDestroyContext);
+    finishBlockingCleanup.store(true, std::memory_order_release);
+    destroyOwner.join();
 
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
