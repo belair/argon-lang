@@ -63,6 +63,33 @@ int main() {
     staleBindingWorker.join();
     assert(staleBindingCleared.load(std::memory_order_acquire));
 
+    // The generated-main owner slot is generation-checked as well, so a
+    // worker can safely start a fresh run after another thread tears down
+    // its previous run.
+    std::atomic<SwanRuntimeContext*> generatedMainToDestroy{nullptr};
+    std::atomic<bool> inspectGeneratedMain{false};
+    std::atomic<bool> generatedMainRecreated{false};
+    std::thread generatedMainWorker([&] {
+        SwanRuntimeContext* oldMain = swan_runtime_generated_main_enter();
+        assert(oldMain);
+        generatedMainToDestroy.store(oldMain, std::memory_order_release);
+        while (!inspectGeneratedMain.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        assert(swan_runtime_current() == nullptr);
+        SwanRuntimeContext* replacementMain = swan_runtime_generated_main_enter();
+        assert(replacementMain);
+        generatedMainRecreated.store(true, std::memory_order_release);
+        swan_runtime_generated_main_leave(replacementMain);
+    });
+    SwanRuntimeContext* oldGeneratedMain = nullptr;
+    while (!(oldGeneratedMain =
+        generatedMainToDestroy.load(std::memory_order_acquire)))
+        std::this_thread::yield();
+    swan_runtime_destroy(oldGeneratedMain);
+    inspectGeneratedMain.store(true, std::memory_order_release);
+    generatedMainWorker.join();
+    assert(generatedMainRecreated.load(std::memory_order_acquire));
+
     // Bounded MPMC channels block producers under pressure and wake on close.
     SwanRuntimeChannel* channel = swan_runtime_channel_create(1);
     assert(channel);
