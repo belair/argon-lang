@@ -1298,11 +1298,12 @@ pipeline::StageResult Generator::run(const thir::Module& typed,
         return failed;
     }
 
-    // SIL generation still lowers executable CFG and instructions from IR,
-    // because THIR currently carries typed node facts rather than executable
-    // basic blocks. However, the typed overload must validate that IR function
-    // signatures agree with the semantic function declarations in THIR; it
-    // must not silently ignore the typed input.
+    // THIR now owns executable basic blocks and typed terminators, but it
+    // does not yet own the instruction/value graph needed to materialize SIL
+    // operations. Keep instruction lowering on the verified IR path until
+    // THIR gains those value definitions and source-origin mappings. The typed
+    // overload still validates that IR signatures agree with THIR declarations;
+    // it must not silently ignore the typed input.
     std::unordered_map<semantic::SymbolId, const thir::TypedNode*> typedFunctions;
     for (std::size_t index = 0; index < typed.nodes.size(); ++index) {
         const auto& sourceNode = typed.source.nodes[index];
