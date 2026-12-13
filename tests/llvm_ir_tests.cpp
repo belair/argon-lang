@@ -246,7 +246,7 @@ int main() {
                 const auto* capabilityMask =
                     llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(0));
                 sawInferredUiCapability |= capabilityMask &&
-                    capabilityMask->getZExtValue() == (UINT64_C(1) << 4);
+                    capabilityMask->getZExtValue() == 16ULL;
             }
         }
     }
