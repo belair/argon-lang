@@ -106,38 +106,57 @@ jobs:
               ("Swift", "swift", "build/binary_search_swift"),
           ]
 
-          # Count every tracked .argon source file; separate benchmark fixtures.
-          argon_paths = [
+          # Count compiler implementation LOC, not Argon-language fixture files.
+          tracked = [
               Path(p.decode("utf-8"))
               for p in subprocess.check_output(
-                  ["git", "ls-files", "-z", "--", "*.argon"]
-              ).split(b"\0")
+                  ["git", "ls-files", "-z", "--", "src", "include", "tools", "runtime"]
+              ).split(b"\\0")
               if p
           ]
-          def count_argon(paths):
+          source_suffixes = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
+          implementation = [p for p in tracked if p.suffix.lower() in source_suffixes]
+          compiler_paths = [
+              p for p in implementation
+              if p.parts[0] in ("src", "include", "tools")
+          ]
+          runtime_paths = [p for p in implementation if p.parts[0] == "runtime"]
+
+          def count_loc(paths):
               physical = 0
               code = 0
               for path in paths:
-                  source = path.read_text(encoding="utf-8")
-                  physical += len(source.splitlines())
-                  for line in source.splitlines():
+                  source_lines = path.read_text(encoding="utf-8").splitlines()
+                  physical += len(source_lines)
+                  in_block_comment = False
+                  for line in source_lines:
                       stripped = line.strip()
-                      if stripped and not stripped.startswith(("#", "//", "/*", "*", "*/")):
-                          code += 1
+                      if not stripped:
+                          continue
+                      if in_block_comment:
+                          if "*/" in stripped:
+                              in_block_comment = False
+                          continue
+                      if stripped.startswith("/*"):
+                          if "*/" not in stripped[2:]:
+                              in_block_comment = True
+                          continue
+                      if stripped.startswith("//") or stripped.startswith("*"):
+                          continue
+                      code += 1
               return {"files": len(paths), "physical_lines": physical, "code_lines": code}
 
-          benchmark_paths = [p for p in argon_paths if p.parts[0] == "benchmarks"]
-          test_paths = [p for p in argon_paths if p.parts[0] == "tests"]
-          project_paths = [
-              p for p in argon_paths
-              if p.parts[0] not in ("benchmarks", "tests")
-          ]
+          compiler_loc = count_loc(compiler_paths)
+          runtime_loc = count_loc(runtime_paths)
           argon_loc = {
-              "scope": "all tracked .argon files in this commit",
-              "project": count_argon(project_paths),
-              "tests_and_fixtures": count_argon(test_paths),
-              "benchmarks": count_argon(benchmark_paths),
-              "total": count_argon(argon_paths),
+              "scope": "tracked C/C++ compiler implementation files in src/, include/, tools/, plus runtime/ separately",
+              "compiler": compiler_loc,
+              "runtime": runtime_loc,
+              "combined": {
+                  "files": compiler_loc["files"] + runtime_loc["files"],
+                  "physical_lines": compiler_loc["physical_lines"] + runtime_loc["physical_lines"],
+                  "code_lines": compiler_loc["code_lines"] + runtime_loc["code_lines"],
+              },
           }
 
           expected = None
@@ -226,14 +245,13 @@ jobs:
               "## WINNER — LOWEST OBSERVED MEMORY",
               f"# {winners['lowest_memory']['language']} — {winners['lowest_memory']['lowest_rss_mib_median']:.2f} MiB",
               "",
-              "## Argon source size",
+              "## Argon compiler source size",
               "",
-              f"- **Total Argon:** {argon_loc['total']['code_lines']:,} code lines across {argon_loc['total']['files']} tracked .argon files ({argon_loc['total']['physical_lines']:,} physical lines).",
-              f"- **Project source excluding tests and benchmarks:** {argon_loc['project']['code_lines']:,} code lines across {argon_loc['project']['files']} files.",
-              f"- **Tests and parser fixtures:** {argon_loc['tests_and_fixtures']['code_lines']:,} code lines across {argon_loc['tests_and_fixtures']['files']} files.",
-              f"- **Benchmark fixtures:** {argon_loc['benchmarks']['code_lines']:,} code lines across {argon_loc['benchmarks']['files']} files.",
+              f"- **Compiler implementation:** {argon_loc['compiler']['code_lines']:,} code lines across {argon_loc['compiler']['files']} tracked C/C++ source and header files ({argon_loc['compiler']['physical_lines']:,} physical lines).",
+              f"- **Runtime support:** {argon_loc['runtime']['code_lines']:,} code lines across {argon_loc['runtime']['files']} files ({argon_loc['runtime']['physical_lines']:,} physical lines).",
+              f"- **Compiler + runtime total:** {argon_loc['combined']['code_lines']:,} code lines across {argon_loc['combined']['files']} files ({argon_loc['combined']['physical_lines']:,} physical lines).",
               "",
-              "LOC counts nonblank lines that do not begin with a line-comment or block-comment marker; generated and untracked files are excluded.",
+              "Compiler LOC includes src/, include/, and tools/. Runtime is reported separately and in the combined total. Counts exclude blank lines and full-line comments; generated files, dependencies, tests, and benchmarks are excluded.",
               "",
               "## Full comparison",
               "",
