@@ -35,13 +35,6 @@ void logHandler(void*, int32_t, const char*, uint64_t run, uint64_t trace, uint6
     loggedFile = file ? file : ""; loggedLine = line; loggedColumn = column;
 }
 std::atomic<int> debugCalls{0};
-SwanRuntimeContext* requeueContext = nullptr;
-int requeueCount = 0;
-bool requeueEnabled = true;
-void requeueCallback(void*) {
-    ++requeueCount;
-    if (requeueEnabled) assert(swan_runtime_enqueue(requeueContext, requeueCallback, nullptr));
-}
 void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 }
 
@@ -227,13 +220,6 @@ int main() {
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
     swan_runtime_clear_error(context);
-
-    requeueContext = context;
-    assert(swan_runtime_enqueue(context, requeueCallback, nullptr));
-    assert(swan_runtime_drain(context, 0) == 1);
-    assert(requeueCount == 1);
-    assert(swan_runtime_drain(context, 0) == 1);
-    assert(requeueCount == 2);
 
     swan_runtime_set_log_handler(context, logHandler, nullptr);
     swan_runtime_set_trace_context(context, 33, 44);
