@@ -647,6 +647,10 @@ static void irToSilGeneration() {
     corruptedOrigins.functions[0].blocks[0].instructions.back().sourceInstructionIndex = 0;
     auto rejectedMaterialization = source;
     assert(!Generator::applyToIR(corruptedOrigins, rejectedMaterialization).ready());
+    auto corruptedBlockOrigin = generated;
+    corruptedBlockOrigin.functions[0].blocks[0].instructions.back().sourceBlockId = 99;
+    auto rejectedBlockMaterialization = source;
+    assert(!Generator::applyToIR(corruptedBlockOrigin, rejectedBlockMaterialization).ready());
 
     // The optimized SIL result must become the downstream IR, not remain a
     // disconnected diagnostic side product.
