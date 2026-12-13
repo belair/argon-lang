@@ -223,7 +223,6 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
 
 extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
-    bool calledFromActiveTask = false;
     {
         // Registry-before-context is the global lock order used by task
         // registration too. This validates the raw pointer before dereference
@@ -234,20 +233,24 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         std::lock_guard<std::mutex> contextLock(context->mutex);
         const auto currentTasks =
             context->activeTaskThreads.find(std::this_thread::get_id());
-        calledFromActiveTask =
-            currentTasks != context->activeTaskThreads.end() &&
-            currentTasks->second != 0;
-        if (!calledFromActiveTask) {
-            bool expectedDestroying = false;
-            if (!context->destroying.compare_exchange_strong(
-                    expectedDestroying, true, std::memory_order_acq_rel,
-                    std::memory_order_acquire)) return;
+        if (currentTasks != context->activeTaskThreads.end() &&
+            currentTasks->second != 0) {
+            // Record under the lifetime lock: reporting after unlock could
+            // race another thread completing teardown and freeing the context.
+            if (context->error.kind == SWAN_RUNTIME_ERROR_NONE) {
+                context->error = {};
+                context->error.kind = SWAN_RUNTIME_ERROR_HOST;
+                copyText(context->error.message,
+                         "Runtime context cannot be destroyed from its active task");
+                context->errors.fetch_add(1, std::memory_order_relaxed);
+                context->failed.store(true, std::memory_order_release);
+            }
+            return;
         }
-    }
-    if (calledFromActiveTask) {
-        setError(context, SWAN_RUNTIME_ERROR_HOST,
-                 "Runtime context cannot be destroyed from its active task", 0, 0);
-        return;
+        bool expectedDestroying = false;
+        if (!context->destroying.compare_exchange_strong(
+                expectedDestroying, true, std::memory_order_acq_rel,
+                std::memory_order_acquire)) return;
     }
     if (currentRuntimeContext == context) {
         currentRuntimeContext = nullptr;
