@@ -19,6 +19,17 @@ struct SwanRuntimeChannel {
 };
 
 namespace {
+struct ContextTaskGuard {
+    explicit ContextTaskGuard(SwanRuntimeContext* value) : context(value) {
+        active = !context || swan_runtime_task_enter(context);
+    }
+    ~ContextTaskGuard() {
+        if (context && active) swan_runtime_task_leave(context);
+    }
+    SwanRuntimeContext* context;
+    bool active{false};
+};
+
 uint64_t channelNow(SwanRuntimeContext* context) {
     return swan_runtime_now_ns(context);
 }
@@ -59,7 +70,9 @@ extern "C" void swan_runtime_channel_destroy(SwanRuntimeChannel* channel) {
 
 extern "C" int32_t swan_runtime_channel_send(SwanRuntimeContext* context,
     SwanRuntimeChannel* channel, void* message, uint64_t timeoutNs) {
-    if (!channel || !message || (context && !swan_runtime_check(context))) return 0;
+    if (!channel || !message) return 0;
+    ContextTaskGuard task(context);
+    if (!task.active || (context && !swan_runtime_check(context))) return 0;
     const uint64_t started = channelNow(context);
     std::unique_lock<std::mutex> lock(channel->mutex);
     while (!channel->closed && channel->messages.size() >= channel->capacity) {
@@ -88,7 +101,9 @@ extern "C" int32_t swan_runtime_channel_send(SwanRuntimeContext* context,
 
 extern "C" int32_t swan_runtime_channel_receive(SwanRuntimeContext* context,
     SwanRuntimeChannel* channel, void** message, uint64_t timeoutNs) {
-    if (!channel || !message || (context && !swan_runtime_check(context))) return 0;
+    if (!channel || !message) return 0;
+    ContextTaskGuard task(context);
+    if (!task.active || (context && !swan_runtime_check(context))) return 0;
     const uint64_t started = channelNow(context);
     std::unique_lock<std::mutex> lock(channel->mutex);
     while (channel->messages.empty() && !channel->closed) {
