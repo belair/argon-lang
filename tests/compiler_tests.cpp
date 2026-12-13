@@ -558,7 +558,7 @@ int main() {
         caller.name = "main";
         argonc::ir::BasicBlock entry;
         entry.id = 1;
-        for (const std::string& type : {"i8", "u32", "f32"}) {
+        for (const std::string& type : {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"}) {
             argonc::ir::Instruction call;
             call.opcode = argonc::ir::Opcode::Call;
             call.symbol = 10;
@@ -578,13 +578,13 @@ int main() {
             ++fixedWidthSpecializations;
             assert(function.parameters.size() == 1);
             assert(function.returnType.name == function.parameters.front().type.name);
-            if (function.returnType.name == "i8" ||
-                function.returnType.name == "u32")
-                assert(function.returnType.kind == argonc::ir::TypeKind::Int);
-            else if (function.returnType.name == "f32")
+            if (function.returnType.name == "f32" ||
+                function.returnType.name == "f64")
                 assert(function.returnType.kind == argonc::ir::TypeKind::Float);
+            else
+                assert(function.returnType.kind == argonc::ir::TypeKind::Int);
         }
-        assert(fixedWidthSpecializations == 3);
+        assert(fixedWidthSpecializations == 10);
     }
 
     // Source-level CMM must keep a value live across suspension in an async
