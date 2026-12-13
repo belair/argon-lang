@@ -1,6 +1,8 @@
 #include "swan/runtime.h"
 
 #include <cassert>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <thread>
 #include <vector>
@@ -14,6 +16,8 @@ uint64_t fakeTime = 100;
 uint64_t clock(void*) { return fakeTime; }
 uint64_t loggedRun = 0;
 void logHandler(void*, int32_t, const char*, uint64_t run) { loggedRun = run; }
+std::atomic<int> debugCalls{0};
+void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 }
 
 int main() {
@@ -84,6 +88,22 @@ int main() {
     swan_runtime_log(context, 2, "test");
     assert(loggedRun == 42);
 
+    swan_runtime_set_debugger_hook(context, debugHook, nullptr);
+    swan_runtime_request_pause(context);
+    std::atomic<bool> safepointReturned{false};
+    std::thread pausedWorker([&] {
+        assert(swan_runtime_safepoint(context));
+        safepointReturned.store(true);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    assert(!safepointReturned.load());
+    swan_runtime_resume(context);
+    pausedWorker.join();
+    assert(safepointReturned.load());
+    assert(debugCalls.load() == 1);
+    swan_runtime_record_frame(context, 16000000);
+    swan_runtime_record_frame(context, 21000000);
+
     SwanRuntimeConfig deterministic = config;
     deterministic.clock = nullptr;
     SwanRuntimeContext* randomA = swan_runtime_create(&deterministic);
@@ -107,6 +127,9 @@ int main() {
     assert(metrics.run_id == 42);
     assert(metrics.steps_consumed == 7);
     assert(metrics.peak_reserved_heap_bytes == 48);
+    assert(metrics.frame_count == 2);
+    assert(metrics.last_frame_ns == 21000000);
+    assert(metrics.peak_frame_ns == 21000000);
     swan_runtime_cancel(context);
     assert(swan_runtime_is_cancelled(context));
     swan_runtime_destroy(context);
