@@ -173,8 +173,8 @@ int32_t swan_runtime_task_enter(SwanRuntimeContext* context);
 void swan_runtime_task_leave(SwanRuntimeContext* context);
 void swan_runtime_request_pause(SwanRuntimeContext* context);
 void swan_runtime_resume(SwanRuntimeContext* context);
-/* Call safepoints from a task bracketed by task_enter/task_leave when teardown
- * may race with execution. */
+/* Safepoints register their own active lifetime. Bracket broader host task
+ * execution with task_enter/task_leave so teardown drains the full task. */
 int32_t swan_runtime_safepoint(SwanRuntimeContext* context);
 void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
                                     SwanRuntimeDebugHook hook, void* user_data);
