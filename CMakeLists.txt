@@ -308,7 +308,7 @@ install(TARGETS argon_ui_runtime argonc_lexer argon_macro_expansion argonc_parse
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY runtime/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY stdlib/ DESTINATION ${CMAKE_INSTALL_DATADIR}/argon/stdlib)
-install(FILES LICENSE DESTINATION .)
+install(FILES LICENSE licenses/LLVM-LICENSE.txt DESTINATION .)
 install(FILES README.md LEARNING_GUIDE.md docs/binary-releases.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/argon
 )
