@@ -33,8 +33,8 @@ ir::Type namedType(const std::string& n){
  ir::Type t;
  if(n=="Void"||n=="void")t.kind=ir::TypeKind::Void;
  else if(n=="Bool"||n=="Boolean"||n=="bool")t.kind=ir::TypeKind::Bool;
- else if(n=="Int"||n=="Integer"||n=="int"||n=="i64")t.kind=ir::TypeKind::Int;
- else if(n=="Float"||n=="Double"||n=="float"||n=="f64")t.kind=ir::TypeKind::Float;
+ else if(n=="Int"||n=="Integer"||n=="int"||n=="i64"||n=="i8"||n=="i16"||n=="i32"||n=="u8"||n=="u16"||n=="u32"||n=="u64")t.kind=ir::TypeKind::Int;
+ else if(n=="Float"||n=="Double"||n=="float"||n=="f64"||n=="f32")t.kind=ir::TypeKind::Float;
  else if(n=="String"||n=="Str"||n=="string"||n=="str")t.kind=ir::TypeKind::String;
  else if(n=="Null"||n=="null")t.kind=ir::TypeKind::Null;
  else if(n.rfind("Array<",0)==0)t.kind=ir::TypeKind::Array;
@@ -46,8 +46,15 @@ llvm::Type* ty(llvm::LLVMContext& c,const ir::Type& t){
  switch(t.kind){
  case ir::TypeKind::Void:return llvm::Type::getVoidTy(c);
  case ir::TypeKind::Bool:return llvm::Type::getInt1Ty(c);
- case ir::TypeKind::Int:return llvm::Type::getInt64Ty(c);
- case ir::TypeKind::Float:return llvm::Type::getDoubleTy(c);
+ case ir::TypeKind::Int:{
+  unsigned width=64;
+  if(t.name=="i8"||t.name=="u8")width=8;
+  else if(t.name=="i16"||t.name=="u16")width=16;
+  else if(t.name=="i32"||t.name=="u32")width=32;
+  return llvm::IntegerType::get(c,width);
+ }
+ case ir::TypeKind::Float:
+  return t.name=="f32"?llvm::Type::getFloatTy(c):llvm::Type::getDoubleTy(c);
  case ir::TypeKind::Enum:return llvm::Type::getInt32Ty(c);
  case ir::TypeKind::String:case ir::TypeKind::Pointer:case ir::TypeKind::Array:
  case ir::TypeKind::Null:case ir::TypeKind::Iterator:case ir::TypeKind::Task:
