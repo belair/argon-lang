@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(Argon VERSION 0.1.0 LANGUAGES C CXX)
 
-set(ARGON_VERSION "${ARGON_VERSION}" CACHE STRING "Argon compiler version")
+set(ARGON_VERSION "${PROJECT_VERSION}" CACHE STRING "Argon compiler version")
 
 find_program(LLVM_CONFIG_EXECUTABLE NAMES llvm-config llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14)
 if(LLVM_CONFIG_EXECUTABLE)
