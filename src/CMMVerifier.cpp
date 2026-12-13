@@ -240,10 +240,18 @@ std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& 
                 report("storage boundary targets a local without frame storage",
                        operation.function, operation.block, operation.local);
         }
-        const std::string key = operation.function + ":" + std::to_string(operation.block) + ":" +
-            std::to_string(operation.statementIndex) + ":" + std::to_string(operation.local) + ":" +
-            std::to_string(static_cast<int>(operation.kind)) + ":" +
-            std::to_string(operation.edgeTarget);
+        std::string key;
+        const auto appendKeyField = [&](const std::string& field) {
+            key += std::to_string(field.size());
+            key.push_back(':');
+            key += field;
+        };
+        appendKeyField(operation.function);
+        appendKeyField(std::to_string(operation.block));
+        appendKeyField(std::to_string(operation.statementIndex));
+        appendKeyField(std::to_string(operation.local));
+        appendKeyField(std::to_string(static_cast<int>(operation.kind)));
+        appendKeyField(std::to_string(operation.edgeTarget));
         if (!operationKeys.insert(key).second)
             report("duplicate compiler-managed internal operation", operation.function,
                    operation.block, operation.local);
