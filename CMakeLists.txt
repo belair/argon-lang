@@ -157,6 +157,7 @@ target_link_libraries(swanc_codegen_tests PRIVATE swanc_codegen)
 target_compile_options(swanc_codegen_tests PRIVATE -UNDEBUG)
 target_compile_definitions(swanc_codegen_tests PRIVATE
     SWAN_COMPILER_PATH="${CMAKE_C_COMPILER}"
+    SWAN_CXX_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
     SWAN_RUNTIME_LIBRARY_PATH="$<TARGET_FILE:swan_runtime>"
     SWAN_RUNTIME_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/runtime/include"
 )
