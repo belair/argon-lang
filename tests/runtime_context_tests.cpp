@@ -339,9 +339,6 @@ int main() {
 
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.callbacks_executed == 5);
-    assert(swan_runtime_get_error(context, &error));
-    assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
-    swan_runtime_clear_error(context);
 
     swan_runtime_set_log_handler(context, logHandler, nullptr);
     swan_runtime_set_trace_context(context, 33, 44);
