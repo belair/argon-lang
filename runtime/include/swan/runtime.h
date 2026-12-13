@@ -62,6 +62,7 @@ void __swan_iterator_next(void* iterator, void* output);
 
 /* Runtime contexts provide per-execution limits and deterministic teardown. */
 typedef struct SwanRuntimeContext SwanRuntimeContext;
+typedef struct SwanRuntimeChannel SwanRuntimeChannel;
 typedef void (*SwanRuntimeCleanup)(void* user_data);
 typedef void (*SwanRuntimeCallback)(void* user_data);
 typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
@@ -178,6 +179,20 @@ void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* me
 uint64_t swan_runtime_now_ns(SwanRuntimeContext* context);
 uint64_t swan_runtime_random_u64(SwanRuntimeContext* context);
 void swan_runtime_get_metrics(SwanRuntimeContext* context, SwanRuntimeMetrics* output);
+
+/* Bounded multi-producer/multi-consumer pointer channel. Payload ownership
+ * remains with the caller; close wakes all blocked senders and receivers. */
+SwanRuntimeChannel* swan_runtime_channel_create(uint64_t capacity);
+void swan_runtime_channel_close(SwanRuntimeChannel* channel);
+void swan_runtime_channel_destroy(SwanRuntimeChannel* channel);
+int32_t swan_runtime_channel_send(SwanRuntimeContext* context,
+                                  SwanRuntimeChannel* channel, void* message,
+                                  uint64_t timeout_ns);
+int32_t swan_runtime_channel_receive(SwanRuntimeContext* context,
+                                     SwanRuntimeChannel* channel, void** message,
+                                     uint64_t timeout_ns);
+uint64_t swan_runtime_channel_size(SwanRuntimeChannel* channel);
+
 
 #ifdef __cplusplus
 }
