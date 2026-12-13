@@ -236,6 +236,22 @@ The common `int`/ `Int` and `float`/ `Float` spellings remain 64-bit defaults.
 contextually narrowed to an explicitly narrower integer type. Width-sensitive
 literal initialization and conversion rules still require additional work.
 
+Fixed-width signatures can be declared directly:
+
+```argon
+fn signedByte(value i8) -> i8
+    return value
+
+fn unsignedCount(value u32) -> u32
+    return value
+
+fn singlePrecision(value f32) -> f32
+    return value
+```
+
+Use matching widths at call sites and across assignments; implicit narrowing and
+mixed signed/unsigned arithmetic are not general-purpose conversion mechanisms.
+
 ### Arrays, tuples, tasks, and function types
 
 The parser supports array and tuple literals, array type suffixes, nested generic
