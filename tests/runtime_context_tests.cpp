@@ -1,0 +1,116 @@
+#include "swan/runtime.h"
+
+#include <cassert>
+#include <cstdint>
+#include <thread>
+#include <vector>
+
+namespace {
+std::vector<int> cleanupOrder;
+void cleanup(void* value) { cleanupOrder.push_back(*static_cast<int*>(value)); }
+int callbackCount = 0;
+void callback(void*) { ++callbackCount; }
+uint64_t fakeTime = 100;
+uint64_t clock(void*) { return fakeTime; }
+uint64_t loggedRun = 0;
+void logHandler(void*, int32_t, const char*, uint64_t run) { loggedRun = run; }
+}
+
+int main() {
+    SwanRuntimeConfig config{};
+    config.run_id = 42;
+    config.max_heap_bytes = 64;
+    config.max_steps = 10;
+    config.max_stack_depth = 2;
+    config.max_pending_callbacks = 2;
+    config.capabilities = SWAN_CAPABILITY_UI;
+    config.random_seed = 123;
+    config.clock = clock;
+    SwanRuntimeContext* context = swan_runtime_create(&config);
+    assert(context);
+
+    int first = 1, second = 2;
+    assert(swan_runtime_add_cleanup(context, cleanup, &first));
+    assert(swan_runtime_add_cleanup(context, cleanup, &second));
+
+    assert(swan_runtime_reserve_memory(context, 48));
+    assert(!swan_runtime_reserve_memory(context, 17));
+    SwanRuntimeError error{};
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(context);
+    swan_runtime_release_memory(context, 48);
+
+    assert(swan_runtime_consume_steps(context, 7));
+    assert(!swan_runtime_consume_steps(context, 4));
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT);
+    swan_runtime_clear_error(context);
+
+    assert(swan_runtime_enter_frame(context, "main", "main.swan", 1, 1));
+    assert(swan_runtime_enter_frame(context, "nested", "main.swan", 2, 3));
+    assert(!swan_runtime_enter_frame(context, "too_deep", "main.swan", 3, 5));
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_STACK_LIMIT);
+    assert(error.frame_count == 2);
+    assert(error.frames[0].line == 1 && error.frames[1].line == 2);
+    swan_runtime_leave_frame(context);
+    swan_runtime_leave_frame(context);
+    swan_runtime_clear_error(context);
+
+    assert(swan_runtime_has_capability(context, SWAN_CAPABILITY_UI));
+    assert(!swan_runtime_require_capability(context, SWAN_CAPABILITY_NETWORK));
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
+    swan_runtime_clear_error(context);
+
+    assert(swan_runtime_enqueue(context, callback, nullptr));
+    assert(swan_runtime_enqueue(context, callback, nullptr));
+    assert(!swan_runtime_enqueue(context, callback, nullptr));
+    SwanRuntimeMetrics metrics{};
+    swan_runtime_get_metrics(context, &metrics);
+    assert(metrics.callbacks_pending == 2);
+    assert(metrics.callbacks_rejected == 1);
+    assert(swan_runtime_drain(context, 1) == 1);
+    assert(callbackCount == 1);
+
+    // Work can be posted from workers, but host/UI callbacks run only on owner.
+    std::thread producer([&] { assert(swan_runtime_enqueue(context, callback, nullptr)); });
+    producer.join();
+    assert(swan_runtime_drain(context, 0) == 2);
+    assert(callbackCount == 3);
+
+    swan_runtime_set_log_handler(context, logHandler, nullptr);
+    swan_runtime_log(context, 2, "test");
+    assert(loggedRun == 42);
+
+    SwanRuntimeConfig deterministic = config;
+    deterministic.clock = nullptr;
+    SwanRuntimeContext* randomA = swan_runtime_create(&deterministic);
+    SwanRuntimeContext* randomB = swan_runtime_create(&deterministic);
+    assert(randomA && randomB);
+    assert(swan_runtime_random_u64(randomA) == swan_runtime_random_u64(randomB));
+    swan_runtime_destroy(randomA);
+    swan_runtime_destroy(randomB);
+
+    fakeTime += 1000;
+    config.timeout_ns = 500;
+    SwanRuntimeContext* timed = swan_runtime_create(&config);
+    assert(timed);
+    fakeTime += 501;
+    assert(!swan_runtime_check(timed));
+    assert(swan_runtime_get_error(timed, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_TIMEOUT);
+    swan_runtime_destroy(timed);
+
+    swan_runtime_get_metrics(context, &metrics);
+    assert(metrics.run_id == 42);
+    assert(metrics.steps_consumed == 7);
+    assert(metrics.peak_reserved_heap_bytes == 48);
+    swan_runtime_cancel(context);
+    assert(swan_runtime_is_cancelled(context));
+    swan_runtime_destroy(context);
+    assert(cleanupOrder.size() == 2);
+    assert(cleanupOrder[0] == 2 && cleanupOrder[1] == 1);
+    return 0;
+}
