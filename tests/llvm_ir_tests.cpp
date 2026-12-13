@@ -279,8 +279,14 @@ int main() {
     assert(builtinGenerated.ok());
     assert(builtinGenerated.module->getFunction("__swan_print"));
     assert(builtinGenerated.module->getFunction("main")->getReturnType()->isIntegerTy(32));
-    assert(builtinGenerated.module->getFunction("main")->getEntryBlock().getTerminator()->getOpcode()
-           == llvm::Instruction::Ret);
+    auto* builtinLoweredMain = builtinGenerated.module->getFunction("main");
+    assert(builtinLoweredMain->getEntryBlock().getName() == "swan.runtime.entry");
+    assert(builtinLoweredMain->getEntryBlock().getTerminator()->getOpcode()
+           == llvm::Instruction::Br);
+    bool builtinMainHasReturn = false;
+    for (const auto& block : *builtinLoweredMain)
+        builtinMainHasReturn |= llvm::isa<llvm::ReturnInst>(block.getTerminator());
+    assert(builtinMainHasReturn);
 
     ir::Module arraySource;
     arraySource.name = "llvm.array.test";
