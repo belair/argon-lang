@@ -869,14 +869,15 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
 
     auto pass16 = [&]() -> pipeline::StageResult {
         // Pass 16: remove boolean equality comparisons against their identity
-        // constants while preserving evaluation of the non-constant operand.
+        // constants and fold reflexive comparisons of stable integer/boolean
+        // variable reads. Floating-point self-comparisons are excluded because
+        // NaN makes x == x observably false.
         ++result.statistics.passesExecuted;
         for (std::size_t i = 0; i < module.source.nodes.size(); ++i) {
             const hir::Node& node = module.source.nodes[i];
             TypedNode& typed = module.nodes[i];
             if (node.kind != hir::NodeKind::Binary || typed.hasSymbol ||
                 !typed.hasType || typed.type.category != TypeCategory::Boolean ||
-                (node.value != "==" && node.value != "!=") ||
                 node.left == hir::InvalidNode || node.right == hir::InvalidNode ||
                 static_cast<std::size_t>(node.left) > module.nodes.size() ||
                 static_cast<std::size_t>(node.right) > module.nodes.size()) continue;
@@ -884,7 +885,37 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
                 static_cast<std::size_t>(node.left) - 1];
             const TypedNode& rhs = module.nodes[
                 static_cast<std::size_t>(node.right) - 1];
-            if (!lhs.hasType || !rhs.hasType ||
+
+            const hir::Node& lhsSource =
+                module.source.nodes[static_cast<std::size_t>(node.left) - 1];
+            const hir::Node& rhsSource =
+                module.source.nodes[static_cast<std::size_t>(node.right) - 1];
+            const bool sameStableVariable =
+                lhsSource.kind == hir::NodeKind::Variable &&
+                rhsSource.kind == hir::NodeKind::Variable &&
+                lhs.hasSymbol && rhs.hasSymbol && lhs.symbol == rhs.symbol &&
+                lhs.hasType && rhs.hasType &&
+                lhs.type.category == rhs.type.category &&
+                lhs.type.spelling == rhs.type.spelling;
+            if (sameStableVariable &&
+                (lhs.type.category == TypeCategory::Integer ||
+                 lhs.type.category == TypeCategory::Boolean)) {
+                bool folded = false;
+                if (node.value == "==") folded = true;
+                else if (node.value == "!=") folded = false;
+                else if (lhs.type.category == TypeCategory::Integer &&
+                         (node.value == "<=" || node.value == ">=")) folded = true;
+                else if (lhs.type.category == TypeCategory::Integer &&
+                         (node.value == "<" || node.value == ">")) folded = false;
+                else continue;
+                typed.constantValue = folded ? "true" : "false";
+                typed.hasConstantValue = true;
+                ++result.statistics.binaryExpressionsFolded;
+                continue;
+            }
+
+            if ((node.value != "==" && node.value != "!=") ||
+                !lhs.hasType || !rhs.hasType ||
                 lhs.type.category != TypeCategory::Boolean ||
                 rhs.type.category != TypeCategory::Boolean) continue;
             const TypedNode* constant = nullptr;
