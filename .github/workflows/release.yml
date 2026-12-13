@@ -160,7 +160,15 @@ jobs:
             echo "No shared LLVM runtime found in $llvm_libdir" >&2
             exit 1
           }
-          cp -L "$llvm_libdir"/libLLVM*.so* stage/lib/
+          llvm_library="$(readlink -f "$llvm_libdir/libLLVM.so")"
+          cp "$llvm_library" stage/lib/
+          llvm_real_name="$(basename "$llvm_library")"
+          for candidate in "$llvm_libdir"/libLLVM*.so*; do
+            name="$(basename "$candidate")"
+            if [[ "$name" != "$llvm_real_name" && ! -e "stage/lib/$name" ]]; then
+              ln -s "$llvm_real_name" "stage/lib/$name"
+            fi
+          done
           # Bundle common non-core LLVM dependencies; keep the OS ABI supplied by the host.
           for library in stage/lib/libLLVM*.so*; do
             while IFS= read -r dependency; do
