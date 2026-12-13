@@ -52,8 +52,23 @@ ir::Type subType(ir::Type t,const Substitutions& map) {
     return t;
 }
 const ir::Function* find(const ir::Module& m,ir::SymbolId id){for(const auto& f:m.functions)if(f.symbol==id)return &f;return nullptr;}
-std::string key(ir::SymbolId id,const std::vector<std::pair<std::string,std::string>>& args){
-    std::ostringstream s;s<<id;for(const auto& a:args)s<<'|'<<a.first<<'='<<a.second;return s.str();
+std::string key(ir::SymbolId id, const std::vector<std::string>& parameters,
+                const Substitutions& arguments) {
+    std::string result;
+    const auto appendField = [&](const std::string& field) {
+        result += std::to_string(field.size());
+        result.push_back(':');
+        result += field;
+    };
+    appendField(std::to_string(id));
+    // Declaration order is canonical even if a call site supplied its
+    // substitutions in a different order. Length-prefixing both names and
+    // values prevents delimiter collisions in nested type spellings.
+    for (const auto& parameter : parameters) {
+        appendField(parameter);
+        appendField(arguments.at(parameter));
+    }
+    return result;
 }
 bool localKind(semantic::SymbolKind k){return k==semantic::SymbolKind::Variable||k==semantic::SymbolKind::Parameter||k==semantic::SymbolKind::LoopVariable;}
 
@@ -90,12 +105,14 @@ bool cloneLocals(ir::Module& m,ir::Function& f,const Substitutions& map,ir::Symb
 }
 bool specialize(ir::Module& m,const ir::Function& generic,const std::vector<std::pair<std::string,std::string>>& args,
                 ir::SymbolId& next,std::unordered_map<std::string,ir::SymbolId>& cache,ir::SymbolId& out,std::string& error){
-    const auto k=key(generic.symbol,args);auto found=cache.find(k);if(found!=cache.end()){out=found->second;return true;}
     if(generic.external){error="generic external function '"+generic.name+"' has no supported generic ABI";return false;}
     Substitutions map;
     for(const auto& a:args){if(!map.emplace(a.first,a.second).second){error="duplicate generic argument '"+a.first+"'";return false;}if(a.second.empty()||a.second=="unknown"){error="unresolved generic argument '"+a.first+"'";return false;}}
     if(map.size()!=generic.genericParameters.size()){error="generic call to '"+generic.name+"' has incorrect generic arity";return false;}
     for(const auto& p:generic.genericParameters)if(!map.count(p)){error="missing generic argument '"+p+"' for '"+generic.name+"'";return false;}
+    const auto k = key(generic.symbol, generic.genericParameters, map);
+    const auto found = cache.find(k);
+    if (found != cache.end()) { out = found->second; return true; }
     ir::Function copy=generic;copy.genericSpecializationOf=generic.symbol;copy.isGenericTemplate=false;copy.genericParameters.clear();
     if(!cloneLocals(m,copy,map,next,error))return false;
     if(next==std::numeric_limits<ir::SymbolId>::max()){error="symbol ID space exhausted specializing "+generic.name;return false;}
