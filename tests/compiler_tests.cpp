@@ -3,6 +3,7 @@
 #include "argonc/parser/Parser.hpp"
 #include "argonc/semantic/SemanticAnalyzer.hpp"
 #include "argonc/cmm/SourcePipeline.hpp"
+#include "argonc/pipeline/Stages.hpp"
 
 #include <algorithm>
 
@@ -491,6 +492,50 @@ int main() {
     assert(materializedIRLiteralCount == silLiteralCount);
     assert(argonc::ir::Verifier{}.verify(silMaterialized.module).empty());
 
+
+    // IR monomorphization must canonicalize substitution order while
+    // keeping delimiter-containing type spellings collision-safe.
+    {
+        argonc::ir::Module module;
+        argonc::ir::Function generic;
+        generic.symbol = 1;
+        generic.name = "pair";
+        generic.isGenericTemplate = true;
+        generic.genericParameters = {"T", "U"};
+        module.functions.push_back(std::move(generic));
+
+        argonc::ir::Function caller;
+        caller.symbol = 2;
+        caller.name = "main";
+        argonc::ir::BasicBlock entry;
+        entry.id = 1;
+        const auto addGenericCall = [&](std::vector<std::pair<std::string, std::string>> arguments) {
+            argonc::ir::Instruction call;
+            call.opcode = argonc::ir::Opcode::Call;
+            call.symbol = 1;
+            call.genericTypeArguments = std::move(arguments);
+            entry.instructions.push_back(std::move(call));
+        };
+        addGenericCall({{"T", "A"}, {"U", "B|U=C"}});
+        addGenericCall({{"T", "A|U=B"}, {"U", "C"}});
+        addGenericCall({{"U", "B|U=C"}, {"T", "A"}});
+        entry.terminator.kind = argonc::ir::Terminator::Kind::Return;
+        caller.blocks.push_back(std::move(entry));
+        module.functions.push_back(std::move(caller));
+
+        const auto specialized = argonc::monomorphization::Specializer::run(module);
+        assert(specialized.state == argonc::pipeline::StageState::Implemented);
+        std::vector<argonc::ir::SymbolId> specializedSymbols;
+        for (const auto& function : module.functions) {
+            if (function.genericSpecializationOf != argonc::ir::InvalidSymbol)
+                specializedSymbols.push_back(function.symbol);
+        }
+        assert(specializedSymbols.size() == 2);
+        const auto& calls = module.functions[1].blocks.front().instructions;
+        assert(calls.size() == 3);
+        assert(calls[0].symbol == calls[2].symbol);
+        assert(calls[0].symbol != calls[1].symbol);
+    }
 
     // Source-level CMM must keep a value live across suspension in an async
     // frame, while ordinary non-escaping locals remain stack allocated.
