@@ -65,7 +65,8 @@ typedef struct SwanRuntimeContext SwanRuntimeContext;
 typedef void (*SwanRuntimeCleanup)(void* user_data);
 typedef void (*SwanRuntimeCallback)(void* user_data);
 typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
-                                      const char* message, uint64_t run_id);
+                                      const char* message, uint64_t run_id,
+                                      uint64_t trace_id, uint64_t span_id);
 typedef uint64_t (*SwanRuntimeClock)(void* user_data);
 
 typedef enum SwanRuntimeErrorKind {
@@ -90,6 +91,9 @@ typedef enum SwanRuntimeCapability {
 
 typedef struct SwanRuntimeConfig {
     uint64_t run_id;
+    uint64_t trace_id;
+    uint64_t span_id;
+    uint64_t max_logs_per_run;    /* 0 means unlimited */
     uint64_t max_heap_bytes;       /* 0 means unlimited */
     uint64_t max_steps;            /* 0 means unlimited */
     uint64_t max_stack_depth;      /* 0 means unlimited */
@@ -132,6 +136,8 @@ typedef struct SwanRuntimeMetrics {
     uint64_t frame_count;
     uint64_t last_frame_ns;
     uint64_t peak_frame_ns;
+    uint64_t logs_emitted;
+    uint64_t logs_dropped;
 } SwanRuntimeMetrics;
 
 SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* config);
@@ -166,6 +172,8 @@ int32_t swan_runtime_enqueue(SwanRuntimeContext* context,
 uint64_t swan_runtime_drain(SwanRuntimeContext* context, uint64_t max_callbacks);
 void swan_runtime_set_log_handler(SwanRuntimeContext* context,
                                   SwanRuntimeLogHandler handler, void* user_data);
+void swan_runtime_set_trace_context(SwanRuntimeContext* context,
+                                    uint64_t trace_id, uint64_t span_id);
 void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* message);
 uint64_t swan_runtime_now_ns(SwanRuntimeContext* context);
 uint64_t swan_runtime_random_u64(SwanRuntimeContext* context);
