@@ -482,6 +482,26 @@ int main() {
             [](const auto& error) {
                 return error.message.find("not owned by its function") != std::string::npos;
             }));
+
+        // The closure expression remains an outer-function value even though
+        // its block body is excluded from the outer executable ownership set.
+        const std::string returnedLambdaSource =
+            "fn make() -> Function<Int>\n"
+            "    return fn() -> Int => 2\n";
+        argonc::ast::Arena returnArena;
+        argonc::ast::ArenaScope returnArenaScope(returnArena);
+        argonc::Lexer returnLexer(returnedLambdaSource, "thir-returned-lambda.argon");
+        auto returnLexed = returnLexer.tokenize();
+        assert(returnLexed.ok());
+        argonc::parser::Parser returnParser(std::move(returnLexed.tokens));
+        auto returnParsed = returnParser.parse();
+        assert(returnParsed.ok());
+        argonc::semantic::SemanticAnalyzer returnAnalyzer;
+        auto returnAnalyzed = returnAnalyzer.analyze(returnParsed);
+        assert(returnAnalyzed.ok());
+        const auto returnedLambda =
+            argonc::thir::Lowering::run(returnParsed.program, returnAnalyzed.model);
+        assert(returnedLambda.ok());
     }
 
     // Generic substitution metadata must be unique and complete in THIR.
