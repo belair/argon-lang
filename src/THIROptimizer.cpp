@@ -225,7 +225,8 @@ std::vector<Diagnostic> verifyStructure(const Module& module) {
                 const TypedNode& replacement = module.nodes[
                     static_cast<std::size_t>(typed.identityReplacement) - 1];
                 if (!typed.hasType || !replacement.hasType ||
-                    typed.type.category != replacement.type.category) {
+                    typed.type.category != replacement.type.category ||
+                    typed.type.spelling != replacement.type.spelling) {
                     errors.push_back({"THIR identity rewrite changes the expression type",
                                       source.location});
                 }
