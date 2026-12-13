@@ -67,7 +67,11 @@ void logHandler(void*, int32_t, const char*, uint64_t run, uint64_t trace, uint6
 }
 std::atomic<int> debugCalls{0};
 SwanRuntimeContext* selfDestroySafepointContext = nullptr;
+std::atomic<bool> directSafepointHookStarted{false};
 void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
+void signalDirectSafepointHook(void*, const SwanRuntimeFrame*) {
+    directSafepointHookStarted.store(true, std::memory_order_release);
+}
 void destroyFromDebugHook(void*, const SwanRuntimeFrame*) {
     swan_runtime_destroy(selfDestroySafepointContext);
 }
@@ -583,6 +587,25 @@ int main() {
     swan_runtime_set_debugger_hook(selfDestroySafepointContext, nullptr, nullptr);
     swan_runtime_destroy(selfDestroySafepointContext);
     selfDestroySafepointContext = nullptr;
+
+    // Direct host safepoints self-register, so a concurrent destroy cancels
+    // and drains them even when the host did not open a longer task scope.
+    SwanRuntimeContext* directSafepointContext = swan_runtime_create(nullptr);
+    assert(directSafepointContext);
+    directSafepointHookStarted.store(false, std::memory_order_relaxed);
+    swan_runtime_set_debugger_hook(
+        directSafepointContext, signalDirectSafepointHook, nullptr);
+    swan_runtime_request_pause(directSafepointContext);
+    std::atomic<bool> directSafepointReturned{false};
+    std::thread directSafepointWorker([&] {
+        assert(!swan_runtime_safepoint(directSafepointContext));
+        directSafepointReturned.store(true, std::memory_order_release);
+    });
+    while (!directSafepointHookStarted.load(std::memory_order_acquire))
+        std::this_thread::yield();
+    swan_runtime_destroy(directSafepointContext);
+    directSafepointWorker.join();
+    assert(directSafepointReturned.load(std::memory_order_acquire));
 
     swan_runtime_record_frame(context, 16000000);
     swan_runtime_record_frame(context, 21000000);
