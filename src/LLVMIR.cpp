@@ -473,7 +473,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
   if (f.name == "main")
    b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
-  if (fi->getReturnType()->isVoid()) b.CreateRetVoid();
+  if (fi->getReturnType()->isVoidTy()) b.CreateRetVoid();
   else if (f.name == "main") b.CreateRet(llvm::ConstantInt::get(i32RuntimeType, 70));
   else b.CreateRet(llvm::Constant::getNullValue(fi->getReturnType()));
 
