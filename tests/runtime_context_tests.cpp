@@ -233,6 +233,14 @@ int main() {
     assert(swan_runtime_current() == nullptr);
     assert(swan_runtime_set_current(context) == nullptr);
     assert(swan_runtime_current() == context);
+    assert(!swan_runtime_alloc(context, UINT64_MAX));
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(context);
+    assert(!__swan_allocate(UINT64_MAX, nullptr));
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(context);
     std::atomic<bool> isolatedBinding{false};
     std::thread bindingWorker([&] {
         isolatedBinding.store(swan_runtime_current() == nullptr);
