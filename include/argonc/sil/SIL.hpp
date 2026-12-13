@@ -37,6 +37,7 @@ struct Instruction {
     // Stable origin in the pre-SIL IR block. Preserved through SIL rewrites
     // so optimized instructions can be materialized back into IR safely.
     std::size_t sourceInstructionIndex{static_cast<std::size_t>(-1)};
+    ir::BlockId sourceBlockId{ir::InvalidBlock};
 };
 struct Terminator {
     enum class Kind { None, Branch, Conditional, Return, Unreachable };
