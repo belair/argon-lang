@@ -32,7 +32,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 ## Observability and deterministic tests
 
 - Metrics expose run ID, elapsed time, steps, current/peak reserved memory, callback queue depth, rejected/executed callbacks, and error count.
-- Structured logging routes messages through a host callback with run ID and severity.
+- Structured logging routes messages through a host callback with run, trace, and span IDs plus severity. `max_logs_per_run` optionally caps log volume; dropped messages are counted rather than blocking the execution loop.
 - Hosts can inject a monotonic clock and fixed random seed for deterministic tests. The runtime API is headless and does not require UI initialization.
 
 ## Current integration boundary
