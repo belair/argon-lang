@@ -41,6 +41,28 @@ void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 }
 
 int main() {
+    // A context destroyed by another thread invalidates stale thread-local
+    // bindings without dereferencing the freed context on the worker.
+    SwanRuntimeContext* crossThreadContext = swan_runtime_create(nullptr);
+    assert(crossThreadContext);
+    std::atomic<bool> contextBound{false};
+    std::atomic<bool> inspectBinding{false};
+    std::atomic<bool> staleBindingCleared{false};
+    std::thread staleBindingWorker([&] {
+        assert(swan_runtime_set_current(crossThreadContext) == nullptr);
+        contextBound.store(true, std::memory_order_release);
+        while (!inspectBinding.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        staleBindingCleared.store(swan_runtime_current() == nullptr,
+                                  std::memory_order_release);
+    });
+    while (!contextBound.load(std::memory_order_acquire))
+        std::this_thread::yield();
+    swan_runtime_destroy(crossThreadContext);
+    inspectBinding.store(true, std::memory_order_release);
+    staleBindingWorker.join();
+    assert(staleBindingCleared.load(std::memory_order_acquire));
+
     // Bounded MPMC channels block producers under pressure and wake on close.
     SwanRuntimeChannel* channel = swan_runtime_channel_create(1);
     assert(channel);
