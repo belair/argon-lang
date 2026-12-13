@@ -330,6 +330,11 @@ int compileSource(const std::string& filename, const Options& options, const cha
     request.objectFiles.push_back(uiRuntimeLibrary);
 #ifndef _WIN32
     request.arguments.push_back("-pthread");
+#else
+    // The Windows LLVM SDK and Argon runtime are built with the static MSVC
+    // CRT (/MT); keep generated executables on the same CRT to avoid mixing
+    // allocator/runtime ownership across static-library boundaries.
+    request.arguments.push_back("-fms-runtime-lib=static");
 #endif
     if (!options.targetTriple.empty())
         request.arguments.push_back("--target=" + options.targetTriple);
