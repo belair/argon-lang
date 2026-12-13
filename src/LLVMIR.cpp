@@ -455,9 +455,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   }
   auto* runtimeFunctionName = b.CreateGlobalStringPtr(
    f.name, "swan.runtime.function");
+  llvm::Value* runtimeFrameFileName = f.sourceFile.empty()
+   ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
+   : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
+      f.sourceFile, "swan.runtime.file"));
   auto* runtimeFrameEntered = b.CreateCall(runtimeGeneratedEnterFunction, {
-   runtimeContext, runtimeFunctionName,
-   llvm::ConstantPointerNull::get(bytePointerType),
+   runtimeContext, runtimeFunctionName, runtimeFrameFileName,
    llvm::ConstantInt::get(i32RuntimeType,
     static_cast<uint32_t>(runtimeFrameLocation.line)),
    llvm::ConstantInt::get(i32RuntimeType,
