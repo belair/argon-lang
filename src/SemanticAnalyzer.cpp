@@ -744,8 +744,11 @@ bool SemanticAnalyzer::typesCompatible(const std::string& expected, const std::s
         return integerTypeName(value) || floatingTypeName(value) ||
                value == "string" || value == "bool" || value == "void";
     };
-    if (isCanonicalScalar(expected) && isCanonicalScalar(actual))
-        return expected == actual || (expected == "float" && actual == "int");
+    if (isCanonicalScalar(expected) && isCanonicalScalar(actual)) {
+        const std::string lhs = canonicalType(expected);
+        const std::string rhs = canonicalType(actual);
+        return lhs == rhs || (lhs == "float" && rhs == "int");
+    }
     const auto isArray = [](const std::string& value) {
         return value.size() > 7 && value.compare(0, 6, "Array<") == 0 &&
                value.back() == '>';
