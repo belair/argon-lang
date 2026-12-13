@@ -1109,6 +1109,8 @@ pipeline::StageResult Generator::run(const ir::Module& source, Module& output) {
                     instruction.sideEffect = true;
                 instruction.mayTrap = mayTrap(sourceInstruction);
                 instruction.symbol = sourceInstruction.symbol;
+                instruction.sourceInstructionIndex = static_cast<std::size_t>(
+                    &sourceInstruction - sourceBlock.instructions.data());
                 block.instructions.push_back(std::move(instruction));
                 if (sourceInstruction.result != ir::InvalidValue) {
                     if (sourceInstruction.result == std::numeric_limits<ValueId>::max())
@@ -1311,6 +1313,167 @@ pipeline::StageResult Generator::run(const thir::Module& typed,
     return run(source, output);
 }
 
+
+pipeline::StageResult Generator::applyToIR(const Module& optimized,
+                                                   ir::Module& target) {
+    pipeline::StageResult stage;
+    stage.stage = "SIL-to-IR materialization";
+    const auto lowerType = [](const Type& type) {
+        ir::Type lowered;
+        lowered.name = type.name;
+        switch (type.kind) {
+        case TypeKind::Void: lowered.kind = ir::TypeKind::Void; break;
+        case TypeKind::Bool: lowered.kind = ir::TypeKind::Bool; break;
+        case TypeKind::Int: lowered.kind = ir::TypeKind::Int; break;
+        case TypeKind::Float: lowered.kind = ir::TypeKind::Float; break;
+        case TypeKind::String: lowered.kind = ir::TypeKind::String; break;
+        case TypeKind::Aggregate: lowered.kind = ir::TypeKind::Aggregate; break;
+        case TypeKind::Pointer: case TypeKind::Function:
+            lowered.kind = ir::TypeKind::Pointer; break;
+        case TypeKind::Array: lowered.kind = ir::TypeKind::Array; break;
+        case TypeKind::Enum: lowered.kind = ir::TypeKind::Enum; break;
+        case TypeKind::Task: lowered.kind = ir::TypeKind::Task; break;
+        case TypeKind::Iterator: lowered.kind = ir::TypeKind::Iterator; break;
+        case TypeKind::Null: lowered.kind = ir::TypeKind::Null; break;
+        case TypeKind::Unknown: lowered.kind = ir::TypeKind::Unknown; break;
+        }
+        return lowered;
+    };
+    const auto lowerOpcode = [](Opcode opcode, ir::Opcode& lowered) {
+        switch (opcode) {
+        case Opcode::Constant: lowered = ir::Opcode::Constant; return true;
+        case Opcode::Array: lowered = ir::Opcode::ArrayConstruct; return true;
+        case Opcode::Enum: lowered = ir::Opcode::EnumConstruct; return true;
+        case Opcode::TaskConstruct: lowered = ir::Opcode::TaskConstruct; return true;
+        case Opcode::TaskGet: lowered = ir::Opcode::TaskGet; return true;
+        case Opcode::FunctionReference: lowered = ir::Opcode::FunctionReference; return true;
+        case Opcode::Allocate: lowered = ir::Opcode::Allocate; return true;
+        case Opcode::Load: lowered = ir::Opcode::Load; return true;
+        case Opcode::Store: lowered = ir::Opcode::Store; return true;
+        case Opcode::Unary: lowered = ir::Opcode::Unary; return true;
+        case Opcode::Binary: lowered = ir::Opcode::Binary; return true;
+        case Opcode::Call: lowered = ir::Opcode::Call; return true;
+        case Opcode::IndirectCall: lowered = ir::Opcode::IndirectCall; return true;
+        case Opcode::GetField: lowered = ir::Opcode::GetMember; return true;
+        case Opcode::SetField: lowered = ir::Opcode::SetMember; return true;
+        case Opcode::GetIndex: lowered = ir::Opcode::GetIndex; return true;
+        case Opcode::SetIndex: lowered = ir::Opcode::SetIndex; return true;
+        case Opcode::IteratorBegin: lowered = ir::Opcode::IteratorBegin; return true;
+        case Opcode::IteratorHasNext: lowered = ir::Opcode::IteratorHasNext; return true;
+        case Opcode::IteratorNext: lowered = ir::Opcode::IteratorNext; return true;
+        default: return false;
+        }
+    };
+
+    for (const auto& optimizedFunction : optimized.functions) {
+        auto targetFunction = std::find_if(target.functions.begin(), target.functions.end(),
+            [&](const ir::Function& function) {
+                return function.symbol == optimizedFunction.symbol;
+            });
+        if (targetFunction == target.functions.end() || targetFunction->external) {
+            stage.state = pipeline::StageState::Failed;
+            stage.diagnostics.push_back("optimized SIL function has no matching defined IR function: " +
+                                         optimizedFunction.name);
+            continue;
+        }
+        std::unordered_map<ir::BlockId, const ir::BasicBlock*> originalBlocks;
+        for (const auto& block : targetFunction->blocks)
+            originalBlocks.emplace(block.id, &block);
+        std::vector<ir::BasicBlock> loweredBlocks;
+        loweredBlocks.reserve(optimizedFunction.blocks.size());
+        for (const auto& silBlock : optimizedFunction.blocks) {
+            const auto original = originalBlocks.find(silBlock.id);
+            if (original == originalBlocks.end()) {
+                stage.state = pipeline::StageState::Failed;
+                stage.diagnostics.push_back("optimized SIL references an unknown original IR block in " +
+                                             optimizedFunction.name);
+                continue;
+            }
+            ir::BasicBlock block = *original->second;
+            block.instructions.clear();
+            std::unordered_set<std::size_t> consumedOrigins;
+            for (const auto& silInstruction : silBlock.instructions) {
+                if (silInstruction.opcode == Opcode::Parameter) continue;
+                const auto origin = silInstruction.sourceInstructionIndex;
+                if (origin == static_cast<std::size_t>(-1) ||
+                    origin >= original->second->instructions.size() ||
+                    !consumedOrigins.insert(origin).second) {
+                    stage.state = pipeline::StageState::Failed;
+                    stage.diagnostics.push_back("optimized SIL instruction lost or duplicated its IR origin in " +
+                                                 optimizedFunction.name);
+                    continue;
+                }
+                ir::Opcode opcode;
+                if (!lowerOpcode(silInstruction.opcode, opcode)) {
+                    stage.state = pipeline::StageState::Failed;
+                    stage.diagnostics.push_back("optimized SIL opcode cannot be materialized into IR in " +
+                                                 optimizedFunction.name);
+                    continue;
+                }
+                ir::Instruction instruction =
+                    original->second->instructions[origin];
+                instruction.opcode = opcode;
+                instruction.result = silInstruction.result;
+                instruction.type = lowerType(silInstruction.type);
+                instruction.operands = silInstruction.operands;
+                instruction.symbol = silInstruction.symbol;
+                instruction.text = silInstruction.opcode == Opcode::Constant
+                    ? silInstruction.literal : silInstruction.operation;
+                block.instructions.push_back(std::move(instruction));
+            }
+            switch (silBlock.terminator.kind) {
+            case Terminator::Kind::Branch:
+                block.terminator.kind = ir::Terminator::Kind::Branch;
+                block.terminator.condition = ir::InvalidValue;
+                block.terminator.first = silBlock.terminator.first;
+                block.terminator.second = ir::InvalidBlock;
+                block.terminator.value = ir::InvalidValue;
+                break;
+            case Terminator::Kind::Conditional:
+                block.terminator.kind = ir::Terminator::Kind::ConditionalBranch;
+                block.terminator.condition = silBlock.terminator.condition;
+                block.terminator.first = silBlock.terminator.first;
+                block.terminator.second = silBlock.terminator.second;
+                block.terminator.value = ir::InvalidValue;
+                break;
+            case Terminator::Kind::Return:
+                block.terminator.kind = ir::Terminator::Kind::Return;
+                block.terminator.condition = ir::InvalidValue;
+                block.terminator.first = ir::InvalidBlock;
+                block.terminator.second = ir::InvalidBlock;
+                block.terminator.value = silBlock.terminator.value;
+                break;
+            case Terminator::Kind::Unreachable:
+                block.terminator.kind = ir::Terminator::Kind::Unreachable;
+                block.terminator.condition = ir::InvalidValue;
+                block.terminator.first = ir::InvalidBlock;
+                block.terminator.second = ir::InvalidBlock;
+                block.terminator.value = ir::InvalidValue;
+                break;
+            case Terminator::Kind::None:
+                stage.state = pipeline::StageState::Failed;
+                stage.diagnostics.push_back("optimized SIL block has no terminator in " +
+                                             optimizedFunction.name);
+                break;
+            }
+            loweredBlocks.push_back(std::move(block));
+        }
+        if (stage.state != pipeline::StageState::Failed)
+            targetFunction->blocks = std::move(loweredBlocks);
+    }
+    if (stage.state != pipeline::StageState::Failed) {
+        ir::Verifier verifier;
+        const auto errors = verifier.verify(target);
+        if (!errors.empty()) {
+            stage.state = pipeline::StageState::Failed;
+            for (const auto& error : errors)
+                stage.diagnostics.push_back("materialized IR verification: " + error.message);
+        } else {
+            stage.state = pipeline::StageState::Implemented;
+        }
+    }
+    return stage;
+}
 
 pipeline::StageResult Generator::run() { return pipeline::scaffolded("SIL generation requires typed THIR input"); }
 pipeline::StageResult Verifier::run() { return pipeline::scaffolded("SIL verifier requires a SIL module"); }
