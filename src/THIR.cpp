@@ -160,6 +160,135 @@ private:
         for (const auto& value : statement->parameterDefaults) expr(value.get());
     }
 };
+
+class FlowBuilder {
+public:
+    FlowBuilder(const hir::Module& source, FunctionBody& output)
+        : source_(source), output_(output) {}
+
+    void run(const hir::Node& declaration) {
+        output_.entryBlock = createBlock();
+        const std::uint32_t exit = emitStatements(output_.entryBlock, declaration.body);
+        if (exit != 0) {
+            FlowBlock* block = getBlock(exit);
+            if (block && block->terminator.kind == FlowTerminatorKind::Fallthrough)
+                block->terminator.kind = FlowTerminatorKind::Return;
+        }
+    }
+
+private:
+    const hir::Module& source_;
+    FunctionBody& output_;
+
+    std::uint32_t createBlock() {
+        FlowBlock block;
+        block.id = static_cast<std::uint32_t>(output_.blocks.size() + 1);
+        output_.blocks.push_back(std::move(block));
+        return output_.blocks.back().id;
+    }
+
+    FlowBlock* getBlock(std::uint32_t id) {
+        if (id == 0 || static_cast<std::size_t>(id) > output_.blocks.size())
+            return nullptr;
+        FlowBlock& block = output_.blocks[static_cast<std::size_t>(id) - 1];
+        return block.id == id ? &block : nullptr;
+    }
+
+    std::uint32_t emitStatements(std::uint32_t current,
+                                 const std::vector<hir::NodeId>& statements) {
+        for (const hir::NodeId id : statements) {
+            const hir::Node* node = source_.get(id);
+            FlowBlock* block = getBlock(current);
+            if (!node || !block) return 0;
+            switch (node->kind) {
+            case hir::NodeKind::Return:
+                block->terminator.kind = FlowTerminatorKind::Return;
+                block->terminator.returnValue = node->expression;
+                return 0;
+            case hir::NodeKind::If: {
+                const std::uint32_t thenBlock = createBlock();
+                const std::uint32_t elseBlock = createBlock();
+                const std::uint32_t mergeBlock = createBlock();
+                block = getBlock(current);
+                block->terminator.kind = FlowTerminatorKind::Conditional;
+                block->terminator.condition = node->condition;
+                block->terminator.first = thenBlock;
+                block->terminator.second = elseBlock;
+
+                const std::uint32_t thenExit = emitStatements(thenBlock, node->body);
+                const std::uint32_t elseExit = emitStatements(elseBlock, node->alternative);
+                if (thenExit != 0) {
+                    FlowBlock* exit = getBlock(thenExit);
+                    if (exit && exit->terminator.kind == FlowTerminatorKind::Fallthrough) {
+                        exit->terminator.kind = FlowTerminatorKind::Branch;
+                        exit->terminator.first = mergeBlock;
+                    }
+                }
+                if (elseExit != 0) {
+                    FlowBlock* exit = getBlock(elseExit);
+                    if (exit && exit->terminator.kind == FlowTerminatorKind::Fallthrough) {
+                        exit->terminator.kind = FlowTerminatorKind::Branch;
+                        exit->terminator.first = mergeBlock;
+                    }
+                }
+                current = mergeBlock;
+                break;
+            }
+            case hir::NodeKind::While: {
+                const std::uint32_t conditionBlock = createBlock();
+                const std::uint32_t bodyBlock = createBlock();
+                const std::uint32_t exitBlock = createBlock();
+                block = getBlock(current);
+                block->terminator.kind = FlowTerminatorKind::Branch;
+                block->terminator.first = conditionBlock;
+
+                FlowBlock* condition = getBlock(conditionBlock);
+                condition->terminator.kind = FlowTerminatorKind::Conditional;
+                condition->terminator.condition = node->condition;
+                condition->terminator.first = bodyBlock;
+                condition->terminator.second = exitBlock;
+
+                const std::uint32_t bodyExit = emitStatements(bodyBlock, node->body);
+                if (bodyExit != 0) {
+                    FlowBlock* exit = getBlock(bodyExit);
+                    if (exit && exit->terminator.kind == FlowTerminatorKind::Fallthrough) {
+                        exit->terminator.kind = FlowTerminatorKind::Branch;
+                        exit->terminator.first = conditionBlock;
+                    }
+                }
+                current = exitBlock;
+                break;
+            }
+            case hir::NodeKind::Loop: {
+                const std::uint32_t bodyBlock = createBlock();
+                block->terminator.kind = FlowTerminatorKind::Branch;
+                block->terminator.first = bodyBlock;
+                const std::uint32_t bodyExit = emitStatements(bodyBlock, node->body);
+                if (bodyExit != 0) {
+                    FlowBlock* exit = getBlock(bodyExit);
+                    if (exit && exit->terminator.kind == FlowTerminatorKind::Fallthrough) {
+                        exit->terminator.kind = FlowTerminatorKind::Branch;
+                        exit->terminator.first = bodyBlock;
+                    }
+                }
+                return 0;
+            }
+            case hir::NodeKind::Block:
+                current = emitStatements(current, node->body);
+                if (current == 0) return 0;
+                break;
+            case hir::NodeKind::Function:
+                // Nested declarations are represented by their own function body.
+                break;
+            default:
+                block->statements.push_back(id);
+                break;
+            }
+        }
+        return current;
+    }
+};
+
 } // namespace
 
 LoweringResult Lowering::run(
