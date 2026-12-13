@@ -94,6 +94,14 @@ SourceLocation sourceLocationAt(const std::string& source, std::size_t offset) {
     return location;
 }
 
+void assignSourceFile(ast::Stmt& statement, const std::string& filename) {
+    statement.sourceFile = filename;
+    for (auto& child : statement.body)
+        if (child) assignSourceFile(*child, filename);
+    for (auto& child : statement.alternative)
+        if (child) assignSourceFile(*child, filename);
+}
+
 } // namespace
 
 Compiler::Compiler(CompilerOptions options)
@@ -384,7 +392,7 @@ CompilationResult Compiler::compile(
         if (moduleId == entryModule) {
             for (auto& statement : loaded.program.statements) {
                 if (!statement || statement->kind == ast::Stmt::Kind::Import) continue;
-                statement->sourceFile = loaded.filename;
+                assignSourceFile(*statement, loaded.filename);
                 combinedProgram.statements.push_back(std::move(statement));
             }
             continue;
