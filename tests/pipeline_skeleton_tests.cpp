@@ -1478,6 +1478,20 @@ let value = "ok"
     assert(integerIdentityProgram.statements[1]->expression->kind ==
            ast::Expr::Kind::Identifier);
     assert(integerIdentityProgram.statements[1]->expression->value == "identityInput");
+    // A category match alone is insufficient: identity rewrites must preserve
+    // the exact resolved type, including signedness/width spelling.
+    auto mismatchedIdentityType = integerIdentityTHIR.module;
+    bool changedIdentityType = false;
+    for (std::size_t index = 0; index < mismatchedIdentityType.nodes.size(); ++index) {
+        auto& typedNode = mismatchedIdentityType.nodes[index];
+        if (typedNode.hasIdentityReplacement && typedNode.hasType) {
+            typedNode.type.spelling = "UInt64";
+            changedIdentityType = true;
+            break;
+        }
+    }
+    assert(changedIdentityType);
+    assert(!thir::Optimizer::run(mismatchedIdentityType).ok());
 
     ast::Program booleanIdentityProgram;
     auto booleanIdentitySource = std::make_unique<ast::Stmt>();
