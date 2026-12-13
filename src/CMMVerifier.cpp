@@ -1,9 +1,9 @@
-#include "argonc/cmm/CMM.hpp"
+#include "swanc/cmm/CMM.hpp"
 
 #include <algorithm>
 #include <unordered_set>
 
-namespace argonc::cmm {
+namespace swanc::cmm {
 
 std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& plan) {
     std::vector<Diagnostic> diagnostics;
@@ -296,4 +296,4 @@ Plan Pipeline::run(const mir::Module& module) {
     return plan;
 }
 
-} // namespace argonc::cmm
+} // namespace swanc::cmm

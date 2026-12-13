@@ -1,4 +1,4 @@
-#include "argonc/ir/Optimizer.hpp"
+#include "swanc/ir/Optimizer.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace argonc::ir {
+namespace swanc::ir {
 namespace {
 
 // Only operations with no possible runtime effects or traps are removable.
@@ -1098,4 +1098,4 @@ OptimizationResult Optimizer::optimize(
     return result;
 }
 
-} // namespace argonc::ir
+} // namespace swanc::ir

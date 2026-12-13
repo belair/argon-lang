@@ -1,0 +1,212 @@
+{
+  "scopeName": "source.swan",
+  "name": "Swan",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#functions"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.swan",
+          "begin": "//",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.swan",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.swan",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.swan"
+            }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.swan"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.swan",
+              "match": "\\\\(?:[\\\\\"'nrt0]|u\\\\{[0-9A-Fa-f]+\\\\})"
+            },
+            {
+              "name": "constant.character.escape.swan",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.swan",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.swan",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.swan",
+          "match": "\\b[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)\\b"
+        },
+        {
+          "name": "constant.numeric.integer.swan",
+          "match": "\\b(?:0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|[0-9](?:_?[0-9])*)\\b"
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "storage.type.attribute.swan",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.swan",
+          "match": "\\b(?:if|else|while|for|in|match|return|break|continue|loop|defer)\\b"
+        },
+        {
+          "name": "keyword.declaration.swan",
+          "match": "\\b(?:fn|let|var|const|struct|enum|trait|impl|type|module|mod|import|from|as|use|pub|extern)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.swan",
+          "match": "\\b(?:and|or|not)\\b|&&|\\|\\|"
+        },
+        {
+          "name": "constant.language.boolean.swan",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.swan",
+          "match": "\\b(?:null|none|None)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.swan",
+          "match": "\\b(?:Bool|Boolean|Char|String|Str|Byte|Int|Int8|Int16|Int32|Int64|UInt|UInt8|UInt16|UInt32|UInt64|Float|Float32|Float64|Double|Unit|Void|Never|Array|Slice|Option|Result|Map|Set)\\b"
+        },
+        {
+          "name": "entity.name.type.swan",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.swan",
+          "match": "\\b(?:Self|self|super)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.swan",
+          "match": "(?<=\\bfn\\s)[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "support.function.builtin.swan",
+          "match": "\\b(?:print|println|len|assert|panic|alloc|free|clone|drop)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.swan",
+          "match": "(?:\\+=|-=|\\*=|/=|%=|=(?!=))"
+        },
+        {
+          "name": "keyword.operator.comparison.swan",
+          "match": "(?:==|!=|<=|>=|<|>)"
+        },
+        {
+          "name": "keyword.operator.arithmetic.swan",
+          "match": "(?:\\+|-|\\*|/|%|\\*\\*)"
+        },
+        {
+          "name": "keyword.operator.bitwise.swan",
+          "match": "(?:&|\\||\\^|~|<<|>>)"
+        },
+        {
+          "name": "keyword.operator.other.swan",
+          "match": "(?:!|\\?|->|=>|\\.\\.)"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.swan",
+          "match": "[,;:]"
+        },
+        {
+          "name": "punctuation.accessor.swan",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.section.group.begin.swan",
+          "match": "[({\\[]"
+        },
+        {
+          "name": "punctuation.section.group.end.swan",
+          "match": "[)}\\]]"
+        }
+      ]
+    }
+  }
+}

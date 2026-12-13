@@ -1,5 +1,5 @@
-#include "argonc/pipeline/Stages.hpp"
-#include "argonc/llvm/LLVMIR.hpp"
+#include "swanc/pipeline/Stages.hpp"
+#include "swanc/llvm/LLVMIR.hpp"
 
 #include <llvm/IR/Verifier.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -25,11 +25,11 @@
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/raw_ostream.h>
 
-namespace argonc::llvm_backend {
+namespace swanc::llvm_backend {
 
 namespace {
 std::pair<std::string, std::string> detectedHostTarget() {
-#if LLVM_VERSION_MAJOR >= 21
+#if LLVM_VERSION_MAJOR >= 20
     const auto hostFeatures = llvm::sys::getHostCPUFeatures();
 #else
     llvm::StringMap<bool> hostFeatures;
@@ -120,7 +120,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions, llvm::None,
-            llvm::CodeModel::Default, llvm::CodeGenOpt::Default
+            llvm::None, llvm::CodeGenOpt::Default
         )
     );
 #endif
@@ -282,7 +282,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel,
-            llvm::CodeModel::Default, llvm::CodeGenOpt::Default
+            llvm::None, llvm::CodeGenOpt::Default
         )
     );
 #endif
@@ -335,4 +335,4 @@ pipeline::StageResult TargetCodeGenerator::run(
     return stage;
 }
 
-} // namespace argonc::llvm_backend
+} // namespace swanc::llvm_backend

@@ -1,9 +1,9 @@
-#include "argonc/Compiler.hpp"
-#include "argonc/Lexer.hpp"
-#include "argonc/parser/Parser.hpp"
-#include "argonc/semantic/SemanticAnalyzer.hpp"
-#include "argonc/cmm/SourcePipeline.hpp"
-#include "argonc/pipeline/Stages.hpp"
+#include "swanc/Compiler.hpp"
+#include "swanc/Lexer.hpp"
+#include "swanc/parser/Parser.hpp"
+#include "swanc/semantic/SemanticAnalyzer.hpp"
+#include "swanc/cmm/SourcePipeline.hpp"
+#include "swanc/pipeline/Stages.hpp"
 
 #include <algorithm>
 
@@ -14,14 +14,14 @@
 #include <string>
 
 int main() {
-    argonc::Compiler compiler;
+    swanc::Compiler compiler;
 
     const std::string validSource =
         "fn main()\n"
         "    print(\"Hello, World!\")\n";
 
-    const argonc::CompilationResult valid =
-        compiler.compile(validSource, "valid.argon");
+    const swanc::CompilationResult valid =
+        compiler.compile(validSource, "valid.swan");
 
     assert(valid.ok());
     assert(valid.statistics.tokenCount > 0);
@@ -37,14 +37,14 @@ int main() {
         "fn calculate(left Int, right Int) -> Int\n"
         "    let total = left + right\n"
         "    return total\n",
-        "thir-expression-graph.argon");
+        "thir-expression-graph.swan");
     assert(expressionGraphCompilation.ok());
     bool sawTypedBinary = false;
     for (std::size_t index = 0;
          index < expressionGraphCompilation.thirModule.nodes.size(); ++index) {
         const auto& typedNode = expressionGraphCompilation.thirModule.nodes[index];
         const auto& sourceNode = expressionGraphCompilation.thirModule.source.nodes[index];
-        if (sourceNode.kind == argonc::hir::NodeKind::Binary) {
+        if (sourceNode.kind == swanc::hir::NodeKind::Binary) {
             assert(typedNode.hasType);
             assert(typedNode.operation == "+");
             assert(typedNode.operands.size() == 2);
@@ -52,8 +52,8 @@ int main() {
             assert(typedNode.operands[1] == sourceNode.right);
             sawTypedBinary = true;
         }
-        if (sourceNode.kind == argonc::hir::NodeKind::Integer ||
-            sourceNode.kind == argonc::hir::NodeKind::String) {
+        if (sourceNode.kind == swanc::hir::NodeKind::Integer ||
+            sourceNode.kind == swanc::hir::NodeKind::String) {
             assert(typedNode.hasLiteral);
             assert(typedNode.literal == sourceNode.value);
         }
@@ -67,8 +67,8 @@ int main() {
         if (node.hasSymbol) hasTypedFunction = true;
     }
     assert(hasTypedFunction);
-    assert(valid.hirModule.root != argonc::hir::InvalidNode);
-    assert(argonc::hir::Verifier::verify(valid.hirModule).empty());
+    assert(valid.hirModule.root != swanc::hir::InvalidNode);
+    assert(swanc::hir::Verifier::verify(valid.hirModule).empty());
     const auto flowCompilation = compiler.compile(
         "fn choose(value Int) -> Int\n"
         "    if value > 0\n"
@@ -78,7 +78,7 @@ int main() {
         "    return 99\n"
         "fn main() -> Int\n"
         "    return choose(2)\n",
-        "thir-flow.argon");
+        "thir-flow.swan");
     assert(flowCompilation.ok());
     assert(flowCompilation.thirModule.functions.size() == 2);
     bool sawConditionalFlow = false;
@@ -87,11 +87,11 @@ int main() {
     for (const auto& function : flowCompilation.thirModule.functions) {
         for (const auto& block : function.blocks) {
             sawConditionalFlow |=
-                block.terminator.kind == argonc::thir::FlowTerminatorKind::Conditional;
+                block.terminator.kind == swanc::thir::FlowTerminatorKind::Conditional;
             flowReturnCount +=
-                block.terminator.kind == argonc::thir::FlowTerminatorKind::Return ? 1 : 0;
+                block.terminator.kind == swanc::thir::FlowTerminatorKind::Return ? 1 : 0;
             unreachableFlowCount +=
-                block.terminator.kind == argonc::thir::FlowTerminatorKind::Unreachable ? 1 : 0;
+                block.terminator.kind == swanc::thir::FlowTerminatorKind::Unreachable ? 1 : 0;
         }
     }
     assert(sawConditionalFlow);
@@ -105,7 +105,7 @@ int main() {
         "        return 2\n"
         "    while false\n"
         "        return 3\n",
-        "thir-optimized-flow.argon");
+        "thir-optimized-flow.swan");
     assert(optimizedFlowCompilation.ok());
     assert(optimizedFlowCompilation.thirModule.functions.size() == 1);
     const auto& optimizedFlow = optimizedFlowCompilation.thirModule.functions.front();
@@ -113,9 +113,9 @@ int main() {
     std::size_t optimizedFlowConditionals = 0;
     for (const auto& block : optimizedFlow.blocks) {
         optimizedFlowReturns +=
-            block.terminator.kind == argonc::thir::FlowTerminatorKind::Return ? 1 : 0;
+            block.terminator.kind == swanc::thir::FlowTerminatorKind::Return ? 1 : 0;
         optimizedFlowConditionals +=
-            block.terminator.kind == argonc::thir::FlowTerminatorKind::Conditional ? 1 : 0;
+            block.terminator.kind == swanc::thir::FlowTerminatorKind::Conditional ? 1 : 0;
     }
     assert(optimizedFlowReturns == 1);
     assert(optimizedFlowConditionals == 0);
@@ -127,7 +127,7 @@ int main() {
     assert(!valid.mirModule.functions.empty());
     assert(valid.statistics.mirBlockCount > 0);
     assert(valid.statistics.mirLocalCount > 0);
-    assert(argonc::mir::Verifier::verify(valid.mirModule).empty());
+    assert(swanc::mir::Verifier::verify(valid.mirModule).empty());
     // CMM performs source planning before lexing, then verifies typed MIR
     // ownership/storage facts and materializes the runtime operations into IR.
     assert(valid.cmmPlan.ok());
@@ -135,7 +135,7 @@ int main() {
     assert(valid.statistics.cmmOperationCount == valid.cmmPlan.operations.size());
     assert(valid.statistics.cmmBindingCount == 0);
     assert(valid.statistics.cmmPlannedOperationCount == 0);
-    assert(argonc::ir::Verifier{}.verify(valid.module).empty());
+    assert(swanc::ir::Verifier{}.verify(valid.module).empty());
 
     // Fixed-width scalar signatures survive semantic analysis, IR generation,
     // SIL/MIR lowering, CMM layout, and native code generation.
@@ -154,9 +154,9 @@ int main() {
         "    return left + right\n"
         "fn addUnsigned(left u32, right u32) -> u32\n"
         "    return left + right\n",
-        "fixed-width.argon");
+        "fixed-width.swan");
     assert(fixedWidthCompilation.ok());
-    assert(argonc::ir::Verifier{}.verify(fixedWidthCompilation.module).empty());
+    assert(swanc::ir::Verifier{}.verify(fixedWidthCompilation.module).empty());
     bool sawI8 = false;
     bool sawU32 = false;
     bool sawF32 = false;
@@ -175,11 +175,11 @@ int main() {
     for (const auto& function : fixedWidthCompilation.module.functions) {
         for (const auto& block : function.blocks) {
             for (const auto& instruction : block.instructions) {
-                if (instruction.opcode != argonc::ir::Opcode::Binary ||
+                if (instruction.opcode != swanc::ir::Opcode::Binary ||
                     instruction.text != "+") continue;
-                sawF32Arithmetic |= instruction.type.kind == argonc::ir::TypeKind::Float &&
+                sawF32Arithmetic |= instruction.type.kind == swanc::ir::TypeKind::Float &&
                                     instruction.type.name == "f32";
-                sawU32Arithmetic |= instruction.type.kind == argonc::ir::TypeKind::Int &&
+                sawU32Arithmetic |= instruction.type.kind == swanc::ir::TypeKind::Int &&
                                     instruction.type.name == "u32";
             }
         }
@@ -192,25 +192,25 @@ int main() {
             "fn main()\n"
             "    let value int = 1\n"
             "    let result = value + 2\n";
-        argonc::ast::Arena arena;
-        argonc::ast::ArenaScope arenaScope(arena);
-        argonc::Lexer lexer(typedSource, "thir-verifier.argon");
+        swanc::ast::Arena arena;
+        swanc::ast::ArenaScope arenaScope(arena);
+        swanc::Lexer lexer(typedSource, "thir-verifier.swan");
         auto lexed = lexer.tokenize();
         assert(lexed.ok());
-        argonc::parser::Parser parser(std::move(lexed.tokens));
+        swanc::parser::Parser parser(std::move(lexed.tokens));
         auto parsed = parser.parse();
         assert(parsed.ok());
-        argonc::semantic::SemanticAnalyzer analyzer;
+        swanc::semantic::SemanticAnalyzer analyzer;
         auto analyzed = analyzer.analyze(parsed);
         assert(analyzed.ok());
-        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        auto typed = swanc::thir::Lowering::run(parsed.program, analyzed.model);
         assert(typed.ok());
         auto inconsistentMutability = typed.module;
         bool changedDeclaration = false;
         for (auto& node : inconsistentMutability.nodes) {
             if (node.hasSymbol && node.isMutable == false &&
                 inconsistentMutability.source.get(node.id)->kind ==
-                    argonc::hir::NodeKind::Variable) {
+                    swanc::hir::NodeKind::Variable) {
                 node.isMutable = true;
                 changedDeclaration = true;
                 break;
@@ -218,7 +218,7 @@ int main() {
         }
         assert(changedDeclaration);
         const auto mutabilityErrors =
-            argonc::thir::Verifier::verify(inconsistentMutability, analyzed.model);
+            swanc::thir::Verifier::verify(inconsistentMutability, analyzed.model);
         assert(!mutabilityErrors.empty());
 
         auto inconsistentConstness = typed.module;
@@ -226,7 +226,7 @@ int main() {
         for (auto& node : inconsistentConstness.nodes) {
             const auto* source = inconsistentConstness.source.get(node.id);
             if (node.hasSymbol && source &&
-                source->kind == argonc::hir::NodeKind::Variable) {
+                source->kind == swanc::hir::NodeKind::Variable) {
                 node.isConstant = !node.isConstant;
                 changedConstness = true;
                 break;
@@ -234,25 +234,25 @@ int main() {
         }
         assert(changedConstness);
         const auto constnessErrors =
-            argonc::thir::Verifier::verify(inconsistentConstness, analyzed.model);
+            swanc::thir::Verifier::verify(inconsistentConstness, analyzed.model);
         assert(!constnessErrors.empty());
 
         auto inconsistentType = typed.module;
         for (auto& node : inconsistentType.nodes) {
             if (node.hasType && node.type.spelling == "int") {
-                node.type.category = argonc::thir::TypeCategory::Floating;
+                node.type.category = swanc::thir::TypeCategory::Floating;
                 break;
             }
         }
         const auto typeErrors =
-            argonc::thir::Verifier::verify(inconsistentType, analyzed.model);
+            swanc::thir::Verifier::verify(inconsistentType, analyzed.model);
         assert(!typeErrors.empty());
 
         auto inconsistentOperands = typed.module;
         bool changedOperands = false;
         for (auto& node : inconsistentOperands.nodes) {
             const auto* source = inconsistentOperands.source.get(node.id);
-            if (source && source->kind == argonc::hir::NodeKind::Binary) {
+            if (source && source->kind == swanc::hir::NodeKind::Binary) {
                 node.operands.clear();
                 changedOperands = true;
                 break;
@@ -260,14 +260,14 @@ int main() {
         }
         assert(changedOperands);
         const auto operandErrors =
-            argonc::thir::Verifier::verify(inconsistentOperands, analyzed.model);
+            swanc::thir::Verifier::verify(inconsistentOperands, analyzed.model);
         assert(!operandErrors.empty());
 
         auto inconsistentOperator = typed.module;
         bool changedOperator = false;
         for (auto& node : inconsistentOperator.nodes) {
             const auto* source = inconsistentOperator.source.get(node.id);
-            if (source && source->kind == argonc::hir::NodeKind::Binary) {
+            if (source && source->kind == swanc::hir::NodeKind::Binary) {
                 node.operation = "-";
                 changedOperator = true;
                 break;
@@ -275,14 +275,14 @@ int main() {
         }
         assert(changedOperator);
         const auto operatorErrors =
-            argonc::thir::Verifier::verify(inconsistentOperator, analyzed.model);
+            swanc::thir::Verifier::verify(inconsistentOperator, analyzed.model);
         assert(!operatorErrors.empty());
 
         auto inconsistentLiteral = typed.module;
         bool changedLiteral = false;
         for (auto& node : inconsistentLiteral.nodes) {
             const auto* source = inconsistentLiteral.source.get(node.id);
-            if (source && source->kind == argonc::hir::NodeKind::Integer) {
+            if (source && source->kind == swanc::hir::NodeKind::Integer) {
                 node.literal = "999";
                 changedLiteral = true;
                 break;
@@ -290,7 +290,7 @@ int main() {
         }
         assert(changedLiteral);
         const auto literalErrors =
-            argonc::thir::Verifier::verify(inconsistentLiteral, analyzed.model);
+            swanc::thir::Verifier::verify(inconsistentLiteral, analyzed.model);
         assert(!literalErrors.empty());
     }
 
@@ -309,18 +309,18 @@ int main() {
             "        return 3\n"
             "    else\n"
             "        return 4\n";
-        argonc::ast::Arena arena;
-        argonc::ast::ArenaScope arenaScope(arena);
-        argonc::Lexer lexer(ownershipSource, "thir-function-ownership.argon");
+        swanc::ast::Arena arena;
+        swanc::ast::ArenaScope arenaScope(arena);
+        swanc::Lexer lexer(ownershipSource, "thir-function-ownership.swan");
         auto lexed = lexer.tokenize();
         assert(lexed.ok());
-        argonc::parser::Parser parser(std::move(lexed.tokens));
+        swanc::parser::Parser parser(std::move(lexed.tokens));
         auto parsed = parser.parse();
         assert(parsed.ok());
-        argonc::semantic::SemanticAnalyzer analyzer;
+        swanc::semantic::SemanticAnalyzer analyzer;
         auto analyzed = analyzer.analyze(parsed);
         assert(analyzed.ok());
-        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        auto typed = swanc::thir::Lowering::run(parsed.program, analyzed.model);
         assert(typed.ok());
         assert(typed.module.functions.size() == 3);
 
@@ -330,7 +330,7 @@ int main() {
         borrowedStatement.functions[0].blocks.front().statements.push_back(
             secondBlock.statements.front());
         const auto statementOwnershipErrors =
-            argonc::thir::Verifier::verify(borrowedStatement, analyzed.model);
+            swanc::thir::Verifier::verify(borrowedStatement, analyzed.model);
         assert(std::any_of(statementOwnershipErrors.begin(),
                            statementOwnershipErrors.end(),
             [](const auto& error) {
@@ -343,21 +343,21 @@ int main() {
             borrowedReturnValue.functions[1].blocks.end(),
             [](const auto& block) {
                 return block.terminator.kind ==
-                    argonc::thir::FlowTerminatorKind::Return;
+                    swanc::thir::FlowTerminatorKind::Return;
             });
         auto firstReturn = std::find_if(
             borrowedReturnValue.functions[0].blocks.begin(),
             borrowedReturnValue.functions[0].blocks.end(),
             [](const auto& block) {
                 return block.terminator.kind ==
-                    argonc::thir::FlowTerminatorKind::Return;
+                    swanc::thir::FlowTerminatorKind::Return;
             });
         assert(secondReturn != borrowedReturnValue.functions[1].blocks.end());
         assert(firstReturn != borrowedReturnValue.functions[0].blocks.end());
-        assert(secondReturn->terminator.returnValue != argonc::hir::InvalidNode);
+        assert(secondReturn->terminator.returnValue != swanc::hir::InvalidNode);
         firstReturn->terminator.returnValue = secondReturn->terminator.returnValue;
         const auto returnOwnershipErrors =
-            argonc::thir::Verifier::verify(borrowedReturnValue, analyzed.model);
+            swanc::thir::Verifier::verify(borrowedReturnValue, analyzed.model);
         assert(std::any_of(returnOwnershipErrors.begin(),
                            returnOwnershipErrors.end(),
             [](const auto& error) {
@@ -369,16 +369,16 @@ int main() {
         auto borrowedCondition = typed.module;
         const auto foreignCondition = std::find_if(
             borrowedCondition.source.nodes.begin(), borrowedCondition.source.nodes.end(),
-            [](const auto& node) { return node.kind == argonc::hir::NodeKind::If; });
+            [](const auto& node) { return node.kind == swanc::hir::NodeKind::If; });
         assert(foreignCondition != borrowedCondition.source.nodes.end());
         auto& firstEntry = borrowedCondition.functions.front().blocks.front();
-        firstEntry.terminator.kind = argonc::thir::FlowTerminatorKind::Conditional;
+        firstEntry.terminator.kind = swanc::thir::FlowTerminatorKind::Conditional;
         firstEntry.terminator.condition = foreignCondition->condition;
-        firstEntry.terminator.returnValue = argonc::hir::InvalidNode;
+        firstEntry.terminator.returnValue = swanc::hir::InvalidNode;
         firstEntry.terminator.first = firstEntry.id;
         firstEntry.terminator.second = firstEntry.id;
         const auto conditionOwnershipErrors =
-            argonc::thir::Verifier::verify(borrowedCondition, analyzed.model);
+            swanc::thir::Verifier::verify(borrowedCondition, analyzed.model);
         assert(std::any_of(conditionOwnershipErrors.begin(),
                            conditionOwnershipErrors.end(),
             [](const auto& error) {
@@ -397,23 +397,23 @@ int main() {
             "    return 1\n"
             "fn main() -> Int\n"
             "    return outer()\n";
-        argonc::ast::Arena arena;
-        argonc::ast::ArenaScope arenaScope(arena);
-        argonc::Lexer lexer(nestedFunctionSource, "thir-nested-function-ownership.argon");
+        swanc::ast::Arena arena;
+        swanc::ast::ArenaScope arenaScope(arena);
+        swanc::Lexer lexer(nestedFunctionSource, "thir-nested-function-ownership.swan");
         auto lexed = lexer.tokenize();
         assert(lexed.ok());
-        argonc::parser::Parser parser(std::move(lexed.tokens));
+        swanc::parser::Parser parser(std::move(lexed.tokens));
         auto parsed = parser.parse();
         assert(parsed.ok());
-        argonc::semantic::SemanticAnalyzer analyzer;
+        swanc::semantic::SemanticAnalyzer analyzer;
         auto analyzed = analyzer.analyze(parsed);
         assert(analyzed.ok());
-        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        auto typed = swanc::thir::Lowering::run(parsed.program, analyzed.model);
         assert(typed.ok());
         const auto nestedLocal = std::find_if(
             typed.module.source.nodes.begin(), typed.module.source.nodes.end(),
             [](const auto& node) {
-                return node.kind == argonc::hir::NodeKind::Variable &&
+                return node.kind == swanc::hir::NodeKind::Variable &&
                        node.name == "innerValue";
             });
         assert(nestedLocal != typed.module.source.nodes.end());
@@ -428,7 +428,7 @@ int main() {
         assert(outerFunction != borrowedNestedLocal.functions.end());
         outerFunction->blocks.front().statements.push_back(nestedLocal->id);
         const auto nestedOwnershipErrors =
-            argonc::thir::Verifier::verify(borrowedNestedLocal, analyzed.model);
+            swanc::thir::Verifier::verify(borrowedNestedLocal, analyzed.model);
         assert(std::any_of(nestedOwnershipErrors.begin(), nestedOwnershipErrors.end(),
             [](const auto& error) {
                 return error.message.find("not owned by its function") != std::string::npos;
@@ -446,23 +446,23 @@ int main() {
             "    return 1\n"
             "fn main() -> Int\n"
             "    return outer()\n";
-        argonc::ast::Arena arena;
-        argonc::ast::ArenaScope arenaScope(arena);
-        argonc::Lexer lexer(lambdaOwnershipSource, "thir-lambda-ownership.argon");
+        swanc::ast::Arena arena;
+        swanc::ast::ArenaScope arenaScope(arena);
+        swanc::Lexer lexer(lambdaOwnershipSource, "thir-lambda-ownership.swan");
         auto lexed = lexer.tokenize();
         assert(lexed.ok());
-        argonc::parser::Parser parser(std::move(lexed.tokens));
+        swanc::parser::Parser parser(std::move(lexed.tokens));
         auto parsed = parser.parse();
         assert(parsed.ok());
-        argonc::semantic::SemanticAnalyzer analyzer;
+        swanc::semantic::SemanticAnalyzer analyzer;
         auto analyzed = analyzer.analyze(parsed);
         assert(analyzed.ok());
-        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        auto typed = swanc::thir::Lowering::run(parsed.program, analyzed.model);
         assert(typed.ok());
         const auto lambdaLocal = std::find_if(
             typed.module.source.nodes.begin(), typed.module.source.nodes.end(),
             [](const auto& node) {
-                return node.kind == argonc::hir::NodeKind::Variable &&
+                return node.kind == swanc::hir::NodeKind::Variable &&
                        node.name == "lambdaValue";
             });
         assert(lambdaLocal != typed.module.source.nodes.end());
@@ -477,7 +477,7 @@ int main() {
         assert(outerFunction != borrowedLambdaLocal.functions.end());
         outerFunction->blocks.front().statements.push_back(lambdaLocal->id);
         const auto lambdaOwnershipErrors =
-            argonc::thir::Verifier::verify(borrowedLambdaLocal, analyzed.model);
+            swanc::thir::Verifier::verify(borrowedLambdaLocal, analyzed.model);
         assert(std::any_of(lambdaOwnershipErrors.begin(), lambdaOwnershipErrors.end(),
             [](const auto& error) {
                 return error.message.find("not owned by its function") != std::string::npos;
@@ -488,19 +488,19 @@ int main() {
         const std::string returnedLambdaSource =
             "fn make() -> Function<Int>\n"
             "    return fn() -> Int => 2\n";
-        argonc::ast::Arena returnArena;
-        argonc::ast::ArenaScope returnArenaScope(returnArena);
-        argonc::Lexer returnLexer(returnedLambdaSource, "thir-returned-lambda.argon");
+        swanc::ast::Arena returnArena;
+        swanc::ast::ArenaScope returnArenaScope(returnArena);
+        swanc::Lexer returnLexer(returnedLambdaSource, "thir-returned-lambda.swan");
         auto returnLexed = returnLexer.tokenize();
         assert(returnLexed.ok());
-        argonc::parser::Parser returnParser(std::move(returnLexed.tokens));
+        swanc::parser::Parser returnParser(std::move(returnLexed.tokens));
         auto returnParsed = returnParser.parse();
         assert(returnParsed.ok());
-        argonc::semantic::SemanticAnalyzer returnAnalyzer;
+        swanc::semantic::SemanticAnalyzer returnAnalyzer;
         auto returnAnalyzed = returnAnalyzer.analyze(returnParsed);
         assert(returnAnalyzed.ok());
         const auto returnedLambda =
-            argonc::thir::Lowering::run(returnParsed.program, returnAnalyzed.model);
+            swanc::thir::Lowering::run(returnParsed.program, returnAnalyzed.model);
         assert(returnedLambda.ok());
     }
 
@@ -512,21 +512,21 @@ int main() {
             "fn main() -> int\n"
             "    let number int = identity(1)\n"
             "    return number\n";
-        argonc::ast::Arena arena;
-        argonc::ast::ArenaScope arenaScope(arena);
-        argonc::Lexer lexer(genericTypedSource, "thir-generic-verifier.argon");
+        swanc::ast::Arena arena;
+        swanc::ast::ArenaScope arenaScope(arena);
+        swanc::Lexer lexer(genericTypedSource, "thir-generic-verifier.swan");
         auto lexed = lexer.tokenize();
         assert(lexed.ok());
-        argonc::parser::Parser parser(std::move(lexed.tokens));
+        swanc::parser::Parser parser(std::move(lexed.tokens));
         auto parsed = parser.parse();
         assert(parsed.ok());
-        argonc::semantic::SemanticAnalyzer analyzer;
+        swanc::semantic::SemanticAnalyzer analyzer;
         auto analyzed = analyzer.analyze(parsed);
         assert(analyzed.ok());
-        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        auto typed = swanc::thir::Lowering::run(parsed.program, analyzed.model);
         assert(typed.ok());
         const auto specializationPlan =
-            argonc::thir::Monomorphizer::collect(typed.module);
+            swanc::thir::Monomorphizer::collect(typed.module);
         assert(specializationPlan.ok());
         assert(specializationPlan.callSites.size() == 1);
         assert(specializationPlan.uniqueSpecializations == 1);
@@ -540,7 +540,7 @@ int main() {
         }
         assert(foundGenericCall);
         const auto genericErrors =
-            argonc::thir::Verifier::verify(duplicateSubstitution, analyzed.model);
+            swanc::thir::Verifier::verify(duplicateSubstitution, analyzed.model);
         assert(!genericErrors.empty());
 
         auto unknownSubstitution = typed.module;
@@ -550,7 +550,7 @@ int main() {
             break;
         }
         const auto unknownErrors =
-            argonc::thir::Verifier::verify(unknownSubstitution, analyzed.model);
+            swanc::thir::Verifier::verify(unknownSubstitution, analyzed.model);
         assert(!unknownErrors.empty());
     }
 
@@ -560,10 +560,10 @@ int main() {
         "fn main() -> int\n"
         "    let number int = identity(42)\n"
         "    let repeated int = identity(7)\n"
-        "    let word String = identity(\"argon\")\n"
+        "    let word String = identity(\"swan\")\n"
         "    return number + repeated\n";
-    const argonc::CompilationResult genericResult =
-        compiler.compile(genericSource, "generic.argon");
+    const swanc::CompilationResult genericResult =
+        compiler.compile(genericSource, "generic.swan");
     if (!genericResult.ok()) {
         for (const auto& diagnostic : genericResult.diagnostics)
             std::cerr << diagnostic.message << "\n";
@@ -575,21 +575,21 @@ int main() {
     assert(genericResult.statistics.cmmPlannedOperationCount >= 4);
     assert(genericResult.statistics.cmmEscapeCount >= 1);
 
-    const auto moduleRoot = std::filesystem::temp_directory_path() / "argon-module-resolution-test";
+    const auto moduleRoot = std::filesystem::temp_directory_path() / "swan-module-resolution-test";
     std::filesystem::create_directories(moduleRoot);
     {
-        std::ofstream helper(moduleRoot / "helper.argon", std::ios::binary);
+        std::ofstream helper(moduleRoot / "helper.swan", std::ios::binary);
         helper << "fn addOne(value Int) -> Int\n"
                   "    return value + 1\n";
     }
-    argonc::CompilerOptions moduleOptions;
+    swanc::CompilerOptions moduleOptions;
     moduleOptions.moduleSearchPaths.push_back(moduleRoot.string());
-    argonc::Compiler moduleCompiler(moduleOptions);
+    swanc::Compiler moduleCompiler(moduleOptions);
     const auto importedModule = moduleCompiler.compile(
         "import helper\n"
         "fn main() -> Int\n"
         "    return helper.addOne(41)\n",
-        "module-entry.argon"
+        "module-entry.swan"
     );
     if (!importedModule.ok()) {
         for (const auto& diagnostic : importedModule.diagnostics)
@@ -599,15 +599,15 @@ int main() {
     assert(importedModule.statistics.functionCount >= 2);
     std::filesystem::remove_all(moduleRoot);
 
-#ifdef ARGON_TEST_STDLIB_DIR
-    argonc::CompilerOptions mathOptions;
-    mathOptions.moduleSearchPaths.push_back(ARGON_TEST_STDLIB_DIR);
-    argonc::Compiler mathCompiler(mathOptions);
+#ifdef SWAN_TEST_STDLIB_DIR
+    swanc::CompilerOptions mathOptions;
+    mathOptions.moduleSearchPaths.push_back(SWAN_TEST_STDLIB_DIR);
+    swanc::Compiler mathCompiler(mathOptions);
     const auto mathResult = mathCompiler.compile(
         "import math\n"
         "fn main() -> Int\n"
         "    return math.sum([1, 2, 3])\n",
-        "math-entry.argon"
+        "math-entry.swan"
     );
     if (!mathResult.ok()) {
         for (const auto& diagnostic : mathResult.diagnostics)
@@ -618,9 +618,9 @@ int main() {
     const auto stdResult = mathCompiler.compile(
         "import std\n"
         "fn main()\n"
-        "    std.println(\"Argon\")\n"
+        "    std.println(\"Swan\")\n"
         "    std.assert(true)\n",
-        "std-entry.argon"
+        "std-entry.swan"
     );
     if (!stdResult.ok()) {
         for (const auto& diagnostic : stdResult.diagnostics)
@@ -628,12 +628,12 @@ int main() {
     }
     assert(stdResult.ok());
 #endif
-    assert(genericResult.hirModule.root != argonc::hir::InvalidNode);
-    assert(genericResult.thirModule.root != argonc::hir::InvalidNode);
+    assert(genericResult.hirModule.root != swanc::hir::InvalidNode);
+    assert(genericResult.thirModule.root != swanc::hir::InvalidNode);
     assert(genericResult.statistics.thirNodeCount == genericResult.statistics.hirNodeCount);
     bool hirHasGenericDeclaration = false;
     for (const auto& node : genericResult.hirModule.nodes) {
-        if (node.kind == argonc::hir::NodeKind::Function &&
+        if (node.kind == swanc::hir::NodeKind::Function &&
             node.name == "identity" && node.genericParameters.size() == 1)
             hirHasGenericDeclaration = true;
     }
@@ -647,7 +647,7 @@ int main() {
     std::size_t genericSpecializations = 0;
     for (const auto& function : genericResult.module.functions) {
         if (function.isGenericTemplate) ++genericTemplates;
-        if (function.genericSpecializationOf != argonc::ir::InvalidSymbol)
+        if (function.genericSpecializationOf != swanc::ir::InvalidSymbol)
             ++genericSpecializations;
     }
     assert(genericTemplates == 1);
@@ -660,12 +660,12 @@ int main() {
         "    return inner(value)\n"
         "fn main() -> int\n"
         "    return outer(42)\n";
-    const argonc::CompilationResult nestedGenericResult =
-        compiler.compile(nestedGenericSource, "nested-generic.argon");
+    const swanc::CompilationResult nestedGenericResult =
+        compiler.compile(nestedGenericSource, "nested-generic.swan");
     assert(nestedGenericResult.ok());
     std::size_t nestedSpecializations = 0;
     for (const auto& function : nestedGenericResult.module.functions) {
-        if (function.genericSpecializationOf != argonc::ir::InvalidSymbol)
+        if (function.genericSpecializationOf != swanc::ir::InvalidSymbol)
             ++nestedSpecializations;
     }
     assert(nestedSpecializations == 2);
@@ -675,7 +675,7 @@ int main() {
         "    return value\n"
         "fn main() -> int\n"
         "    return constrained(42)\n";
-    const auto validTraitResult = compiler.compile(validTraitSource, "valid-trait.argon");
+    const auto validTraitResult = compiler.compile(validTraitSource, "valid-trait.swan");
     assert(validTraitResult.ok());
 
     const std::string invalidTraitSource =
@@ -683,10 +683,10 @@ int main() {
         "    return value\n"
         "fn main() -> String\n"
         "    return numeric(\"not numeric\")\n";
-    const auto invalidTraitResult = compiler.compile(invalidTraitSource, "invalid-trait.argon");
+    const auto invalidTraitResult = compiler.compile(invalidTraitSource, "invalid-trait.swan");
     assert(!invalidTraitResult.ok());
     assert(invalidTraitResult.diagnostics.front().stage ==
-           argonc::CompilationStage::TraitResolution);
+           swanc::CompilationStage::TraitResolution);
 
     const std::string userTraitSource =
         "trait Printable\n"
@@ -700,13 +700,13 @@ int main() {
         "    return value\n"
         "fn main() -> Player\n"
         "    return preserve(Player(0))\n";
-    const auto userTraitResult = compiler.compile(userTraitSource, "user-trait.argon");
+    const auto userTraitResult = compiler.compile(userTraitSource, "user-trait.swan");
     assert(userTraitResult.ok());
     bool hirHasTrait = false;
     bool hirHasImplementation = false;
     for (const auto& node : userTraitResult.hirModule.nodes) {
-        hirHasTrait = hirHasTrait || node.kind == argonc::hir::NodeKind::Trait;
-        hirHasImplementation = hirHasImplementation || node.kind == argonc::hir::NodeKind::Impl;
+        hirHasTrait = hirHasTrait || node.kind == swanc::hir::NodeKind::Trait;
+        hirHasImplementation = hirHasImplementation || node.kind == swanc::hir::NodeKind::Impl;
     }
     assert(hirHasTrait && hirHasImplementation);
 
@@ -722,63 +722,63 @@ int main() {
         "fn main() -> Player\n"
         "    return preserve(Player(0))\n";
     const auto incompleteTraitResult =
-        compiler.compile(incompleteTraitSource, "incomplete-trait.argon");
+        compiler.compile(incompleteTraitSource, "incomplete-trait.swan");
     assert(!incompleteTraitResult.ok());
     assert(incompleteTraitResult.diagnostics.front().stage ==
-           argonc::CompilationStage::TraitResolution);
+           swanc::CompilationStage::TraitResolution);
 
     const std::string unknownTraitSource =
         "fn custom<T is MadeUp>(value T) -> T\n"
         "    return value\n"
         "fn main() -> int\n"
         "    return custom(1)\n";
-    const auto unknownTraitResult = compiler.compile(unknownTraitSource, "unknown-trait.argon");
+    const auto unknownTraitResult = compiler.compile(unknownTraitSource, "unknown-trait.swan");
     assert(!unknownTraitResult.ok());
     assert(unknownTraitResult.diagnostics.front().stage ==
-           argonc::CompilationStage::TraitResolution);
+           swanc::CompilationStage::TraitResolution);
 
     const std::string lexicalError =
         "let value = \"unterminated\n";
 
-    const argonc::CompilationResult invalidLexical =
-        compiler.compile(lexicalError, "invalid-lexical.argon");
+    const swanc::CompilationResult invalidLexical =
+        compiler.compile(lexicalError, "invalid-lexical.swan");
 
     assert(!invalidLexical.ok());
     assert(!invalidLexical.diagnostics.empty());
     // CMM runs before the regular lexer and owns malformed quoted spans
     // encountered while scanning raw source.
     assert(invalidLexical.diagnostics.front().stage ==
-           argonc::CompilationStage::CMMPreprocessing);
+           swanc::CompilationStage::CMMPreprocessing);
     assert(invalidLexical.diagnostics.front().location.line == 1);
     assert(invalidLexical.diagnostics.front().location.column == 13);
 
     const std::string multilineLexicalError =
         "let first = 1\r\nlet broken = \"unterminated\n";
     const auto invalidMultiline =
-        compiler.compile(multilineLexicalError, "invalid-multiline.argon");
+        compiler.compile(multilineLexicalError, "invalid-multiline.swan");
     assert(!invalidMultiline.ok());
     assert(invalidMultiline.diagnostics.front().stage ==
-           argonc::CompilationStage::CMMPreprocessing);
+           swanc::CompilationStage::CMMPreprocessing);
     assert(invalidMultiline.diagnostics.front().location.line == 2);
     assert(invalidMultiline.diagnostics.front().location.column == 14);
 
     const std::string semanticError =
         "let value MissingType = 1\n";
 
-    const argonc::CompilationResult invalidSemantic =
-        compiler.compile(semanticError, "invalid-semantic.argon");
+    const swanc::CompilationResult invalidSemantic =
+        compiler.compile(semanticError, "invalid-semantic.swan");
 
     assert(!invalidSemantic.ok());
     assert(!invalidSemantic.diagnostics.empty());
     assert(invalidSemantic.diagnostics.front().stage ==
-           argonc::CompilationStage::SemanticAnalysis);
+           swanc::CompilationStage::SemanticAnalysis);
 
     const std::string macroSource =
         "macro identity($value)\n"
         "    $value\n"
         "fn main() -> int\n"
         "    return identity!(42)\n";
-    const auto macroResult = compiler.compile(macroSource, "macro.argon");
+    const auto macroResult = compiler.compile(macroSource, "macro.swan");
     assert(macroResult.ok());
     assert(macroResult.statistics.functionCount == 1);
 
@@ -788,18 +788,18 @@ int main() {
         "fn main() -> int\n"
         "    return identity!()\n";
     const auto invalidMacroResult =
-        compiler.compile(invalidMacroSource, "invalid-macro.argon");
+        compiler.compile(invalidMacroSource, "invalid-macro.swan");
     assert(!invalidMacroResult.ok());
     assert(invalidMacroResult.diagnostics.front().stage ==
-           argonc::CompilationStage::MacroExpansion);
+           swanc::CompilationStage::MacroExpansion);
 
-    argonc::CompilerOptions noOptimizationOptions;
+    swanc::CompilerOptions noOptimizationOptions;
     noOptimizationOptions.optimizationLevel =
-        argonc::ir::OptimizationLevel::None;
+        swanc::ir::OptimizationLevel::None;
 
-    argonc::Compiler noOptimizationCompiler(noOptimizationOptions);
-    const argonc::CompilationResult unoptimized =
-        noOptimizationCompiler.compile(validSource, "unoptimized.argon");
+    swanc::Compiler noOptimizationCompiler(noOptimizationOptions);
+    const swanc::CompilationResult unoptimized =
+        noOptimizationCompiler.compile(validSource, "unoptimized.swan");
 
     assert(unoptimized.ok());
     assert(unoptimized.statistics.optimization.instructionsRemoved == 0);
@@ -811,7 +811,7 @@ int main() {
         "    print(1)\n"
         "    print(1)\n";
     const auto silMaterialized =
-        noOptimizationCompiler.compile(repeatedLiteralSource, "sil-materialization.argon");
+        noOptimizationCompiler.compile(repeatedLiteralSource, "sil-materialization.swan");
     if (!silMaterialized.ok()) {
         for (const auto& diagnostic : silMaterialized.diagnostics)
             std::cerr << diagnostic.message << "\n";
@@ -822,7 +822,7 @@ int main() {
         if (function.name != "main") continue;
         for (const auto& block : function.blocks)
             for (const auto& instruction : block.instructions)
-                if (instruction.opcode == argonc::sil::Opcode::Constant &&
+                if (instruction.opcode == swanc::sil::Opcode::Constant &&
                     instruction.literal == "1") ++silLiteralCount;
     }
     std::size_t materializedIRLiteralCount = 0;
@@ -830,33 +830,33 @@ int main() {
         if (function.name != "main") continue;
         for (const auto& block : function.blocks)
             for (const auto& instruction : block.instructions)
-                if (instruction.opcode == argonc::ir::Opcode::Constant &&
+                if (instruction.opcode == swanc::ir::Opcode::Constant &&
                     instruction.text == "1") ++materializedIRLiteralCount;
     }
     assert(silLiteralCount == 1);
     assert(materializedIRLiteralCount == silLiteralCount);
-    assert(argonc::ir::Verifier{}.verify(silMaterialized.module).empty());
+    assert(swanc::ir::Verifier{}.verify(silMaterialized.module).empty());
 
 
     // IR monomorphization must canonicalize substitution order while
     // keeping delimiter-containing type spellings collision-safe.
     {
-        argonc::ir::Module module;
-        argonc::ir::Function generic;
+        swanc::ir::Module module;
+        swanc::ir::Function generic;
         generic.symbol = 1;
         generic.name = "pair";
         generic.isGenericTemplate = true;
         generic.genericParameters = {"T", "U"};
         module.functions.push_back(std::move(generic));
 
-        argonc::ir::Function caller;
+        swanc::ir::Function caller;
         caller.symbol = 2;
         caller.name = "main";
-        argonc::ir::BasicBlock entry;
+        swanc::ir::BasicBlock entry;
         entry.id = 1;
         const auto addGenericCall = [&](std::vector<std::pair<std::string, std::string>> arguments) {
-            argonc::ir::Instruction call;
-            call.opcode = argonc::ir::Opcode::Call;
+            swanc::ir::Instruction call;
+            call.opcode = swanc::ir::Opcode::Call;
             call.symbol = 1;
             call.genericTypeArguments = std::move(arguments);
             entry.instructions.push_back(std::move(call));
@@ -864,15 +864,15 @@ int main() {
         addGenericCall({{"T", "A"}, {"U", "B|U=C"}});
         addGenericCall({{"T", "A|U=B"}, {"U", "C"}});
         addGenericCall({{"U", "B|U=C"}, {"T", "A"}});
-        entry.terminator.kind = argonc::ir::Terminator::Kind::Return;
+        entry.terminator.kind = swanc::ir::Terminator::Kind::Return;
         caller.blocks.push_back(std::move(entry));
         module.functions.push_back(std::move(caller));
 
-        const auto specialized = argonc::monomorphization::Specializer::run(module);
-        assert(specialized.state == argonc::pipeline::StageState::Implemented);
-        std::vector<argonc::ir::SymbolId> specializedSymbols;
+        const auto specialized = swanc::monomorphization::Specializer::run(module);
+        assert(specialized.state == swanc::pipeline::StageState::Implemented);
+        std::vector<swanc::ir::SymbolId> specializedSymbols;
         for (const auto& function : module.functions) {
-            if (function.genericSpecializationOf != argonc::ir::InvalidSymbol)
+            if (function.genericSpecializationOf != swanc::ir::InvalidSymbol)
                 specializedSymbols.push_back(function.symbol);
         }
         assert(specializedSymbols.size() == 2);
@@ -897,7 +897,7 @@ int main() {
             "    else\n"
             "        return 0\n";
         const auto comparisonResult =
-            compiler.compile(reflexiveComparisonSource, "thir-reflexive-comparison.argon");
+            compiler.compile(reflexiveComparisonSource, "thir-reflexive-comparison.swan");
         if (!comparisonResult.ok()) {
             for (const auto& diagnostic : comparisonResult.diagnostics)
                 std::cerr << diagnostic.message << "\n";
@@ -911,9 +911,9 @@ int main() {
              index < comparisonResult.thirModule.nodes.size(); ++index) {
             const auto& source = comparisonResult.thirModule.source.nodes[index];
             const auto& typed = comparisonResult.thirModule.nodes[index];
-            if (source.kind == argonc::hir::NodeKind::Binary &&
+            if (source.kind == swanc::hir::NodeKind::Binary &&
                 source.value == "==" && typed.hasType &&
-                typed.type.category == argonc::thir::TypeCategory::Boolean) {
+                typed.type.category == swanc::thir::TypeCategory::Boolean) {
                 if (typed.hasConstantValue && typed.constantValue == "true" &&
                     source.location.line == 7)
                     sawFoldedIntegerComparison = true;
@@ -924,7 +924,7 @@ int main() {
                     source.location.line == 2)
                     sawUnfoldedFloatingComparison = true;
             }
-            if (source.kind == argonc::hir::NodeKind::If &&
+            if (source.kind == swanc::hir::NodeKind::If &&
                 typed.hasConstantBranch && typed.constantBranchTaken)
                 sawConstantTrueBranch = true;
         }
@@ -937,38 +937,38 @@ int main() {
     // Generic substitutions must retain every fixed-width scalar
     // category instead of degrading narrower integers or f32 into aggregates.
     {
-        argonc::ir::Module module;
-        argonc::ir::Function generic;
+        swanc::ir::Module module;
+        swanc::ir::Function generic;
         generic.symbol = 10;
         generic.name = "identity";
         generic.isGenericTemplate = true;
         generic.genericParameters = {"T"};
-        generic.returnType = {argonc::ir::TypeKind::Unknown, "T"};
+        generic.returnType = {swanc::ir::TypeKind::Unknown, "T"};
         generic.parameters.push_back({
-            argonc::ir::InvalidValue, argonc::ir::InvalidSymbol, "value",
-            {argonc::ir::TypeKind::Unknown, "T"}
+            swanc::ir::InvalidValue, swanc::ir::InvalidSymbol, "value",
+            {swanc::ir::TypeKind::Unknown, "T"}
         });
         module.functions.push_back(std::move(generic));
 
-        argonc::ir::Function caller;
+        swanc::ir::Function caller;
         caller.symbol = 11;
         caller.name = "main";
-        argonc::ir::BasicBlock entry;
+        swanc::ir::BasicBlock entry;
         entry.id = 1;
         for (const std::string& type : {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"}) {
-            argonc::ir::Instruction call;
-            call.opcode = argonc::ir::Opcode::Call;
+            swanc::ir::Instruction call;
+            call.opcode = swanc::ir::Opcode::Call;
             call.symbol = 10;
-            call.type = {argonc::ir::TypeKind::Unknown, "T"};
+            call.type = {swanc::ir::TypeKind::Unknown, "T"};
             call.genericTypeArguments = {{"T", type}};
             entry.instructions.push_back(std::move(call));
         }
-        entry.terminator.kind = argonc::ir::Terminator::Kind::Return;
+        entry.terminator.kind = swanc::ir::Terminator::Kind::Return;
         caller.blocks.push_back(std::move(entry));
         module.functions.push_back(std::move(caller));
 
-        const auto specialized = argonc::monomorphization::Specializer::run(module);
-        assert(specialized.state == argonc::pipeline::StageState::Implemented);
+        const auto specialized = swanc::monomorphization::Specializer::run(module);
+        assert(specialized.state == swanc::pipeline::StageState::Implemented);
         std::size_t fixedWidthSpecializations = 0;
         for (const auto& function : module.functions) {
             if (function.genericSpecializationOf != 10) continue;
@@ -977,9 +977,9 @@ int main() {
             assert(function.returnType.name == function.parameters.front().type.name);
             if (function.returnType.name == "f32" ||
                 function.returnType.name == "f64")
-                assert(function.returnType.kind == argonc::ir::TypeKind::Float);
+                assert(function.returnType.kind == swanc::ir::TypeKind::Float);
             else
-                assert(function.returnType.kind == argonc::ir::TypeKind::Int);
+                assert(function.returnType.kind == swanc::ir::TypeKind::Int);
         }
         assert(fixedWidthSpecializations == 10);
     }
@@ -993,7 +993,7 @@ int main() {
             "    await pause()\n"
             "    let result = payload + 1\n";
         const auto plan =
-            argonc::cmm::source::Pipeline::run(asyncLifetimeSource);
+            swanc::cmm::source::Pipeline::run(asyncLifetimeSource);
         assert(plan.ok());
         const auto payload = std::find_if(
             plan.lifetimes.begin(), plan.lifetimes.end(),
@@ -1005,9 +1005,9 @@ int main() {
         assert(result != plan.lifetimes.end());
         assert(payload->lastUseOffset > asyncLifetimeSource.find("await"));
         assert(payload->storageClass ==
-               argonc::cmm::source::StorageClass::AsyncFrame);
+               swanc::cmm::source::StorageClass::AsyncFrame);
         assert(result->storageClass ==
-               argonc::cmm::source::StorageClass::Stack);
+               swanc::cmm::source::StorageClass::Stack);
     }
 
     // Escape propagation must follow aggregate containment transitively:
@@ -1020,7 +1020,7 @@ int main() {
             "    let alias = ((wrapper))\n"
             "    return alias\n";
         const auto plan =
-            argonc::cmm::source::Pipeline::run(aggregateEscapeSource);
+            swanc::cmm::source::Pipeline::run(aggregateEscapeSource);
         assert(plan.ok());
         const auto payload = std::find_if(
             plan.lifetimes.begin(), plan.lifetimes.end(),
@@ -1038,11 +1038,11 @@ int main() {
         assert(wrapper->escapes);
         assert(payload->escapes);
         assert(alias->storageClass ==
-               argonc::cmm::source::StorageClass::Heap);
+               swanc::cmm::source::StorageClass::Heap);
         assert(wrapper->storageClass ==
-               argonc::cmm::source::StorageClass::Heap);
+               swanc::cmm::source::StorageClass::Heap);
         assert(payload->storageClass ==
-               argonc::cmm::source::StorageClass::Heap);
+               swanc::cmm::source::StorageClass::Heap);
     }
 
     return 0;

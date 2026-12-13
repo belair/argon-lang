@@ -1,0 +1,373 @@
+name: Swan Binary Releases
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "tools/swanc.cpp"
+      - ".github/workflows/release.yml"
+      - "docs/binary-releases.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: swan-binary-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-22.04
+            c_compiler: clang-20
+            cxx_compiler: clang++-20
+            archive: tar.gz
+          - name: macos-arm64
+            os: macos-15
+            llvm_dir: ''
+            c_compiler: /usr/bin/clang
+            cxx_compiler: /usr/bin/clang++
+            archive: tar.gz
+          - name: macos-x64
+            os: macos-15-intel
+            llvm_dir: ''
+            c_compiler: /usr/bin/clang
+            cxx_compiler: /usr/bin/clang++
+            archive: tar.gz
+          - name: windows-x64
+            os: windows-2022
+            c_compiler: clang-cl
+            cxx_compiler: clang-cl
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes wget lsb-release software-properties-common cmake ninja-build patchelf
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 20
+          sudo apt-get install --yes clang-20 llvm-20-dev lld-20
+          echo "SWAN_LLVM_DIR=$(llvm-config-20 --cmakedir)" >> "$GITHUB_ENV"
+
+      - name: Install macOS LLVM
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm@20 ninja
+          echo "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
+          llvm_bin="$(brew --prefix llvm@20)/bin"
+          export PATH="$llvm_bin:$PATH"
+          echo "SWAN_LLVM_DIR=$(llvm-config --cmakedir)" >> "$GITHUB_ENV"
+
+      - name: Cache Windows LLVM and vcpkg binaries
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/llvm-sdk.tar.xz
+            vcpkg-binary-cache
+          key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v1
+
+      - name: Install Windows LLVM 20 development bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .cache, llvm-sdk, vcpkg-binary-cache | Out-Null
+          $archive = ".cache/llvm-sdk.tar.xz"
+          $url = "https://github.com/awakecoding/llvm-prebuilt/releases/download/v2026.2.0/clang+llvm-20.1.8-x86_64-windows.tar.xz"
+          if (-not (Test-Path $archive)) {
+            curl.exe --fail --location --retry 3 --retry-delay 2 $url --output $archive
+            if ($LASTEXITCODE -ne 0) { throw "LLVM SDK download failed" }
+          }
+          $expected = "aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902"
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "LLVM archive checksum mismatch" }
+          tar -xf $archive -C llvm-sdk
+          $root = Get-ChildItem llvm-sdk -Directory | Select-Object -First 1
+          if (-not $root) { throw "LLVM SDK archive extracted no root directory" }
+          $config = Get-ChildItem $root.FullName -Recurse -Filter "LLVMConfig.cmake" -File | Select-Object -First 1
+          if (-not $config) { throw "LLVMConfig.cmake not found in the verified LLVM SDK" }
+          $llvmBin = Join-Path $root.FullName "bin"
+          if (-not (Test-Path (Join-Path $llvmBin "clang-cl.exe"))) { throw "clang-cl.exe missing from LLVM SDK" }
+          $env:PATH = "$llvmBin;$env:PATH"
+          Add-Content $env:GITHUB_PATH $llvmBin
+          Add-Content $env:GITHUB_ENV "SWAN_LLVM_DIR=$($config.DirectoryName)"
+          Add-Content $env:GITHUB_ENV "SWAN_LLVM_BIN=$llvmBin"
+          git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git vcpkg
+          $env:VCPKG_DEFAULT_BINARY_CACHE = "$PWD/vcpkg-binary-cache"
+          Add-Content $env:GITHUB_ENV "VCPKG_DEFAULT_BINARY_CACHE=$env:VCPKG_DEFAULT_BINARY_CACHE"
+          Push-Location vcpkg
+          .\bootstrap-vcpkg.bat
+          .\vcpkg install "zlib:x64-windows-static-release" "libxml2[core]:x64-windows-static-release"
+          $vcpkgRoot = "$PWD" -Replace '\\','/'
+          Pop-Location
+          $zlibRoot = "$vcpkgRoot/packages/zlib_x64-windows-static-release"
+          $xmlRoot = "$vcpkgRoot/packages/libxml2_x64-windows-static-release"
+          Add-Content $env:GITHUB_ENV "SWAN_ZLIB_INCLUDE=$zlibRoot/include"
+          Add-Content $env:GITHUB_ENV "SWAN_ZLIB_LIBRARY=$zlibRoot/lib/zlib.lib"
+          Add-Content $env:GITHUB_ENV "SWAN_XML2_INCLUDE=$xmlRoot/include/libxml2"
+          Add-Content $env:GITHUB_ENV "SWAN_XML2_LIBRARY=$xmlRoot/lib/libxml2.lib"
+          Add-Content $env:GITHUB_ENV "SWAN_XML2_DIR=$xmlRoot/share/libxml2"
+          Add-Content $env:GITHUB_ENV "SWAN_VCPKG_ROOT=$vcpkgRoot"
+
+      - name: Configure MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        shell: bash
+        run: |
+          extra_args=()
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            extra_args+=(
+              "-DZLIB_INCLUDE_DIR=$SWAN_ZLIB_INCLUDE"
+              "-DZLIB_LIBRARY=$SWAN_ZLIB_LIBRARY"
+              "-DZLIB_LIBRARY_RELEASE=$SWAN_ZLIB_LIBRARY"
+              "-DZLIB_ROOT=$SWAN_ZLIB_INCLUDE"
+              "-DLIBXML2_INCLUDE_DIR=$SWAN_XML2_INCLUDE"
+              "-DLIBXML2_LIBRARY=$SWAN_XML2_LIBRARY"
+              "-DLIBXML2_STATIC_LIBRARY=$SWAN_XML2_LIBRARY"
+              "-DLLVM_USE_STATIC_LIBXML2=ON"
+              "-DLIBXML2_DEFINITIONS=-DLIBXML_STATIC"
+              "-DLibXml2_DIR=$SWAN_XML2_DIR"
+            )
+          fi
+          version_args=()
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version_args+=("-DSWAN_VERSION=${GITHUB_REF_NAME#v}")
+          fi
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
+            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" \
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+            -DLLVM_DIR="$SWAN_LLVM_DIR" "${extra_args[@]}" "${version_args[@]}"
+
+      - name: Build and test
+        shell: bash
+        run: |
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+
+      - name: Install compiler package
+        shell: bash
+        run: cmake --install build
+
+      - name: Bundle LLVM runtime (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p stage/lib
+          llvm_config="$(sed -n 's/^LLVM_CONFIG_EXECUTABLE:FILEPATH=//p' build/CMakeCache.txt)"
+          llvm_libdir="$("$llvm_config" --libdir)"
+          compgen -G "$llvm_libdir/libLLVM*.so*" >/dev/null || {
+            echo "No shared LLVM runtime found in $llvm_libdir" >&2
+            exit 1
+          }
+          llvm_library="$(readlink -f "$llvm_libdir/libLLVM.so")"
+          cp "$llvm_library" stage/lib/
+          llvm_real_name="$(basename "$llvm_library")"
+          for candidate in "$llvm_libdir"/libLLVM*.so*; do
+            name="$(basename "$candidate")"
+            if [[ "$name" != "$llvm_real_name" && ! -e "stage/lib/$name" ]]; then
+              ln -s "$llvm_real_name" "stage/lib/$name"
+            fi
+          done
+          # Bundle common non-core LLVM dependencies; keep the OS ABI supplied by the host.
+          for library in stage/lib/libLLVM*.so*; do
+            while IFS= read -r dependency; do
+              name="$(basename "$dependency")"
+              case "$name" in
+                libz3.so*|libxml2.so*|libz.so*|libtinfo.so*|libffi.so*|libedit.so*|liblzma.so*|libzstd.so*|libicu*.so*)
+                  target="stage/lib/$name"
+                  resolved="$(readlink -f "$dependency")"
+                  target_resolved="$(readlink -m "$target")"
+                  if [[ ! -e "$target" && "$resolved" != "$target_resolved" ]]; then
+                    cp -L "$dependency" "$target"
+                  fi
+                  ;;
+              esac
+            done < <(ldd "$library" | awk '/=> \/[^ ]+/ {print $3} /^\// {print $1}')
+          done
+          # shellcheck disable=SC2016
+          patchelf --set-rpath '$ORIGIN/../lib' stage/bin/swanc
+          # shellcheck disable=SC2016
+          find stage/lib -type f -name '*.so*' -exec patchelf --set-rpath '$ORIGIN' {} +
+
+      - name: Bundle LLVM runtime (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p stage/lib
+          llvm_config="$(sed -n 's/^LLVM_CONFIG_EXECUTABLE:FILEPATH=//p' build/CMakeCache.txt)"
+          llvm_libdir="$("$llvm_config" --libdir)"
+          compgen -G "$llvm_libdir/libLLVM*.dylib" >/dev/null || {
+            echo "No shared LLVM runtime found in $llvm_libdir" >&2
+            exit 1
+          }
+          cp -L "$llvm_libdir"/libLLVM*.dylib stage/lib/
+          # Copy non-system Homebrew dylib dependencies recursively, then
+          # rewrite install names so the archive remains relocatable.
+          queue=(stage/lib/libLLVM*.dylib)
+          index=0
+          while [ "$index" -lt "${#queue[@]}" ]; do
+            library="${queue[$index]}"
+            index=$((index + 1))
+            while IFS= read -r dependency; do
+              case "$dependency" in
+                /opt/homebrew/*|/usr/local/*)
+                  if [ -f "$dependency" ]; then
+                    name="$(basename "$dependency")"
+                    if [ ! -e "stage/lib/$name" ]; then
+                      cp -L "$dependency" "stage/lib/$name"
+                      queue+=("stage/lib/$name")
+                    fi
+                  fi
+                  ;;
+              esac
+            done < <(otool -L "$library" | tail -n +2 | awk '{print $1}')
+          done
+          install_name_tool -add_rpath '@executable_path/../lib' stage/bin/swanc || true
+          for library in stage/lib/*.dylib; do
+            install_name_tool -id "@rpath/$(basename "$library")" "$library"
+            install_name_tool -add_rpath '@loader_path' "$library" || true
+          done
+          for binary in stage/bin/swanc stage/lib/*.dylib; do
+            while IFS= read -r dependency; do
+              name="$(basename "$dependency")"
+              if [ -f "stage/lib/$name" ] && [[ "$dependency" != @rpath/* ]]; then
+                install_name_tool -change "$dependency" "@rpath/$name" "$binary" || true
+              fi
+            done < <(otool -L "$binary" | tail -n +2 | awk '{print $1}')
+          done
+
+      - name: Bundle LLVM runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force stage/bin | Out-Null
+          foreach ($tool in @("clang++.exe", "clang.exe", "lld-link.exe")) {
+            $toolPath = Join-Path $env:SWAN_LLVM_BIN $tool
+            if (-not (Test-Path $toolPath)) { throw "Required bundled linker tool missing: $tool" }
+            Copy-Item $toolPath stage/bin/
+          }
+          $dlls = Get-ChildItem $env:SWAN_LLVM_BIN -Filter '*.dll' -File
+          if ($dlls) { Copy-Item $dlls.FullName stage/bin/ }
+          $licenseDir = "stage/third-party-licenses"
+          New-Item -ItemType Directory -Force $licenseDir | Out-Null
+          $zlibLicense = "$env:SWAN_VCPKG_ROOT/packages/zlib_x64-windows-static-release/share/zlib/copyright"
+          $xmlLicense = "$env:SWAN_VCPKG_ROOT/packages/libxml2_x64-windows-static-release/share/libxml2/copyright"
+          if (Test-Path $zlibLicense) { Copy-Item $zlibLicense "$licenseDir/zlib.txt" }
+          if (Test-Path $xmlLicense) { Copy-Item $xmlLicense "$licenseDir/libxml2.txt" }
+
+      - name: Verify relocatable compiler package
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo_root="$PWD"
+          test -d stage/share/swan/stdlib
+          compgen -G "stage/lib/*swan_runtime*" >/dev/null || {
+            echo "Swan runtime library missing from release package" >&2
+            exit 1
+          }
+          compgen -G "stage/lib/*swan_ui_runtime*" >/dev/null || {
+            echo "SwanUI runtime library missing from release package" >&2
+            exit 1
+          }
+          smoke_dir="$(mktemp -d)"
+          restore_smoke() {
+            if [[ -d "$smoke_dir/package" ]]; then mv "$smoke_dir/package" "$repo_root/stage"; fi
+            if [[ -d "$repo_root/stdlib.release-smoke-hidden" ]]; then mv "$repo_root/stdlib.release-smoke-hidden" "$repo_root/stdlib"; fi
+            rm -rf "$smoke_dir"
+          }
+          trap restore_smoke EXIT
+          # Remove build-tree fallbacks so only the extracted package can satisfy lookups.
+          mv "$repo_root/stage" "$smoke_dir/package"
+          mv "$repo_root/stdlib" "$repo_root/stdlib.release-smoke-hidden"
+          stage_root="$smoke_dir/package"
+          cp "$repo_root/examples/std_sort.swan" "$smoke_dir/"
+          cd "$smoke_dir"
+          if [[ "$RUNNER_OS" == "Linux" ]]; then export SWAN_CXX=clang++-20; fi
+          if [[ "$RUNNER_OS" == "macOS" ]]; then export SWAN_CXX=/usr/bin/clang++; fi
+          export PATH="$stage_root/bin:$PATH"
+          swanc --version
+          swanc std_sort.swan -o std_sort-program
+          ./std_sort-program
+          swanc -c std_sort.swan -o std_sort.o
+          test -s std_sort.o
+      - name: Create Linux/macOS archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          archive="swanc-${{ matrix.name }}.tar.gz"
+          tar -C stage -czf "$archive" .
+          sha256sum "$archive" > "$archive.sha256"
+          mkdir -p dist
+          mv "$archive" "$archive.sha256" dist/
+
+      - name: Create Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path stage/* -DestinationPath "swanc-${{ matrix.name }}.zip"
+          $hash = (Get-FileHash "swanc-${{ matrix.name }}.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  swanc-${{ matrix.name }}.zip" | Set-Content "swanc-${{ matrix.name }}.zip.sha256"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Move-Item "swanc-${{ matrix.name }}.zip" dist/
+          Move-Item "swanc-${{ matrix.name }}.zip.sha256" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swanc-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: swanc-*
+          merge-multiple: true
+      - name: Generate combined checksums
+        run: |
+          cd release-assets
+          sha256sum swanc-*.tar.gz swanc-*.zip > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ## Swan compiler binaries
+
+            This release contains the `swanc` compiler and the Swan standard library for:
+
+            - Linux x86_64 (`.tar.gz`)
+            - Windows x86_64 (`.zip`)
+            - macOS Intel x86_64 (`.tar.gz`)
+            - macOS Apple Silicon arm64 (`.tar.gz`)
+
+            LLVM runtime libraries are bundled with the compiler packages; installing LLVM separately is not required. The archives also include the Swan runtime libraries, standard library, and third-party license notices.
+
+            **Platform requirements:** native executable linking still uses the host platform C++ toolchain and system SDK/libraries. On Windows this means the supported MSVC/Windows SDK environment; on macOS, Xcode Command Line Tools; on Linux, a compatible C++ linker driver and system development libraries.
+
+            Each archive includes a SHA-256 checksum file. `SHA256SUMS.txt` contains checksums for all platform archives.
+          files: |
+            release-assets/*
