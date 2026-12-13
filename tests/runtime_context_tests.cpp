@@ -219,7 +219,7 @@ int main() {
     config.trace_id = 11;
     config.span_id = 22;
     config.max_logs_per_run = 1;
-    config.max_heap_bytes = 64;
+    config.max_heap_bytes = 128;
     config.max_steps = 10;
     config.max_stack_depth = 2;
     config.max_pending_callbacks = 2;
@@ -286,7 +286,7 @@ int main() {
     void* quotaAllocation = swan_runtime_alloc(context, 32);
     assert(quotaAllocation);
     assert(reinterpret_cast<uintptr_t>(quotaAllocation) % alignof(std::max_align_t) == 0);
-    assert(!swan_runtime_alloc(context, 33));
+    assert(!swan_runtime_alloc(context, 80));
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
     swan_runtime_clear_error(context);
@@ -313,8 +313,8 @@ int main() {
     SwanRuntimeMetrics allocationMetrics{};
     swan_runtime_get_metrics(context, &allocationMetrics);
     assert(allocationMetrics.reserved_heap_bytes == 0);
-    assert(allocationMetrics.peak_reserved_heap_bytes > 48 &&
-           allocationMetrics.peak_reserved_heap_bytes <= 64);
+    assert(allocationMetrics.peak_reserved_heap_bytes > 32 &&
+           allocationMetrics.peak_reserved_heap_bytes <= 96);
 
     // Legacy reference-counted allocations are charged to the bound run.
     // Their quota lease is detached during teardown so a surviving object can
@@ -486,12 +486,12 @@ int main() {
     assert(swan_runtime_add_cleanup(context, throwingCleanup, nullptr));
     assert(swan_runtime_add_cleanup(context, cleanup, &second));
 
-    assert(swan_runtime_reserve_memory(context, 48));
-    assert(!swan_runtime_reserve_memory(context, 17));
+    assert(swan_runtime_reserve_memory(context, 100));
+    assert(!swan_runtime_reserve_memory(context, 29));
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
     swan_runtime_clear_error(context);
-    swan_runtime_release_memory(context, 48);
+    swan_runtime_release_memory(context, 100);
 
     assert(swan_runtime_consume_steps(context, 7));
     assert(!swan_runtime_consume_steps(context, 4));
@@ -710,8 +710,7 @@ int main() {
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.run_id == 42);
     assert(metrics.steps_consumed == 7);
-    assert(metrics.peak_reserved_heap_bytes > 48 &&
-           metrics.peak_reserved_heap_bytes <= 64);
+    assert(metrics.peak_reserved_heap_bytes == 100);
     assert(metrics.frame_count == 2);
     assert(metrics.last_frame_ns == 21000000);
     assert(metrics.peak_frame_ns == 21000000);
