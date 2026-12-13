@@ -21,13 +21,8 @@ else()
     find_package(LLVM CONFIG REQUIRED)
 endif()
 add_definitions(${LLVM_DEFINITIONS})
-# Prefer LLVM's monolithic shared runtime where supported so release archives
-# can bundle one runtime. LLVM's MSVC distribution uses static component libs.
-if(WIN32)
-    set(LLVM_LINK_LLVM_DYLIB OFF)
-else()
-    set(LLVM_LINK_LLVM_DYLIB ON)
-endif()
+# Swan release binaries dynamically link LLVM. Users install LLVM separately.
+set(LLVM_LINK_LLVM_DYLIB ON)
 llvm_map_components_to_libnames(SWAN_LLVM_LIBS Core Support Analysis Passes native)
 
 # The compiler implementation is C++17. Use the host toolchain to build swanc;
@@ -321,9 +316,9 @@ install(FILES README.md LEARNING_GUIDE.md docs/binary-releases.md
 
 # Relocatable runtime lookup for extracted release archives.
 if(APPLE)
-    set_target_properties(swanc PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
+    set_target_properties(swanc PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR};${LLVM_LIBRARY_DIRS}")
 elseif(UNIX)
-    set_target_properties(swanc PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+    set_target_properties(swanc PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR};${LLVM_LIBRARY_DIRS}")
 endif()
 
 # SIL optimizer is independently buildable and testable.
