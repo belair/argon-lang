@@ -760,7 +760,12 @@ extern "C" void swan_runtime_release_memory(SwanRuntimeContext* context, uint64_
 }
 
 extern "C" int32_t swan_runtime_has_capability(SwanRuntimeContext* context, uint64_t capability) {
-    return context && capability && (context->config.capabilities & capability) == capability;
+    constexpr uint64_t knownCapabilities =
+        SWAN_CAPABILITY_FILESYSTEM | SWAN_CAPABILITY_NETWORK |
+        SWAN_CAPABILITY_ENVIRONMENT | SWAN_CAPABILITY_PROCESS |
+        SWAN_CAPABILITY_UI;
+    return context && capability && (capability & ~knownCapabilities) == 0 &&
+           (context->config.capabilities & capability) == capability;
 }
 extern "C" int32_t swan_runtime_require_capability(SwanRuntimeContext* context, uint64_t capability) {
     if (swan_runtime_has_capability(context, capability)) return 1;
