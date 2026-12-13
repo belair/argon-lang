@@ -197,21 +197,15 @@ void updatePeak(std::atomic<std::uint64_t>& peak, std::uint64_t value) {
                                        std::memory_order_relaxed)) {}
 }
 
-void reportAllocationFailure(SwanRuntimeContext* context, const char* message) {
+void reportAllocationFailure(SwanRuntimeContext* context, const char* message,
+                             int32_t kind = SWAN_RUNTIME_ERROR_HOST) {
     // Call only while the caller holds a registered task lifetime.
-    if (context)
-        swan_runtime_set_error(context, SWAN_RUNTIME_ERROR_HOST, message, 0, 0);
+    if (context) swan_runtime_set_error(context, kind, message, 0, 0);
 }
 
 } // namespace
 
 extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(void*)) {
-    if (requestedSize > std::numeric_limits<std::size_t>::max() ||
-        requestedSize > std::numeric_limits<std::size_t>::max() - sizeof(ObjectHeader)) {
-        allocationFailures.fetch_add(1, std::memory_order_relaxed);
-        return nullptr;
-    }
-
     // Legacy managed allocations participate in the active run's heap quota.
     // One context cleanup detaches only currently live leases, avoiding a
     // cleanup-closure allocation for every object created during the run.
@@ -224,6 +218,18 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
             return nullptr;
         }
         taskEntered = true;
+    }
+    if (requestedSize > std::numeric_limits<std::size_t>::max() ||
+        requestedSize > std::numeric_limits<std::size_t>::max() - sizeof(ObjectHeader)) {
+        if (taskEntered) {
+            reportAllocationFailure(context, "Managed allocation size overflow",
+                                    SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+            swan_runtime_task_leave(context);
+        }
+        allocationFailures.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (context) {
         if (!swan_runtime_reserve_memory(context, requestedSize)) {
             swan_runtime_task_leave(context);
             allocationFailures.fetch_add(1, std::memory_order_relaxed);
