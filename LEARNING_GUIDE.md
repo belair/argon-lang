@@ -249,8 +249,10 @@ fn singlePrecision(value f32) -> f32
     return value
 ```
 
-Use matching widths at call sites and across assignments; implicit narrowing and
-mixed signed/unsigned arithmetic are not general-purpose conversion mechanisms.
+Use matching widths at call sites, across assignments, and for arithmetic operands.
+The semantic checker rejects mixed integer widths and signed/unsigned arithmetic
+rather than silently choosing a default type. Implicit narrowing is not a general-
+purpose conversion mechanism.
 
 ### Arrays, tuples, tasks, and function types
 
