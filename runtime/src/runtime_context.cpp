@@ -681,9 +681,14 @@ extern "C" void swan_runtime_clear_error(SwanRuntimeContext* context) {
 }
 
 extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes) {
-    if (!context || bytes > static_cast<uint64_t>(
-        std::numeric_limits<size_t>::max() - sizeof(RuntimeAllocationHeader)) ||
-        !swan_runtime_task_enter(context)) return nullptr;
+    if (!context || !swan_runtime_task_enter(context)) return nullptr;
+    if (bytes > static_cast<uint64_t>(
+            std::numeric_limits<size_t>::max() - sizeof(RuntimeAllocationHeader))) {
+        setError(context, SWAN_RUNTIME_ERROR_MEMORY_LIMIT,
+                 "Runtime allocation size overflow", 0, 0);
+        swan_runtime_task_leave(context);
+        return nullptr;
+    }
     void* result = nullptr;
     if (swan_runtime_reserve_memory(context, bytes)) {
         const size_t total = sizeof(RuntimeAllocationHeader) + static_cast<size_t>(bytes);
