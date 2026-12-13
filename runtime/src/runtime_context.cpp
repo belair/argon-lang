@@ -487,8 +487,9 @@ extern "C" int32_t swan_runtime_require_capability(SwanRuntimeContext* context, 
 
 extern "C" int32_t swan_runtime_enqueue(SwanRuntimeContext* context,
     SwanRuntimeCallback callback, void* userData) {
-    if (!context || !callback || context->destroying.load(std::memory_order_acquire) ||
-        !swan_runtime_check(context)) return 0;
+    if (!context || !callback) return 0;
+    RuntimeTaskGuard task(context);
+    if (!task.active) return 0;
     try {
         bool full = false;
         {
