@@ -1,4 +1,5 @@
 #include "swan/ui.h"
+#include "swan/runtime.h"
 
 #include <algorithm>
 #include <cmath>
@@ -60,7 +61,14 @@ struct Context {
 std::unordered_map<swan_ui_handle, std::unique_ptr<Context>> contexts;
 swan_ui_handle nextContext{1};
 
+bool uiCapabilityAllowed() {
+    SwanRuntimeContext* runtimeContext = swan_runtime_current();
+    return !runtimeContext ||
+        swan_runtime_require_capability(runtimeContext, SWAN_CAPABILITY_UI);
+}
+
 Context *get(swan_ui_handle id) {
+    if (!uiCapabilityAllowed()) return nullptr;
     auto it = contexts.find(id);
     return it == contexts.end() ? nullptr : it->second.get();
 }
@@ -236,11 +244,15 @@ View *hit(Context *c, View &v,float x,float y,
 }
 extern "C" {
 swan_ui_handle swan_ui_create(void) {
+    if (!uiCapabilityAllowed()) return 0;
     const auto id=nextContext++;
     contexts.emplace(id,std::make_unique<Context>());
     return id;
 }
-void swan_ui_destroy(swan_ui_handle id) { contexts.erase(id); }
+void swan_ui_destroy(swan_ui_handle id) {
+    if (!uiCapabilityAllowed()) return;
+    contexts.erase(id);
+}
 swan_ui_handle swan_ui_view_create(swan_ui_handle id,int64_t kind) {
     Context *c=get(id);
     if (!c || kind<SWAN_UI_VIEW || kind>SWAN_UI_PATH) return 0;
