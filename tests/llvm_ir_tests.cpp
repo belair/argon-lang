@@ -1,6 +1,7 @@
 #include "swanc/llvm/LLVMIR.hpp"
 #include "swanc/pipeline/Stages.hpp"
-#include <algorithm>\n#include <cassert>
+#include <algorithm>
+#include <cassert>
 #include <filesystem>
 #include <iostream>
 #include <utility>
