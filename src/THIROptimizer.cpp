@@ -891,8 +891,8 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
             const hir::Node& rhsSource =
                 module.source.nodes[static_cast<std::size_t>(node.right) - 1];
             const bool sameStableVariable =
-                lhsSource.kind == hir::NodeKind::Variable &&
-                rhsSource.kind == hir::NodeKind::Variable &&
+                lhsSource.kind == hir::NodeKind::Identifier &&
+                rhsSource.kind == hir::NodeKind::Identifier &&
                 lhs.hasSymbol && rhs.hasSymbol && lhs.symbol == rhs.symbol &&
                 lhs.hasType && rhs.hasType &&
                 lhs.type.category == rhs.type.category &&
