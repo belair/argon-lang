@@ -116,6 +116,17 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
     }
     context->errors.fetch_add(1, std::memory_order_relaxed);
 }
+
+struct RuntimeTaskGuard {
+    explicit RuntimeTaskGuard(SwanRuntimeContext* value) : context(value) {
+        active = context && swan_runtime_task_enter(context);
+    }
+    ~RuntimeTaskGuard() {
+        if (active) swan_runtime_task_leave(context);
+    }
+    SwanRuntimeContext* context;
+    bool active{false};
+};
 }
 
 extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* config) {
@@ -500,8 +511,10 @@ extern "C" int32_t swan_runtime_enqueue(SwanRuntimeContext* context,
 
 extern "C" uint64_t swan_runtime_drain(SwanRuntimeContext* context, uint64_t maximum) {
     if (!context || context->owner != std::this_thread::get_id()) return 0;
+    RuntimeTaskGuard task(context);
+    if (!task.active) return 0;
     uint64_t count = 0;
-    while (!maximum || count < maximum) {
+    while ((!maximum || count < maximum) && swan_runtime_check(context)) {
         CallbackEntry entry{};
         {
             std::lock_guard<std::mutex> lock(context->mutex);
@@ -537,6 +550,8 @@ extern "C" void swan_runtime_set_trace_context(SwanRuntimeContext* context,
 extern "C" void swan_runtime_log_at(SwanRuntimeContext* context, int32_t level, const char* message,
     const char* fileName, uint32_t line, uint32_t column) {
     if (!context || !message) return;
+    RuntimeTaskGuard task(context);
+    if (!task.active) return;
     uint64_t emitted = context->logsEmitted.load(std::memory_order_relaxed);
     for (;;) {
         if (context->config.max_logs_per_run && emitted >= context->config.max_logs_per_run) {
