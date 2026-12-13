@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <string>
+#include <thread>
 
 static int renderedRects=0, renderedTexts=0, renderedImages=0, renderedCircles=0, renderedGradients=0, renderedLines=0;
 static void fillRect(void*,float,float,float,float,uint32_t,float,float,float,float){++renderedRects;}
@@ -15,6 +16,14 @@ static void drawLine(void*,float,float,float,float,float,uint32_t,float,float,fl
 int main() {
     const auto context=swan_ui_create();
     assert(context!=0);
+    bool rejectedCrossThreadAccess = false;
+    std::thread wrongThread([&] {
+        rejectedCrossThreadAccess =
+            swan_ui_view_create(context, SWAN_UI_VIEW) == 0;
+        swan_ui_destroy(context);
+    });
+    wrongThread.join();
+    assert(rejectedCrossThreadAccess);
     const auto root=swan_ui_view_create(context,SWAN_UI_VSTACK);
     const auto title=swan_ui_view_create(context,SWAN_UI_TEXT);
     const auto button=swan_ui_view_create(context,SWAN_UI_BUTTON);
