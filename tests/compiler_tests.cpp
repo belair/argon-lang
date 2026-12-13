@@ -30,6 +30,10 @@ int main() {
     assert(valid.statistics.thirNodeCount == valid.thirModule.nodes.size());
     assert(valid.thirModule.root == valid.hirModule.root);
     assert(valid.thirModule.nodes.size() == valid.hirModule.nodes.size());
+    assert(valid.thirModule.functions.size() == 1);
+    assert(valid.thirModule.functions.front().entryBlock == 1);
+    assert(valid.thirModule.functions.front().blocks.size() == 1);
+    assert(valid.thirModule.functions.front().blocks.front().statements.size() == 1);
     bool hasTypedFunction = false;
     for (const auto& node : valid.thirModule.nodes) {
         if (node.hasSymbol) hasTypedFunction = true;
@@ -37,7 +41,30 @@ int main() {
     assert(hasTypedFunction);
     assert(valid.hirModule.root != argonc::hir::InvalidNode);
     assert(argonc::hir::Verifier::verify(valid.hirModule).empty());
-    assert(valid.statistics.functionCount > 0);
+    const auto flowCompilation = compiler.compile(
+        "fn choose(value Int) -> Int\n"
+        "    if value > 0\n"
+        "        return value\n"
+        "    else\n"
+        "        return 0\n"
+        "fn main() -> Int\n"
+        "    return choose(2)\n",
+        "thir-flow.argon");
+    assert(flowCompilation.ok());
+    assert(flowCompilation.thirModule.functions.size() == 2);
+    bool sawConditionalFlow = false;
+    std::size_t flowReturnCount = 0;
+    for (const auto& function : flowCompilation.thirModule.functions) {
+        for (const auto& block : function.blocks) {
+            sawConditionalFlow |=
+                block.terminator.kind == argonc::thir::FlowTerminatorKind::Conditional;
+            flowReturnCount +=
+                block.terminator.kind == argonc::thir::FlowTerminatorKind::Return ? 1 : 0;
+        }
+    }
+    assert(sawConditionalFlow);
+    assert(flowReturnCount == 2);
+    assert(flowCompilation.statistics.functionCount > 0);
     assert(valid.statistics.hirOptimization.passesExecuted == 1);
     assert(valid.statistics.silDemandedValueCount > 0);
     assert(valid.statistics.silDemandReachableBlockCount > 0);
