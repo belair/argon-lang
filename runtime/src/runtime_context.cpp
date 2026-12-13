@@ -78,6 +78,11 @@ bool isLiveGeneration(SwanRuntimeContext* context, uint64_t generation) {
     return found != registry.live.end() && found->second == generation;
 }
 
+bool isCapabilityWhitespace(char value) {
+    return value == ' ' || value == '\t' || value == '\r' ||
+           value == '\n' || value == '\f' || value == '\v';
+}
+
 uint64_t runtimeCapabilitiesFromEnvironment() {
     const char* configured = std::getenv("SWAN_RUNTIME_CAPABILITIES");
     if (!configured) return 0;
@@ -88,9 +93,9 @@ uint64_t runtimeCapabilitiesFromEnvironment() {
         const std::size_t end = input.find(',', start);
         std::string_view token = input.substr(
             start, end == std::string_view::npos ? input.size() - start : end - start);
-        while (!token.empty() && (token.front() == ' ' || token.front() == '\t'))
+        while (!token.empty() && isCapabilityWhitespace(token.front()))
             token.remove_prefix(1);
-        while (!token.empty() && (token.back() == ' ' || token.back() == '\t'))
+        while (!token.empty() && isCapabilityWhitespace(token.back()))
             token.remove_suffix(1);
         if (token == "filesystem") capabilities |= SWAN_CAPABILITY_FILESYSTEM;
         else if (token == "network") capabilities |= SWAN_CAPABILITY_NETWORK;
