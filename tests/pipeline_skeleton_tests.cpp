@@ -1933,6 +1933,7 @@ let value = "ok"
     genericFunctionNode.kind = hir::NodeKind::Function;
     genericFunctionNode.name = "identity";
     genericFunctionNode.genericParameters.push_back({"T", {}});
+    genericFunctionNode.genericParameters.push_back({"U", {}});
     hir::Node genericCallOne;
     genericCallOne.id = 3;
     genericCallOne.kind = hir::NodeKind::Call;
@@ -1949,11 +1950,13 @@ let value = "ok"
     thir::TypedNode typedGenericCallOne{3};
     typedGenericCallOne.hasSymbol = true;
     typedGenericCallOne.symbol = 42;
+    typedGenericCallOne.genericTypeArguments.push_back({"U", "Bool"});
     typedGenericCallOne.genericTypeArguments.push_back({"T", "Int"});
     thir::TypedNode typedGenericCallTwo{4};
     typedGenericCallTwo.hasSymbol = true;
     typedGenericCallTwo.symbol = 42;
     typedGenericCallTwo.genericTypeArguments.push_back({"T", "Int"});
+    typedGenericCallTwo.genericTypeArguments.push_back({"U", "Bool"});
     genericTHIR.nodes = {
         typedRoot, typedGenericFunction, typedGenericCallOne, typedGenericCallTwo
     };
@@ -1962,11 +1965,21 @@ let value = "ok"
     assert(genericPlan.callSites.size() == 2);
     assert(genericPlan.uniqueSpecializations == 1);
     assert(genericPlan.callSites.front().genericFunction == 42);
-    assert(genericPlan.callSites.front().typeArguments.front().second == "Int");
+    assert(genericPlan.callSites.front().typeArguments.size() == 2);
+    assert(genericPlan.callSites.front().typeArguments[0].first == "T");
+    assert(genericPlan.callSites.front().typeArguments[0].second == "Int");
+    assert(genericPlan.callSites.front().typeArguments[1].first == "U");
+    assert(genericPlan.callSites.front().typeArguments[1].second == "Bool");
 
     auto invalidGenericTHIR = genericTHIR;
     invalidGenericTHIR.nodes[2].genericTypeArguments.front().second = "unknown";
     assert(!thir::Monomorphizer::collect(invalidGenericTHIR).ok());
+
+    auto duplicateGenericArgument = genericTHIR;
+    duplicateGenericArgument.nodes[2].genericTypeArguments = {
+        {"T", "Int"}, {"T", "Bool"}
+    };
+    assert(!thir::Monomorphizer::collect(duplicateGenericArgument).ok());
 
     driver::PassManager manager;
     manager.add(&hir::Lowering::run);
