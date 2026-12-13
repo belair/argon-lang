@@ -18,8 +18,10 @@ void callback(void*) { ++callbackCount; }
 void throwingCallback(void*) { ++callbackThrows; throw 1; }
 uint64_t fakeTime = 100;
 uint64_t clock(void*) { return fakeTime; }
-uint64_t loggedRun = 0;
-void logHandler(void*, int32_t, const char*, uint64_t run) { loggedRun = run; }
+uint64_t loggedRun = 0, loggedTrace = 0, loggedSpan = 0;
+void logHandler(void*, int32_t, const char*, uint64_t run, uint64_t trace, uint64_t span) {
+    loggedRun = run; loggedTrace = trace; loggedSpan = span;
+}
 std::atomic<int> debugCalls{0};
 void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 }
@@ -27,6 +29,9 @@ void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 int main() {
     SwanRuntimeConfig config{};
     config.run_id = 42;
+    config.trace_id = 11;
+    config.span_id = 22;
+    config.max_logs_per_run = 1;
     config.max_heap_bytes = 64;
     config.max_steps = 10;
     config.max_stack_depth = 2;
@@ -99,8 +104,10 @@ int main() {
     swan_runtime_clear_error(context);
 
     swan_runtime_set_log_handler(context, logHandler, nullptr);
+    swan_runtime_set_trace_context(context, 33, 44);
     swan_runtime_log(context, 2, "test");
-    assert(loggedRun == 42);
+    swan_runtime_log(context, 2, "sampled out");
+    assert(loggedRun == 42 && loggedTrace == 33 && loggedSpan == 44);
 
     swan_runtime_set_debugger_hook(context, debugHook, nullptr);
     swan_runtime_request_pause(context);
@@ -185,6 +192,8 @@ int main() {
     assert(metrics.frame_count == 2);
     assert(metrics.last_frame_ns == 21000000);
     assert(metrics.peak_frame_ns == 21000000);
+    assert(metrics.logs_emitted == 1);
+    assert(metrics.logs_dropped == 1);
     swan_runtime_cancel(context);
     assert(swan_runtime_is_cancelled(context));
     swan_runtime_destroy(context);
