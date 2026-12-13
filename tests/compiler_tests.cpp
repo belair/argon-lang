@@ -190,7 +190,8 @@ int main() {
     {
         const std::string typedSource =
             "fn main()\n"
-            "    let value int = 1\n";
+            "    let value int = 1\n"
+            "    let result = value + 2\n";
         argonc::ast::Arena arena;
         argonc::ast::ArenaScope arenaScope(arena);
         argonc::Lexer lexer(typedSource, "thir-verifier.argon");
@@ -246,6 +247,51 @@ int main() {
         const auto typeErrors =
             argonc::thir::Verifier::verify(inconsistentType, analyzed.model);
         assert(!typeErrors.empty());
+
+        auto inconsistentOperands = typed.module;
+        bool changedOperands = false;
+        for (auto& node : inconsistentOperands.nodes) {
+            const auto* source = inconsistentOperands.source.get(node.id);
+            if (source && source->kind == argonc::hir::NodeKind::Binary) {
+                node.operands.clear();
+                changedOperands = true;
+                break;
+            }
+        }
+        assert(changedOperands);
+        const auto operandErrors =
+            argonc::thir::Verifier::verify(inconsistentOperands, analyzed.model);
+        assert(!operandErrors.empty());
+
+        auto inconsistentOperator = typed.module;
+        bool changedOperator = false;
+        for (auto& node : inconsistentOperator.nodes) {
+            const auto* source = inconsistentOperator.source.get(node.id);
+            if (source && source->kind == argonc::hir::NodeKind::Binary) {
+                node.operation = "-";
+                changedOperator = true;
+                break;
+            }
+        }
+        assert(changedOperator);
+        const auto operatorErrors =
+            argonc::thir::Verifier::verify(inconsistentOperator, analyzed.model);
+        assert(!operatorErrors.empty());
+
+        auto inconsistentLiteral = typed.module;
+        bool changedLiteral = false;
+        for (auto& node : inconsistentLiteral.nodes) {
+            const auto* source = inconsistentLiteral.source.get(node.id);
+            if (source && source->kind == argonc::hir::NodeKind::Integer) {
+                node.literal = "999";
+                changedLiteral = true;
+                break;
+            }
+        }
+        assert(changedLiteral);
+        const auto literalErrors =
+            argonc::thir::Verifier::verify(inconsistentLiteral, analyzed.model);
+        assert(!literalErrors.empty());
     }
 
     // Generic substitution metadata must be unique and complete in THIR.
