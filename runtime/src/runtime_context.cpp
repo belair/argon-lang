@@ -13,6 +13,7 @@
 #include <mutex>
 #include <new>
 #include <thread>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -45,6 +46,31 @@ void copyText(char (&destination)[N], const char* source) {
 namespace {
 thread_local SwanRuntimeContext* currentRuntimeContext = nullptr;
 thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
+
+uint64_t runtimeCapabilitiesFromEnvironment() {
+    const char* configured = std::getenv("SWAN_RUNTIME_CAPABILITIES");
+    if (!configured) return 0;
+    const std::string_view input(configured);
+    uint64_t capabilities = 0;
+    std::size_t start = 0;
+    while (start <= input.size()) {
+        const std::size_t end = input.find(',', start);
+        std::string_view token = input.substr(
+            start, end == std::string_view::npos ? input.size() - start : end - start);
+        while (!token.empty() && (token.front() == ' ' || token.front() == '\\t'))
+            token.remove_prefix(1);
+        while (!token.empty() && (token.back() == ' ' || token.back() == '\\t'))
+            token.remove_suffix(1);
+        if (token == "filesystem") capabilities |= SWAN_CAPABILITY_FILESYSTEM;
+        else if (token == "network") capabilities |= SWAN_CAPABILITY_NETWORK;
+        else if (token == "environment") capabilities |= SWAN_CAPABILITY_ENVIRONMENT;
+        else if (token == "process") capabilities |= SWAN_CAPABILITY_PROCESS;
+        else if (token == "ui") capabilities |= SWAN_CAPABILITY_UI;
+        if (end == std::string_view::npos) break;
+        start = end + 1;
+    }
+    return capabilities;
+}
 }
 
 struct SwanRuntimeContext {
@@ -233,7 +259,9 @@ extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter_with_capabiliti
         return generatedMainOwnedContext;
     }
     SwanRuntimeConfig config{};
-    config.capabilities = capabilities;
+    // Environment grants are supplied by the host launcher. An unset or
+    // empty variable preserves the runtime's default-deny capability policy.
+    config.capabilities = capabilities | runtimeCapabilitiesFromEnvironment();
     generatedMainOwnedContext = swan_runtime_create(&config);
     if (generatedMainOwnedContext)
         currentRuntimeContext = generatedMainOwnedContext;
