@@ -547,6 +547,16 @@ int main() {
     assert(generated.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
     assert(generated.source.find("swan_runtime_generated_main_enter_with_capabilities(0ULL)") != std::string::npos);
     assert(generated.source.find("swan_runtime_check(swan_execution_context)") != std::string::npos);
+    assert(generated.source.find(
+        "if (!swan_runtime_task_enter(swan_execution_context))") != std::string::npos);
+    assert(generated.source.find(
+        "if (swan_main_task_active) swan_runtime_task_leave(swan_execution_context)") !=
+        std::string::npos);
+    const auto mainStatusCheck =
+        generated.source.find("swan_runtime_check(swan_execution_context)");
+    const auto mainTaskLeave =
+        generated.source.find("swan_runtime_task_leave(swan_execution_context)", mainStatusCheck);
+    assert(mainTaskLeave != std::string::npos && mainTaskLeave > mainStatusCheck);
     assert(generated.source.find("swan_exit_code = 70") != std::string::npos);
     assert(generated.source.find("struct swan_env_60") != std::string::npos);
     assert(generated.source.find("->capture_0") != std::string::npos);
