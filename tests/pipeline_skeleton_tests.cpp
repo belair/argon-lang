@@ -2071,20 +2071,29 @@ let value = "ok"
     mir::Function widthFunction;
     widthFunction.name = "scalar_widths";
     widthFunction.returnType = {ir::TypeKind::Void, "void"};
-    widthFunction.nextLocal = 7;
+    widthFunction.nextLocal = 8;
     widthFunction.locals = {
         {1, "small_signed", {ir::TypeKind::Int, "i8"}},
         {2, "small_unsigned", {ir::TypeKind::Int, "u16"}},
         {3, "wide_signed", {ir::TypeKind::Int, "i32"}},
         {4, "wide_unsigned", {ir::TypeKind::Int, "u64"}},
         {5, "single_precision", {ir::TypeKind::Float, "f32"}},
-        {6, "double_precision", {ir::TypeKind::Float, "f64"}}
+        {6, "double_precision", {ir::TypeKind::Float, "f64"}},
+        {7, "pair", {ir::TypeKind::Aggregate, "Pair"}}
     };
     mir::BasicBlock widthBlock;
     widthBlock.id = 1;
     widthBlock.name = "entry";
     widthBlock.terminator.kind = mir::TerminatorKind::Return;
     widthFunction.blocks.push_back(std::move(widthBlock));
+    ir::TypeDeclaration pairType;
+    pairType.name = "Pair";
+    pairType.kind = "struct";
+    pairType.members = {
+        {ir::InvalidSymbol, "small", {ir::TypeKind::Int, "i8"}},
+        {ir::InvalidSymbol, "wide", {ir::TypeKind::Int, "i64"}}
+    };
+    widthModule.types.push_back(std::move(pairType));
     widthModule.functions.push_back(std::move(widthFunction));
     const auto widthPlan = cmm::Pipeline::run(widthModule);
     assert(widthPlan.ok());
@@ -2095,4 +2104,5 @@ let value = "ok"
     assert(widthFacts[3].size == 8 && widthFacts[3].alignment == 8);
     assert(widthFacts[4].size == 4 && widthFacts[4].alignment == 4);
     assert(widthFacts[5].size == 8 && widthFacts[5].alignment == 8);
+    assert(widthFacts[6].size == 16 && widthFacts[6].alignment == 8);
 }
