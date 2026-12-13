@@ -1450,6 +1450,18 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
         if (stage.state != pipeline::StageState::Failed)
             targetFunction->blocks = std::move(loweredBlocks);
     }
+    for (const auto& sourceFunction : target.functions) {
+        if (sourceFunction.external) continue;
+        const auto found = std::find_if(optimized.functions.begin(), optimized.functions.end(),
+            [&](const Function& function) {
+                return function.symbol == sourceFunction.symbol;
+            });
+        if (found == optimized.functions.end()) {
+            stage.state = pipeline::StageState::Failed;
+            stage.diagnostics.push_back("defined IR function is missing from optimized SIL: " +
+                                         sourceFunction.name);
+        }
+    }
     if (stage.state != pipeline::StageState::Failed)
         stage.state = pipeline::StageState::Implemented;
     return stage;
