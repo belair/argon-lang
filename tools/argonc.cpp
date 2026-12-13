@@ -12,6 +12,17 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <llvm/Config/llvm-config.h>
 #if __has_include(<llvm/TargetParser/Triple.h>)
 #include <llvm/TargetParser/Triple.h>
@@ -105,17 +116,47 @@ argonc::ir::OptimizationLevel irOptimizationLevel(unsigned level) {
     return argonc::ir::OptimizationLevel::Aggressive;
 }
 
-std::string findRuntimeLibrary(const char* executablePath) {
+std::filesystem::path resolveExecutablePath(const char* fallback) {
+#ifdef _WIN32
+    std::vector<wchar_t> buffer(32768);
+    const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length > 0 && length < buffer.size())
+        return std::filesystem::path(std::wstring(buffer.data(), length));
+#elif defined(__APPLE__)
+    std::uint32_t size = 0;
+    (void)_NSGetExecutablePath(nullptr, &size);
+    if (size > 0) {
+        std::vector<char> buffer(size);
+        if (_NSGetExecutablePath(buffer.data(), &size) == 0) {
+            std::error_code error;
+            auto resolved = std::filesystem::weakly_canonical(buffer.data(), error);
+            if (!error) return resolved;
+            return std::filesystem::path(buffer.data());
+        }
+    }
+#else
+    std::vector<char> buffer(4096);
+    const auto length = readlink("/proc/self/exe", buffer.data(), buffer.size());
+    if (length > 0 && static_cast<std::size_t>(length) < buffer.size())
+        return std::filesystem::path(std::string(buffer.data(), static_cast<std::size_t>(length)));
+#endif
+    if (fallback && *fallback) {
+        std::error_code error;
+        auto resolved = std::filesystem::absolute(fallback, error);
+        if (!error) return resolved.lexically_normal();
+    }
+    return {};
+}
+std::string findRuntimeLibrary(const std::filesystem::path& executablePath) {
     std::vector<std::filesystem::path> candidates;
     if (const char* configured = std::getenv("ARGON_RUNTIME_LIBRARY"))
         if (*configured) candidates.emplace_back(configured);
     // Prefer the relocatable package layout over build-tree and configure-time
     // absolute paths, otherwise a developer checkout can mask packaging bugs.
 #ifdef ARGON_RUNTIME_LIBRARY_FILENAME
-    if (executablePath && *executablePath) {
-        std::error_code executableError;
-        const auto executable = std::filesystem::absolute(executablePath, executableError);
-        if (!executableError) {
+    if (!executablePath.empty()) {
+        const auto& executable = executablePath;
+        if (!executable.empty()) {
 #ifdef ARGON_INSTALL_LIBDIR
             candidates.push_back(executable.parent_path().parent_path() /
                 ARGON_INSTALL_LIBDIR / ARGON_RUNTIME_LIBRARY_FILENAME);
@@ -137,15 +178,14 @@ std::string findRuntimeLibrary(const char* executablePath) {
     return {};
 }
 
-std::string findUiRuntimeLibrary(const char* executablePath) {
+std::string findUiRuntimeLibrary(const std::filesystem::path& executablePath) {
     std::vector<std::filesystem::path> candidates;
     if (const char* configured = std::getenv("ARGON_UI_RUNTIME_LIBRARY"))
         if (*configured) candidates.emplace_back(configured);
 #ifdef ARGON_UI_RUNTIME_LIBRARY_FILENAME
-    if (executablePath && *executablePath) {
-        std::error_code executableError;
-        const auto executable = std::filesystem::absolute(executablePath, executableError);
-        if (!executableError) {
+    if (!executablePath.empty()) {
+        const auto& executable = executablePath;
+        if (!executable.empty()) {
 #ifdef ARGON_INSTALL_LIBDIR
             candidates.push_back(executable.parent_path().parent_path() /
                 ARGON_INSTALL_LIBDIR / ARGON_UI_RUNTIME_LIBRARY_FILENAME);
@@ -176,7 +216,8 @@ void printDiagnostics(const std::string& filename,
     }
 }
 
-int compileSource(const std::string& filename, const Options& options, const char* executablePath) {
+int compileSource(const std::string& filename, const Options& options,
+                  const std::filesystem::path& executablePath) {
     std::ifstream input(filename, std::ios::binary);
     if (!input) {
         std::cerr << "argonc: cannot open '" << filename << "'\n";
@@ -192,10 +233,9 @@ int compileSource(const std::string& filename, const Options& options, const cha
     compilerOptions.moduleSearchPaths = options.moduleSearchPaths;
     // Release archives are relocatable: stdlib lives next to bin/argonc at
     // ../share/argon/stdlib. Keep explicit -I paths first, then try this path.
-    if (executablePath && *executablePath) {
-        std::error_code executableError;
-        const auto executable = std::filesystem::absolute(executablePath, executableError);
-        if (!executableError) {
+    if (!executablePath.empty()) {
+        const auto& executable = executablePath;
+        if (!executable.empty()) {
             compilerOptions.moduleSearchPaths.push_back(
                 (executable.parent_path().parent_path() / "share" / "argon" / "stdlib").string()
             );
@@ -313,15 +353,13 @@ int compileSource(const std::string& filename, const Options& options, const cha
 #ifdef _WIN32
     bool useBundledWindowsDriver = false;
     request.driver = "clang++";
-    if (executablePath && *executablePath) {
-        std::error_code executableError;
-        const auto executable = std::filesystem::absolute(executablePath, executableError);
-        if (!executableError) {
-            const auto bundledDriver = executable.parent_path() / "clang++.exe";
-            if (std::filesystem::is_regular_file(bundledDriver, executableError) && !executableError) {
-                request.driver = bundledDriver.string();
-                useBundledWindowsDriver = true;
-            }
+    if (!executablePath.empty()) {
+        const auto bundledDriver = executablePath.parent_path() / "clang++.exe";
+        std::error_code bundledDriverError;
+        if (std::filesystem::is_regular_file(bundledDriver, bundledDriverError) &&
+            !bundledDriverError) {
+            request.driver = bundledDriver.string();
+            useBundledWindowsDriver = true;
         }
     }
 #else
@@ -364,10 +402,7 @@ int compileSource(const std::string& filename, const Options& options, const cha
     // allocator/runtime ownership across static-library boundaries.
     if (useBundledWindowsDriver) {
         request.arguments.push_back("-fuse-ld=lld");
-        std::error_code executableError;
-        const auto executable = std::filesystem::absolute(executablePath, executableError);
-        if (!executableError)
-            request.arguments.push_back("-B" + executable.parent_path().string());
+        request.arguments.push_back("-B" + executablePath.parent_path().string());
     }
     request.arguments.push_back("-fms-runtime-lib=static");
 #endif
@@ -406,9 +441,10 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    const auto executablePath = resolveExecutablePath(argv[0]);
     int result = 0;
     for (const auto& source : options.sources) {
-        const int current = compileSource(source, options, argv[0]);
+        const int current = compileSource(source, options, executablePath);
         if (current == 2) result = 2;
         else if (current == 1 && result == 0) result = 1;
     }
