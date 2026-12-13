@@ -1980,9 +1980,6 @@ GenerationResult IRGenerator::generate(
         if (!statement) {
             continue;
         }
-        if (initializer.function.sourceFile.empty())
-            initializer.function.sourceFile = statement->sourceFile;
-
         if (statement->kind == ast::Stmt::Kind::Function ||
             statement->kind == ast::Stmt::Kind::Struct ||
             statement->kind == ast::Stmt::Kind::Enum ||
