@@ -605,14 +605,17 @@ std::vector<Diagnostic> Verifier::verify(
             subtreeWorklist.pop_back();
             if (functionSubtree.count(id)) continue;
             const hir::Node* owned = module.source.get(id);
-            if (!owned || owned->kind == hir::NodeKind::Function ||
-                owned->kind == hir::NodeKind::Lambda) {
-                // Nested functions and block-bodied lambdas are separate
-                // executable ownership domains. Their bodies must never
-                // become borrowable by the enclosing function's flow.
+            if (!owned || owned->kind == hir::NodeKind::Function) {
+                // A nested named function is a separate declaration and
+                // executable ownership domain.
                 continue;
             }
             functionSubtree.insert(id);
+            if (owned->kind == hir::NodeKind::Lambda) {
+                // The lambda expression itself is evaluated in this function,
+                // but its block body belongs to the closure's execution domain.
+                continue;
+            }
             subtreeWorklist.insert(subtreeWorklist.end(),
                                    owned->children.begin(), owned->children.end());
             subtreeWorklist.insert(subtreeWorklist.end(),
