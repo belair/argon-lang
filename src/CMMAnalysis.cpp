@@ -36,7 +36,8 @@ ir::Type namedType(const mir::Module& module, const std::string& name) {
     if (name == "bool" || name == "Bool" || name == "Boolean")
         return {ir::TypeKind::Bool, name};
     if (name == "int" || name == "Int" || name == "Integer" ||
-        name == "i8" || name == "i16" || name == "i32" || name == "i64")
+        name == "i8" || name == "i16" || name == "i32" || name == "i64" ||
+        name == "u8" || name == "u16" || name == "u32" || name == "u64")
         return {ir::TypeKind::Int, name};
     if (name == "float" || name == "Float" || name == "Double" ||
         name == "f32" || name == "f64")
@@ -188,8 +189,16 @@ Layout layoutType(const ir::Type& type) {
     switch (type.kind) {
     case ir::TypeKind::Void: return {0, 1, true};
     case ir::TypeKind::Bool: return {1, 1, true};
-    case ir::TypeKind::Int:
-    case ir::TypeKind::Float: return {8, 8, true};
+    case ir::TypeKind::Int: {
+        if (type.name == "i8" || type.name == "u8") return {1, 1, true};
+        if (type.name == "i16" || type.name == "u16") return {2, 2, true};
+        if (type.name == "i32" || type.name == "u32") return {4, 4, true};
+        return {8, 8, true};
+    }
+    case ir::TypeKind::Float:
+        if (type.name == "f32" || type.name == "float" || type.name == "Float")
+            return {4, 4, true};
+        return {8, 8, true};
     case ir::TypeKind::String:
     case ir::TypeKind::Array:
     case ir::TypeKind::Pointer:
