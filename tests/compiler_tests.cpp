@@ -47,6 +47,7 @@ int main() {
         "        return value\n"
         "    else\n"
         "        return 0\n"
+        "    return 99\n"
         "fn main() -> Int\n"
         "    return choose(2)\n",
         "thir-flow.argon");
@@ -54,16 +55,20 @@ int main() {
     assert(flowCompilation.thirModule.functions.size() == 2);
     bool sawConditionalFlow = false;
     std::size_t flowReturnCount = 0;
+    std::size_t unreachableFlowCount = 0;
     for (const auto& function : flowCompilation.thirModule.functions) {
         for (const auto& block : function.blocks) {
             sawConditionalFlow |=
                 block.terminator.kind == argonc::thir::FlowTerminatorKind::Conditional;
             flowReturnCount +=
                 block.terminator.kind == argonc::thir::FlowTerminatorKind::Return ? 1 : 0;
+            unreachableFlowCount +=
+                block.terminator.kind == argonc::thir::FlowTerminatorKind::Unreachable ? 1 : 0;
         }
     }
     assert(sawConditionalFlow);
     assert(flowReturnCount == 3);
+    assert(unreachableFlowCount == 1);
     assert(flowCompilation.statistics.functionCount > 0);
     assert(valid.statistics.hirOptimization.passesExecuted == 1);
     assert(valid.statistics.silDemandedValueCount > 0);
