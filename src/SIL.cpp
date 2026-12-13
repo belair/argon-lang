@@ -1345,9 +1345,13 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
     };
 
     for (const auto& optimizedFunction : optimized.functions) {
+        const bool hasStableSymbol = optimizedFunction.symbol != 0 &&
+            optimizedFunction.symbol != ir::InvalidSymbol;
         auto targetFunction = std::find_if(target.functions.begin(), target.functions.end(),
             [&](const ir::Function& function) {
-                return function.symbol == optimizedFunction.symbol;
+                return hasStableSymbol
+                    ? function.symbol == optimizedFunction.symbol
+                    : function.name == optimizedFunction.name;
             });
         if (targetFunction == target.functions.end() || targetFunction->external) {
             stage.state = pipeline::StageState::Failed;
@@ -1452,9 +1456,13 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
     }
     for (const auto& sourceFunction : target.functions) {
         if (sourceFunction.external) continue;
+        const bool hasStableSymbol = sourceFunction.symbol != 0 &&
+            sourceFunction.symbol != ir::InvalidSymbol;
         const auto found = std::find_if(optimized.functions.begin(), optimized.functions.end(),
             [&](const Function& function) {
-                return function.symbol == sourceFunction.symbol;
+                return hasStableSymbol
+                    ? function.symbol == sourceFunction.symbol
+                    : function.name == sourceFunction.name;
             });
         if (found == optimized.functions.end()) {
             stage.state = pipeline::StageState::Failed;
