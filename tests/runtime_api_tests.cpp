@@ -92,7 +92,7 @@ int main() {
 
     char* joined = __swan_string_concat("swan", " runtime");
     assert(joined && std::strcmp(joined, "swan runtime") == 0);
-    assert(__swan_string_length(joined) == 13);
+    assert(__swan_string_length(joined) == 12);
     assert(__swan_string_compare(joined, "swan runtime") == 0);
     __swan_release(joined);
     assert(__swan_string_compare(nullptr, "") == 0);
