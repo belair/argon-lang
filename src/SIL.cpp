@@ -1221,7 +1221,6 @@ pipeline::StageResult Generator::run(const thir::Module& typed,
     };
 
     for (const auto& function : source.functions) {
-        if (function.external) continue;
         const semantic::SymbolId declarationSymbol =
             function.genericSpecializationOf != ir::InvalidSymbol
                 ? function.genericSpecializationOf : function.symbol;
@@ -1248,6 +1247,7 @@ pipeline::StageResult Generator::run(const thir::Module& typed,
                 return failed;
             }
         }
+        if (function.external) continue;
         if (function.genericSpecializationOf == ir::InvalidSymbol) {
             if (typedFunction->parameters.size() != function.parameters.size() ||
                 typedFunction->parameterTypes.size() != function.parameters.size()) {
