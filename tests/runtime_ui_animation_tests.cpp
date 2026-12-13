@@ -65,8 +65,9 @@ int main() {
     swan_runtime_set_current(allowedUi);
     const auto permitted = swan_ui_animation_create(0.0, 1.0, 100.0, SWAN_UI_EASE_LINEAR);
     assert(permitted != 0);
-    assert(swan_ui_animation_destroy(permitted));
+    assert(swan_ui_animation_running(permitted));
     swan_runtime_set_current(nullptr);
     swan_runtime_destroy(allowedUi);
+    assert(!swan_ui_animation_running(permitted));
     return 0;
 }
