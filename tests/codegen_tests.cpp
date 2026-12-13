@@ -536,6 +536,10 @@ int main() {
     assert(generated.source.find(".payload.Some = {.value = v25}") != std::string::npos);
     assert(generated.source.find("v36 = (v34.tag == v35.tag)") != std::string::npos);
     assert(generated.source.find("struct swan_closure") != std::string::npos);
+    assert(generated.source.find("swan_runtime_enter_frame") != std::string::npos);
+    assert(generated.source.find("swan_runtime_safepoint") != std::string::npos);
+    assert(generated.source.find("swan_runtime_consume_steps(swan_context, 1)") != std::string::npos);
+    assert(generated.source.find("swan_runtime_create(NULL)") != std::string::npos);
     assert(generated.source.find("struct swan_env_60") != std::string::npos);
     assert(generated.source.find("->capture_0") != std::string::npos);
     assert(generated.source.find(".environment = &(struct swan_env_60)") != std::string::npos);
