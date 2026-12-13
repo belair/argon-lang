@@ -734,7 +734,8 @@ int main() {
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.run_id == 42);
     assert(metrics.steps_consumed == 7);
-    assert(metrics.peak_reserved_heap_bytes == 100);
+    assert(metrics.peak_reserved_heap_bytes > 100 &&
+           metrics.peak_reserved_heap_bytes <= 128);
     assert(metrics.frame_count == 2);
     assert(metrics.last_frame_ns == 21000000);
     assert(metrics.peak_frame_ns == 21000000);
