@@ -16,6 +16,9 @@ if(NOT LLVM_CONFIG_RESULT EQUAL 0)
 endif()
 find_package(LLVM CONFIG REQUIRED PATHS "${LLVM_CMAKE_DIR}" NO_DEFAULT_PATH)
 add_definitions(${LLVM_DEFINITIONS})
+# Link against LLVM's shared library so release archives can bundle one LLVM
+# runtime instead of requiring users to install the LLVM development package.
+set(LLVM_LINK_LLVM_DYLIB ON)
 llvm_map_components_to_libnames(ARGON_LLVM_LIBS Core Support Analysis Passes native)
 
 # The compiler implementation is C++17. Use the host toolchain to build argonc;
@@ -174,7 +177,6 @@ target_compile_definitions(argonc PRIVATE
     ARGON_UI_RUNTIME_LIBRARY_PATH="$<TARGET_FILE:argon_ui_runtime>"
     ARGON_UI_RUNTIME_LIBRARY_FILENAME="$<TARGET_FILE_NAME:argon_ui_runtime>"
     ARGON_INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}"
-    ARGON_LINKER_DRIVER="${CMAKE_CXX_COMPILER}"
 )
 
 add_executable(argonc_compiler_tests tests/compiler_tests.cpp)
@@ -303,6 +305,13 @@ install(TARGETS argon_ui_runtime argonc_lexer argon_macro_expansion argonc_parse
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY runtime/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY stdlib/ DESTINATION ${CMAKE_INSTALL_DATADIR}/argon/stdlib)
+
+# Relocatable runtime lookup for extracted release archives.
+if(APPLE)
+    set_target_properties(argonc PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
+elseif(UNIX)
+    set_target_properties(argonc PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+endif()
 
 # SIL optimizer is independently buildable and testable.
 add_library(argon_sil_optimizer
