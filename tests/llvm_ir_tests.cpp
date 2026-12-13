@@ -221,6 +221,7 @@ int main() {
     entryModule.imports.push_back("swanui");
     ir::Function entryMain;
     entryMain.name = "main";
+    entryMain.sourceFile = "llvm-entry.swan";
     entryMain.returnType = {ir::TypeKind::Void, "void"};
     ir::BasicBlock entryMainBlock;
     entryMainBlock.id = 1;
@@ -233,6 +234,7 @@ int main() {
     bool sawCapabilityAwareMainContext = false;
     bool sawDefaultMainCleanup = false;
     bool sawInferredUiCapability = false;
+    bool sawSourceFilename = false;
     auto* loweredMain = generatedEntry.module->getFunction("main");
     assert(loweredMain);
     for (const auto& block : *loweredMain) {
@@ -243,6 +245,9 @@ int main() {
             sawCapabilityAwareMainContext |=
                 name == "swan_runtime_generated_main_enter_with_capabilities";
             sawDefaultMainCleanup |= name == "swan_runtime_generated_main_leave";
+            if (name == "swan_runtime_generated_enter" && call->arg_size() == 5)
+                sawSourceFilename |=
+                    !llvm::isa<llvm::ConstantPointerNull>(call->getArgOperand(2));
             if (name == "swan_runtime_generated_main_enter_with_capabilities" &&
                 call->arg_size() == 1) {
                 const auto* capabilityMask =
@@ -252,7 +257,7 @@ int main() {
             }
         }
     }
-    assert(sawCapabilityAwareMainContext && sawDefaultMainCleanup && sawInferredUiCapability);
+    assert(sawCapabilityAwareMainContext && sawDefaultMainCleanup && sawInferredUiCapability && sawSourceFilename);
 
     auto defaultDenyModule = entryModule;
     defaultDenyModule.imports.clear();
