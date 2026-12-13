@@ -247,6 +247,9 @@ fn unsignedCount(value u32) -> u32
 
 fn singlePrecision(value f32) -> f32
     return value
+
+fn addCounts(left u32, right u32) -> u32
+    return left + right
 ```
 
 Use matching widths at call sites, across assignments, and for arithmetic operands.
