@@ -1,4 +1,5 @@
 #include "swan/ui_animation.h"
+#include "swan/runtime.h"
 
 #include <cassert>
 #include <cmath>
@@ -46,5 +47,26 @@ int main() {
     assert(swan_ui_animation_destroy(immediate));
     assert(!swan_ui_animation_destroy(linear));
     assert(!swan_ui_animation_running(linear));
+
+    SwanRuntimeContext* deniedUi = swan_runtime_create(nullptr);
+    assert(deniedUi);
+    swan_runtime_set_current(deniedUi);
+    assert(swan_ui_animation_create(0.0, 1.0, 100.0, SWAN_UI_EASE_LINEAR) == 0);
+    SwanRuntimeError error{};
+    assert(swan_runtime_get_error(deniedUi, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(deniedUi);
+
+    SwanRuntimeConfig config{};
+    config.capabilities = SWAN_CAPABILITY_UI;
+    SwanRuntimeContext* allowedUi = swan_runtime_create(&config);
+    assert(allowedUi);
+    swan_runtime_set_current(allowedUi);
+    const auto permitted = swan_ui_animation_create(0.0, 1.0, 100.0, SWAN_UI_EASE_LINEAR);
+    assert(permitted != 0);
+    assert(swan_ui_animation_destroy(permitted));
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(allowedUi);
     return 0;
 }
