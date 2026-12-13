@@ -38,6 +38,22 @@ int main() {
     SwanEventIterator truncated{};
     swan_event_iterator_init(&truncated, bytes + 1, 6);
     assert(swan_event_iterator_next(&truncated, &event) == -1);
+    assert(truncated.offset == 0);
+
+    const uint8_t malformedMove[] = {SWAN_EVENT_MOVE, 1, 2};
+    swan_event_iterator_init(&truncated, malformedMove, sizeof(malformedMove));
+    assert(swan_event_iterator_next(&truncated, &event) == -1);
+    assert(truncated.offset == 0);
+
+    const uint8_t malformedSay[] = {SWAN_EVENT_SAY};
+    swan_event_iterator_init(&truncated, malformedSay, sizeof(malformedSay));
+    assert(swan_event_iterator_next(&truncated, &event) == -1);
+    assert(truncated.offset == 0);
+
+    const uint8_t malformedTick[] = {SWAN_EVENT_TICK, 1};
+    swan_event_iterator_init(&truncated, malformedTick, sizeof(malformedTick));
+    assert(swan_event_iterator_next(&truncated, &event) == -1);
+    assert(truncated.offset == 0);
 
     uint8_t tiny[1]{};
     SwanEventLog limited{};
