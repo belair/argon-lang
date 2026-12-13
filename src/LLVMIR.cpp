@@ -395,7 +395,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   }
   auto* function = runtimeFunction(runtimeName, returnType, parameters, {});
   if (function) {
-   if (symbol.name == "abort") function->addFnAttr(llvm::Attribute::NoReturn);
    fs[symbol.id] = function;
   }
  }
