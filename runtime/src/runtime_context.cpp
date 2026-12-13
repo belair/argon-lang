@@ -222,6 +222,10 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
 
 extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
+    bool expectedDestroying = false;
+    if (!context->destroying.compare_exchange_strong(
+            expectedDestroying, true, std::memory_order_acq_rel,
+            std::memory_order_acquire)) return;
     if (currentRuntimeContext == context) {
         currentRuntimeContext = nullptr;
         currentRuntimeGeneration = 0;
@@ -230,7 +234,6 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         generatedMainOwnedContext = nullptr;
         generatedMainOwnedGeneration = 0;
     }
-    context->destroying.store(true, std::memory_order_release);
     context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
     std::vector<CleanupEntry> cleanups;
