@@ -12,6 +12,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace {
 
@@ -197,8 +198,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     }
 
     // Legacy managed allocations participate in the active run's heap quota.
-    // The cleanup-held lease is detached at context teardown, so objects that
-    // outlive their run can still be released without touching a dead context.
+    // One context cleanup detaches only currently live leases, avoiding a
+    // cleanup-closure allocation for every object created during the run.
     SwanRuntimeContext* context = swan_runtime_current();
     bool taskEntered = false;
     std::shared_ptr<QuotaLease> quotaLease;
