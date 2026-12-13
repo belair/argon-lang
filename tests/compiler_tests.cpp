@@ -386,6 +386,55 @@ int main() {
             }));
     }
 
+    // Lexically nested functions retain independent executable ownership:
+    // an outer function must not borrow a nested function's local declarations.
+    {
+        const std::string nestedFunctionSource =
+            "fn outer() -> Int\n"
+            "    fn inner() -> Int\n"
+            "        let innerValue = 2\n"
+            "        return innerValue\n"
+            "    return 1\n"
+            "fn main() -> Int\n"
+            "    return outer()\n";
+        argonc::ast::Arena arena;
+        argonc::ast::ArenaScope arenaScope(arena);
+        argonc::Lexer lexer(nestedFunctionSource, "thir-nested-function-ownership.argon");
+        auto lexed = lexer.tokenize();
+        assert(lexed.ok());
+        argonc::parser::Parser parser(std::move(lexed.tokens));
+        auto parsed = parser.parse();
+        assert(parsed.ok());
+        argonc::semantic::SemanticAnalyzer analyzer;
+        auto analyzed = analyzer.analyze(parsed);
+        assert(analyzed.ok());
+        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        assert(typed.ok());
+        const auto nestedLocal = std::find_if(
+            typed.module.source.nodes.begin(), typed.module.source.nodes.end(),
+            [](const auto& node) {
+                return node.kind == argonc::hir::NodeKind::Variable &&
+                       node.name == "innerValue";
+            });
+        assert(nestedLocal != typed.module.source.nodes.end());
+        auto borrowedNestedLocal = typed.module;
+        auto outerFunction = std::find_if(
+            borrowedNestedLocal.functions.begin(), borrowedNestedLocal.functions.end(),
+            [&](const auto& function) {
+                const auto* declaration =
+                    borrowedNestedLocal.source.get(function.declaration);
+                return declaration && declaration->name == "outer";
+            });
+        assert(outerFunction != borrowedNestedLocal.functions.end());
+        outerFunction->blocks.front().statements.push_back(nestedLocal->id);
+        const auto nestedOwnershipErrors =
+            argonc::thir::Verifier::verify(borrowedNestedLocal, analyzed.model);
+        assert(std::any_of(nestedOwnershipErrors.begin(), nestedOwnershipErrors.end(),
+            [](const auto& error) {
+                return error.message.find("not owned by its function") != std::string::npos;
+            }));
+    }
+
     // Generic substitution metadata must be unique and complete in THIR.
     {
         const std::string genericTypedSource =
