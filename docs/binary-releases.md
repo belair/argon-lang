@@ -1,4 +1,4 @@
-# Swan binary releases
+# Swan 1.0.0 binary release
 
 Version tags matching `v*` build and publish compiler archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. Each archive contains:
 
@@ -24,8 +24,8 @@ On Windows, run `bin\\swanc.exe`; its bundled linker driver is used automaticall
 Push a version tag after merging the release workflow:
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 GitHub Actions builds all four archives, runs the test suite, verifies the installed compiler from outside the checkout, generates SHA-256 checksums, and attaches the assets to the matching GitHub Release. The workflow can also be run manually to validate packaging without publishing a release.
