@@ -223,18 +223,27 @@ extern "C" SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* conf
 
 extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
+    bool calledFromActiveTask = false;
     {
         std::lock_guard<std::mutex> lock(context->mutex);
         const auto currentTasks =
             context->activeTaskThreads.find(std::this_thread::get_id());
         // Refuse self-destruction rather than deadlocking while waiting for
         // the caller's own task registration to drain.
-        if (currentTasks != context->activeTaskThreads.end() &&
-            currentTasks->second != 0) return;
-        bool expectedDestroying = false;
-        if (!context->destroying.compare_exchange_strong(
-                expectedDestroying, true, std::memory_order_acq_rel,
-                std::memory_order_acquire)) return;
+        calledFromActiveTask =
+            currentTasks != context->activeTaskThreads.end() &&
+            currentTasks->second != 0;
+        if (!calledFromActiveTask) {
+            bool expectedDestroying = false;
+            if (!context->destroying.compare_exchange_strong(
+                    expectedDestroying, true, std::memory_order_acq_rel,
+                    std::memory_order_acquire)) return;
+        }
+    }
+    if (calledFromActiveTask) {
+        setError(context, SWAN_RUNTIME_ERROR_HOST,
+                 "Runtime context cannot be destroyed from its active task", 0, 0);
+        return;
     }
     if (currentRuntimeContext == context) {
         currentRuntimeContext = nullptr;
