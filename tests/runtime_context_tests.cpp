@@ -135,6 +135,19 @@ int main() {
     assert(swan_runtime_current() == context);
     assert(swan_runtime_set_current(nullptr) == context);
     assert(swan_runtime_current() == nullptr);
+    assert(swan_runtime_generated_enter(nullptr, "unbound", nullptr, 1, 1));
+    assert(swan_runtime_generated_safepoint(nullptr));
+    assert(swan_runtime_generated_consume_steps(nullptr, 1));
+    swan_runtime_generated_leave(nullptr);
+    SwanRuntimeContext* generatedMain = swan_runtime_generated_main_enter();
+    assert(generatedMain && swan_runtime_current() == generatedMain);
+    swan_runtime_generated_main_leave(generatedMain);
+    assert(swan_runtime_current() == nullptr);
+    assert(swan_runtime_set_current(context) == nullptr);
+    assert(swan_runtime_generated_main_enter() == context);
+    swan_runtime_generated_main_leave(context);
+    assert(swan_runtime_current() == context);
+    assert(swan_runtime_set_current(nullptr) == context);
 
     void* quotaAllocation = swan_runtime_alloc(context, 32);
     assert(quotaAllocation);
