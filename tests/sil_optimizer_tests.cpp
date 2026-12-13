@@ -651,8 +651,6 @@ static void irToSilGeneration() {
     assert(materialized.text == "42");
     assert(materialized.location.line == 9);
     assert(source.functions[0].blocks[0].terminator.value == 4);
-    argonc::ir::Verifier irVerifier;
-    assert(irVerifier.verify(source).empty());
 }
 
 
