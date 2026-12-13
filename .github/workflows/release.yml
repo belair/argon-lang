@@ -229,6 +229,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force stage/bin | Out-Null
+          foreach ($tool in @("clang++.exe", "clang.exe", "lld-link.exe")) {
+            $toolPath = Join-Path $env:ARGON_LLVM_BIN $tool
+            if (-not (Test-Path $toolPath)) { throw "Required bundled linker tool missing: $tool" }
+            Copy-Item $toolPath stage/bin/
+          }
           $dlls = Get-ChildItem $env:ARGON_LLVM_BIN -Filter '*.dll' -File
           if ($dlls) { Copy-Item $dlls.FullName stage/bin/ }
           $licenseDir = "stage/third-party-licenses"
@@ -248,7 +253,6 @@ jobs:
           cd smoke
           if [[ "$RUNNER_OS" == "Linux" ]]; then export ARGON_CXX=clang++-20; fi
           if [[ "$RUNNER_OS" == "macOS" ]]; then export ARGON_CXX=/usr/bin/clang++; fi
-          if [[ "$RUNNER_OS" == "Windows" ]]; then export ARGON_CXX=clang++; fi
           ../stage/bin/argonc --version
           ../stage/bin/argonc hello.argon -o hello-program
           ./hello-program
