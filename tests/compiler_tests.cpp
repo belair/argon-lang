@@ -129,6 +129,16 @@ int main() {
         const auto genericErrors =
             argonc::thir::Verifier::verify(duplicateSubstitution, analyzed.model);
         assert(!genericErrors.empty());
+
+        auto unknownSubstitution = typed.module;
+        for (auto& node : unknownSubstitution.nodes) {
+            if (node.genericTypeArguments.empty()) continue;
+            node.genericTypeArguments.front().first = "NotADeclaredParameter";
+            break;
+        }
+        const auto unknownErrors =
+            argonc::thir::Verifier::verify(unknownSubstitution, analyzed.model);
+        assert(!unknownErrors.empty());
     }
 
     const std::string genericSource =
