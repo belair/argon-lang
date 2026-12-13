@@ -1,4 +1,7 @@
 #include "argonc/Compiler.hpp"
+#include "argonc/Lexer.hpp"
+#include "argonc/parser/Parser.hpp"
+#include "argonc/semantic/SemanticAnalyzer.hpp"
 
 #include <cassert>
 #include <filesystem>
@@ -46,6 +49,41 @@ int main() {
     assert(valid.statistics.cmmBindingCount == 0);
     assert(valid.statistics.cmmPlannedOperationCount == 0);
     assert(argonc::ir::Verifier{}.verify(valid.module).empty());
+
+    // THIR declaration facts must remain consistent with the semantic model.
+    {
+        const std::string typedSource =
+            "fn main()\\n"
+            "    let value int = 1\\n";
+        argonc::ast::Arena arena;
+        argonc::ast::ArenaScope arenaScope(arena);
+        argonc::Lexer lexer(typedSource, "thir-verifier.argon");
+        auto lexed = lexer.tokenize();
+        assert(lexed.ok());
+        argonc::parser::Parser parser(std::move(lexed.tokens));
+        auto parsed = parser.parse();
+        assert(parsed.ok());
+        argonc::semantic::SemanticAnalyzer analyzer;
+        auto analyzed = analyzer.analyze(parsed);
+        assert(analyzed.ok());
+        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        assert(typed.ok());
+        auto inconsistentMutability = typed.module;
+        bool changedDeclaration = false;
+        for (auto& node : inconsistentMutability.nodes) {
+            if (node.hasSymbol && node.isMutable == false &&
+                inconsistentMutability.source.get(node.id)->kind ==
+                    argonc::hir::NodeKind::Variable) {
+                node.isMutable = true;
+                changedDeclaration = true;
+                break;
+            }
+        }
+        assert(changedDeclaration);
+        const auto mutabilityErrors =
+            argonc::thir::Verifier::verify(inconsistentMutability, analyzed.model);
+        assert(!mutabilityErrors.empty());
+    }
 
     const std::string genericSource =
         "fn identity<T>(value T) -> T\n"
