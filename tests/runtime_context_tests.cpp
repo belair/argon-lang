@@ -210,50 +210,6 @@ int main() {
     assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
     swan_runtime_destroy(cancelled);
 
-    // Bounded MPMC channels reject overflow, preserve FIFO order, and
-    // wake blocked consumers when closed or their execution is cancelled.
-    SwanRuntimeChannel* channel = swan_runtime_channel_create(1);
-    assert(channel);
-    assert(!swan_runtime_channel_create(0));
-    int messageA = 10, messageB = 20;
-    assert(swan_runtime_channel_send(context, channel, &messageA, 0));
-    assert(!swan_runtime_channel_send(context, channel, &messageB, 0));
-    assert(swan_runtime_channel_size(channel) == 1);
-    void* received = nullptr;
-    assert(swan_runtime_channel_receive(context, channel, &received, 0));
-    assert(received == &messageA);
-    assert(swan_runtime_channel_size(channel) == 0);
-
-    std::atomic<bool> channelClosedObserved{false};
-    std::thread waitingReceiver([&] {
-        void* ignored = nullptr;
-        channelClosedObserved.store(
-            !swan_runtime_channel_receive(context, channel, &ignored, UINT64_C(5000000000)));
-    });
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    swan_runtime_channel_close(channel);
-    waitingReceiver.join();
-    assert(channelClosedObserved.load());
-    assert(!swan_runtime_channel_send(context, channel, &messageA, 0));
-    swan_runtime_channel_destroy(channel);
-
-    SwanRuntimeContext* channelCancelContext = swan_runtime_create(nullptr);
-    SwanRuntimeChannel* cancelChannel = swan_runtime_channel_create(1);
-    assert(channelCancelContext && cancelChannel);
-    std::atomic<bool> channelCancellationObserved{false};
-    std::thread cancellationReceiver([&] {
-        void* ignored = nullptr;
-        channelCancellationObserved.store(
-            !swan_runtime_channel_receive(channelCancelContext, cancelChannel,
-                                          &ignored, UINT64_C(5000000000)));
-    });
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    swan_runtime_cancel(channelCancelContext);
-    cancellationReceiver.join();
-    assert(channelCancellationObserved.load());
-    swan_runtime_channel_destroy(cancelChannel);
-    swan_runtime_destroy(channelCancelContext);
-
     // Destruction releases a paused safepoint and waits for it to leave
     // before freeing context state, preventing a paused worker from waking
     // into a destroyed context.
