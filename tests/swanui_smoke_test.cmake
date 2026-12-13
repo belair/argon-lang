@@ -11,7 +11,7 @@ if(NOT compile_result EQUAL 0)
     message(FATAL_ERROR "SwanUI application failed to compile/link:\n${compile_stdout}\n${compile_stderr}")
 endif()
 execute_process(
-    COMMAND "${OUTPUT}"
+    COMMAND "${CMAKE_COMMAND}" -E env "SWAN_RUNTIME_CAPABILITIES=ui" "${OUTPUT}"
     RESULT_VARIABLE run_result
     OUTPUT_VARIABLE run_stdout
     ERROR_VARIABLE run_stderr
