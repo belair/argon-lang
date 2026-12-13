@@ -346,6 +346,38 @@ LoweringResult Lowering::run(
     annotator.run(program);
     result.diagnostics = std::move(annotator.errors_);
     if (result.diagnostics.empty()) {
+        // Materialize typed expression edges only after annotation has finished:
+        // the node vector may reallocate while the AST/HIR traversal is running.
+        for (const hir::Node& sourceNode : result.module.source.nodes) {
+            TypedNode* typedNode = const_cast<TypedNode*>(result.module.get(sourceNode.id));
+            if (!typedNode) {
+                result.diagnostics.push_back({
+                    "THIR expression graph references a missing typed node",
+                    sourceNode.location
+                });
+                continue;
+            }
+            typedNode->operands = sourceNode.children;
+            switch (sourceNode.kind) {
+            case hir::NodeKind::Unary:
+            case hir::NodeKind::Binary:
+            case hir::NodeKind::Assignment:
+                typedNode->operation = sourceNode.value;
+                break;
+            case hir::NodeKind::Integer:
+            case hir::NodeKind::Float:
+            case hir::NodeKind::String:
+            case hir::NodeKind::Boolean:
+            case hir::NodeKind::Null:
+                typedNode->literal = sourceNode.value;
+                typedNode->hasLiteral = true;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    if (result.diagnostics.empty()) {
         for (const hir::Node& declaration : result.module.source.nodes) {
             if (declaration.kind != hir::NodeKind::Function) continue;
             const TypedNode* typed = result.module.get(declaration.id);
@@ -389,6 +421,32 @@ std::vector<Diagnostic> Verifier::verify(
     for (std::size_t index = 0; index < module.nodes.size(); ++index) {
         const TypedNode& node = module.nodes[index];
         const hir::Node& source = module.source.nodes[index];
+        if (node.operands != source.children)
+            errors.push_back({"THIR operand edges disagree with source HIR ownership edges",
+                              source.location});
+        for (const hir::NodeId operand : node.operands) {
+            if (!module.source.get(operand))
+                errors.push_back({"THIR expression operand references an invalid HIR node",
+                                  source.location});
+        }
+        const bool operatorNode = source.kind == hir::NodeKind::Unary ||
+            source.kind == hir::NodeKind::Binary ||
+            source.kind == hir::NodeKind::Assignment;
+        if (operatorNode && node.operation != source.value)
+            errors.push_back({"THIR operator fact disagrees with source HIR",
+                              source.location});
+        if (!operatorNode && !node.operation.empty())
+            errors.push_back({"non-operator THIR node carries an operator fact",
+                              source.location});
+        const bool literalNode = source.kind == hir::NodeKind::Integer ||
+            source.kind == hir::NodeKind::Float ||
+            source.kind == hir::NodeKind::String ||
+            source.kind == hir::NodeKind::Boolean ||
+            source.kind == hir::NodeKind::Null;
+        if (node.hasLiteral != literalNode ||
+            (literalNode && node.literal != source.value))
+            errors.push_back({"THIR literal fact disagrees with source HIR",
+                              source.location});
         const hir::NodeId expected = static_cast<hir::NodeId>(index + 1);
         if (node.id != expected || source.id != expected)
             errors.push_back({"THIR node ID does not match source HIR position", source.location});
