@@ -227,6 +227,15 @@ private:
                         exit->terminator.first = mergeBlock;
                     }
                 }
+                const bool thenContinues = thenExit != 0;
+                const bool elseContinues = elseExit != 0;
+                if (!thenContinues && !elseContinues) {
+                    // Both arms terminate. Do not manufacture a live merge
+                    // block that could incorrectly absorb following statements.
+                    FlowBlock* merge = getBlock(mergeBlock);
+                    if (merge) merge->terminator.kind = FlowTerminatorKind::Unreachable;
+                    return 0;
+                }
                 current = mergeBlock;
                 break;
             }
