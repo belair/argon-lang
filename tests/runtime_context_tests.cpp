@@ -417,6 +417,12 @@ int main() {
     std::thread destroyOwner([&] { swan_runtime_destroy(concurrentDestroyContext); });
     while (!blockingCleanupStarted.load(std::memory_order_acquire))
         std::this_thread::yield();
+    // The handle is still registered during finalization, but new tasks and
+    // finalizers must be rejected once the single teardown owner is active.
+    assert(!swan_runtime_task_enter(concurrentDestroyContext));
+    int lateCleanupValue = 99;
+    assert(!swan_runtime_add_cleanup(
+        concurrentDestroyContext, cleanup, &lateCleanupValue));
     swan_runtime_destroy(concurrentDestroyContext);
     finishBlockingCleanup.store(true, std::memory_order_release);
     destroyOwner.join();
