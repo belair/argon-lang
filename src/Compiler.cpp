@@ -384,6 +384,7 @@ CompilationResult Compiler::compile(
         if (moduleId == entryModule) {
             for (auto& statement : loaded.program.statements) {
                 if (!statement || statement->kind == ast::Stmt::Kind::Import) continue;
+                statement->sourceFile = loaded.filename;
                 combinedProgram.statements.push_back(std::move(statement));
             }
             continue;
@@ -396,6 +397,7 @@ CompilationResult Compiler::compile(
             for (auto& statement : loaded.program.statements) {
                 if (!statement || statement->kind == ast::Stmt::Kind::Import) continue;
                 if (selectedModule->second.count(statement->name) == 0) continue;
+                statement->sourceFile = loaded.filename;
                 found.insert(statement->name);
                 combinedProgram.statements.push_back(std::move(statement));
             }
@@ -412,6 +414,7 @@ CompilationResult Compiler::compile(
 
         auto moduleNamespace = std::make_unique<ast::Stmt>();
         moduleNamespace->kind = ast::Stmt::Kind::Namespace;
+        moduleNamespace->sourceFile = loaded.filename;
         const auto alias = moduleAliases.find(loaded.name);
         moduleNamespace->name = alias == moduleAliases.end()
             ? loaded.name : alias->second;
@@ -419,6 +422,7 @@ CompilationResult Compiler::compile(
             moduleNamespace->location = loaded.program.statements.front()->location;
         for (auto& statement : loaded.program.statements) {
             if (!statement || statement->kind == ast::Stmt::Kind::Import) continue;
+            statement->sourceFile = loaded.filename;
             moduleNamespace->body.push_back(std::move(statement));
         }
         combinedProgram.statements.push_back(std::move(moduleNamespace));
