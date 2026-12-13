@@ -2071,12 +2071,14 @@ let value = "ok"
     mir::Function widthFunction;
     widthFunction.name = "scalar_widths";
     widthFunction.returnType = {ir::TypeKind::Void, "void"};
-    widthFunction.nextLocal = 5;
+    widthFunction.nextLocal = 7;
     widthFunction.locals = {
         {1, "small_signed", {ir::TypeKind::Int, "i8"}},
         {2, "small_unsigned", {ir::TypeKind::Int, "u16"}},
-        {3, "single_precision", {ir::TypeKind::Float, "f32"}},
-        {4, "double_precision", {ir::TypeKind::Float, "f64"}}
+        {3, "wide_signed", {ir::TypeKind::Int, "i32"}},
+        {4, "wide_unsigned", {ir::TypeKind::Int, "u64"}},
+        {5, "single_precision", {ir::TypeKind::Float, "f32"}},
+        {6, "double_precision", {ir::TypeKind::Float, "f64"}}
     };
     mir::BasicBlock widthBlock;
     widthBlock.id = 1;
@@ -2091,4 +2093,6 @@ let value = "ok"
     assert(widthFacts[1].size == 2 && widthFacts[1].alignment == 2);
     assert(widthFacts[2].size == 4 && widthFacts[2].alignment == 4);
     assert(widthFacts[3].size == 8 && widthFacts[3].alignment == 8);
+    assert(widthFacts[4].size == 4 && widthFacts[4].alignment == 4);
+    assert(widthFacts[5].size == 8 && widthFacts[5].alignment == 8);
 }
