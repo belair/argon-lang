@@ -21,6 +21,10 @@ argonc --help
 
 The lexer utility is `argon-lex`.
 
+## Binary releases
+
+Version-tagged [GitHub Releases](https://github.com/lukasbia/argon-lang/releases) provide prebuilt archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. The archives include Argon's runtime, standard library, and the LLVM runtime, so **users do not need to install LLVM**. Creating native executables still requires a compatible platform C++ linker driver and the platform SDK. See [binary release details](docs/binary-releases.md).
+
 ## Development status
 
 Argon is actively developed. The repository includes its lexer, parser, semantic analysis, typed intermediate representations, ownership and lifetime planning, optimization stages, LLVM backend, runtime, and UI foundations. Some planned compiler stages and production guarantees remain under development.
