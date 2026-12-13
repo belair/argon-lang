@@ -198,12 +198,14 @@ jobs:
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             export SWAN_CXX=clang++-20
             llvm_config="$(sed -n 's/^LLVM_CONFIG_EXECUTABLE:FILEPATH=//p' "$repo_root/build/CMakeCache.txt")"
-            export LD_LIBRARY_PATH="$("$llvm_config" --libdir):${LD_LIBRARY_PATH:-}"
+            llvm_libdir="$("$llvm_config" --libdir)"
+            export LD_LIBRARY_PATH="$llvm_libdir:${LD_LIBRARY_PATH:-}"
           fi
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             export SWAN_CXX=/usr/bin/clang++
             llvm_config="$(sed -n 's/^LLVM_CONFIG_EXECUTABLE:FILEPATH=//p' "$repo_root/build/CMakeCache.txt")"
-            export DYLD_LIBRARY_PATH="$("$llvm_config" --libdir):${DYLD_LIBRARY_PATH:-}"
+            llvm_libdir="$("$llvm_config" --libdir)"
+            export DYLD_LIBRARY_PATH="$llvm_libdir:${DYLD_LIBRARY_PATH:-}"
           fi
           if [[ "$RUNNER_OS" == "Windows" ]]; then export PATH="$SWAN_LLVM_BIN:$PATH"; fi
           export PATH="$stage_root/bin:$PATH"
