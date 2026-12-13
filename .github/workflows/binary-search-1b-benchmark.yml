@@ -120,10 +120,15 @@ jobs:
               return {"files": len(paths), "physical_lines": physical, "code_lines": code}
 
           benchmark_paths = [p for p in argon_paths if p.parts[0] == "benchmarks"]
-          project_paths = [p for p in argon_paths if p.parts[0] != "benchmarks"]
+          test_paths = [p for p in argon_paths if p.parts[0] == "tests"]
+          project_paths = [
+              p for p in argon_paths
+              if p.parts[0] not in ("benchmarks", "tests")
+          ]
           argon_loc = {
               "scope": "all tracked .argon files in this commit",
               "project": count_argon(project_paths),
+              "tests_and_fixtures": count_argon(test_paths),
               "benchmarks": count_argon(benchmark_paths),
               "total": count_argon(argon_paths),
           }
@@ -217,7 +222,8 @@ jobs:
               "## Argon source size",
               "",
               f"- **Total Argon:** {argon_loc['total']['code_lines']:,} code lines across {argon_loc['total']['files']} tracked .argon files ({argon_loc['total']['physical_lines']:,} physical lines).",
-              f"- **Project source excluding benchmarks:** {argon_loc['project']['code_lines']:,} code lines across {argon_loc['project']['files']} files.",
+              f"- **Project source excluding tests and benchmarks:** {argon_loc['project']['code_lines']:,} code lines across {argon_loc['project']['files']} files.",
+              f"- **Tests and parser fixtures:** {argon_loc['tests_and_fixtures']['code_lines']:,} code lines across {argon_loc['tests_and_fixtures']['files']} files.",
               f"- **Benchmark fixtures:** {argon_loc['benchmarks']['code_lines']:,} code lines across {argon_loc['benchmarks']['files']} files.",
               "",
               "LOC counts nonblank lines that do not begin with a line-comment or block-comment marker; generated and untracked files are excluded.",
