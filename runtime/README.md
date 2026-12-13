@@ -18,9 +18,9 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 ## Concurrency and UI bridge
 
-- Context state and the callback queue are synchronized for concurrent producers.
+- Context state and the callback queue are synchronized for concurrent producers. Bounded MPMC pointer channels (`swan_runtime_channel_*`) provide blocking send/receive, optional deadlines, and close notifications for worker synchronization; message ownership remains with the caller.
 - `swan_runtime_enqueue` uses a bounded queue. It rejects excess work and records backpressure rather than growing without limit.
-- Only the context-creating thread can drain callbacks through `swan_runtime_drain`. UI/host mutations should be posted through this queue and drained at the host's designated frame/event-loop boundary.
+- Only the context-creating thread can drain callbacks through `swan_runtime_drain`. UI/host mutations should be posted through this queue and drained at the host's designated frame/event-loop boundary. Close channels and join all users before destroying them.
 - Callback execution is serialized on the owner thread; thrown host callbacks are contained and counted. Enqueueing is rejected after cancellation/deadline expiry. The runtime does not silently create worker threads or claim that arbitrary user data is thread-safe.
 
 ## Worker channels
