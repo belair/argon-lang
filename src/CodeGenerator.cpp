@@ -1358,7 +1358,7 @@ Result CBackend::generate(const ir::Module& module) const {
         const bool requiresUiCapability =
             std::find(module.imports.begin(), module.imports.end(), "swanui") !=
             module.imports.end();
-        const std::uint64_t defaultCapabilities = requiresUiCapability ? (UINT64_C(1) << 4) : 0;
+        const std::uint64_t defaultCapabilities = requiresUiCapability ? 16ULL : 0ULL;
         out << "int main(void) {\n"
             << "    SwanRuntimeContext *swan_previous_context = swan_runtime_current();\n"
             << "    SwanRuntimeContext *swan_owned_context = NULL;\n"
