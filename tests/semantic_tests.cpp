@@ -942,6 +942,10 @@ int main() {
         "fn doublePrecision(value f64) -> Float\n"
         "    return value\n"
         "fn defaultFloat(value Float) -> f64\n"
+        "    return value\n"
+        "fn integerAlias(value Integer) -> Int\n"
+        "    return value\n"
+        "fn doubleAlias(value Double) -> Float\n"
         "    return value\n");
     assert(defaultWidthAliases.ok());
     auto mismatchedWidths = analyze(
