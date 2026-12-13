@@ -130,6 +130,11 @@ int main() {
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
     swan_runtime_clear_error(context);
+    int unrelatedStackValue = 0;
+    swan_runtime_free(context, &unrelatedStackValue);
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(context);
     SwanRuntimeContext* foreignContext = swan_runtime_create(nullptr);
     assert(foreignContext);
     void* ownedAllocation = swan_runtime_alloc(context, 8);
