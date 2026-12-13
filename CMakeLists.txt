@@ -41,7 +41,7 @@ find_package(Threads REQUIRED)
 
 enable_testing()
 
-add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/src/event_log.cpp runtime/Runtime.cpp)
+add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/src/event_log.cpp runtime/src/runtime_context.cpp runtime/Runtime.cpp)
 target_include_directories(swan_runtime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtime/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -83,6 +83,11 @@ add_executable(swan_runtime_event_log_tests tests/runtime_event_log_tests.cpp)
 target_link_libraries(swan_runtime_event_log_tests PRIVATE swan_runtime)
 target_compile_options(swan_runtime_event_log_tests PRIVATE -UNDEBUG)
 add_test(NAME swan_runtime_event_log_tests COMMAND swan_runtime_event_log_tests)
+
+add_executable(swan_runtime_context_tests tests/runtime_context_tests.cpp)
+target_link_libraries(swan_runtime_context_tests PRIVATE swan_runtime)
+target_compile_options(swan_runtime_context_tests PRIVATE -UNDEBUG)
+add_test(NAME swan_runtime_context_tests COMMAND swan_runtime_context_tests)
 
 add_library(swanc_lexer
     src/Lexer.cpp
@@ -422,7 +427,7 @@ if(SWAN_ENABLE_RUNTIME_SANITIZERS)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         message(FATAL_ERROR "Runtime sanitizers require Clang or GCC.")
     endif()
-    foreach(target swan_runtime swan_runtime_memory_tests swan_runtime_api_tests swan_runtime_event_log_tests swan_ui_runtime swan_ui_runtime_tests swan_ui_animation_tests)
+    foreach(target swan_runtime swan_runtime_memory_tests swan_runtime_api_tests swan_runtime_event_log_tests swan_runtime_context_tests swan_ui_runtime swan_ui_runtime_tests swan_ui_animation_tests)
         target_compile_options(${target} PRIVATE
             -fsanitize=address,undefined
             -fno-omit-frame-pointer
