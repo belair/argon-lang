@@ -681,6 +681,10 @@ static void irToSilGeneration() {
     storeInstruction.storageSymbol = 303;
     storeInstruction.location.line = 17;
     storeBlock.instructions.push_back(storeInstruction);
+    auto secondStore = storeInstruction;
+    secondStore.storageSymbol = 304;
+    secondStore.location.line = 18;
+    storeBlock.instructions.push_back(secondStore);
     storeBlock.terminator.kind = argonc::ir::Terminator::Kind::Return;
     storeFunction.blocks.push_back(storeBlock);
     storeSource.functions.push_back(storeFunction);
@@ -688,12 +692,26 @@ static void irToSilGeneration() {
     Module storeSIL;
     assert(Generator::run(storeSource, storeSIL).ready());
     assert(Optimizer::run(storeSIL).ok());
+
+    auto droppedStoreSIL = storeSIL;
+    droppedStoreSIL.functions[0].blocks[0].instructions.pop_back();
+    auto droppedStoreIR = storeSource;
+    assert(!Generator::applyToIR(droppedStoreSIL, droppedStoreIR).ready());
+
+    auto reorderedStoreSIL = storeSIL;
+    auto& reorderedInstructions = reorderedStoreSIL.functions[0].blocks[0].instructions;
+    std::swap(reorderedInstructions[2], reorderedInstructions[3]);
+    auto reorderedStoreIR = storeSource;
+    assert(!Generator::applyToIR(reorderedStoreSIL, reorderedStoreIR).ready());
+
     assert(Generator::applyToIR(storeSIL, storeSource).ready());
-    const auto& preservedStore =
-        storeSource.functions[0].blocks[0].instructions.front();
-    assert(preservedStore.opcode == argonc::ir::Opcode::Store);
-    assert(preservedStore.storageSymbol == 303);
-    assert(preservedStore.location.line == 17);
+    const auto& preservedStores = storeSource.functions[0].blocks[0].instructions;
+    assert(preservedStores.size() == 2);
+    assert(preservedStores[0].opcode == argonc::ir::Opcode::Store);
+    assert(preservedStores[0].storageSymbol == 303);
+    assert(preservedStores[0].location.line == 17);
+    assert(preservedStores[1].storageSymbol == 304);
+    assert(preservedStores[1].location.line == 18);
 
     // Branch folding and unreachable-block removal also flow back into the
     // IR CFG consumed by MIR construction.
