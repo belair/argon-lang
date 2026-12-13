@@ -1389,8 +1389,19 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
                                                  optimizedFunction.name);
                     continue;
                 }
-                ir::Instruction instruction =
+                const ir::Instruction& originInstruction =
                     original->second->instructions[origin];
+                const bool foldedToConstant = opcode == ir::Opcode::Constant &&
+                    (originInstruction.opcode == ir::Opcode::Unary ||
+                     originInstruction.opcode == ir::Opcode::Binary);
+                if (originInstruction.result != silInstruction.result ||
+                    (originInstruction.opcode != opcode && !foldedToConstant)) {
+                    stage.state = pipeline::StageState::Failed;
+                    stage.diagnostics.push_back("optimized SIL instruction no longer matches its recorded IR origin in " +
+                                                 optimizedFunction.name);
+                    continue;
+                }
+                ir::Instruction instruction = originInstruction;
                 instruction.opcode = opcode;
                 instruction.result = silInstruction.result;
                 instruction.operands = silInstruction.operands;
