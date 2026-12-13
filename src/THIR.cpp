@@ -12,22 +12,6 @@ const TypedNode* Module::get(hir::NodeId id) const noexcept {
     return &nodes[static_cast<std::size_t>(id) - 1];
 }
 
-void rebuildControlFlow(Module& module) {
-    module.functions.clear();
-    for (const hir::Node& declaration : module.source.nodes) {
-        if (declaration.kind != hir::NodeKind::Function) continue;
-        const TypedNode* typed = module.get(declaration.id);
-        if (!typed || !typed->hasSymbol) {
-            if (declaration.body.empty()) continue;
-            continue;
-        }
-        FunctionBody body;
-        body.declaration = declaration.id;
-        body.symbol = typed->symbol;
-        FlowBuilder(module, body).run(declaration);
-        module.functions.push_back(std::move(body));
-    }
-}
 
 namespace {
 Type makeType(const std::string& spelling) {
@@ -326,6 +310,23 @@ private:
 };
 
 } // namespace
+
+void rebuildControlFlow(Module& module) {
+    module.functions.clear();
+    for (const hir::Node& declaration : module.source.nodes) {
+        if (declaration.kind != hir::NodeKind::Function) continue;
+        const TypedNode* typed = module.get(declaration.id);
+        if (!typed || !typed->hasSymbol) {
+            if (declaration.body.empty()) continue;
+            continue;
+        }
+        FunctionBody body;
+        body.declaration = declaration.id;
+        body.symbol = typed->symbol;
+        FlowBuilder(module, body).run(declaration);
+        module.functions.push_back(std::move(body));
+    }
+}
 
 LoweringResult Lowering::run(
     const ast::Program& program,
