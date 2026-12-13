@@ -101,6 +101,10 @@ int main() {
     assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
     swan_runtime_clear_error(context);
     swan_runtime_free(context, quotaAllocation);
+    swan_runtime_free(context, quotaAllocation);
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(context);
     SwanRuntimeMetrics allocationMetrics{};
     swan_runtime_get_metrics(context, &allocationMetrics);
     assert(allocationMetrics.reserved_heap_bytes == 0);
