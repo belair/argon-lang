@@ -147,6 +147,9 @@ void swan_runtime_destroy(SwanRuntimeContext* context);
 int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
                                  SwanRuntimeCleanup cleanup, void* user_data);
 void swan_runtime_cancel(SwanRuntimeContext* context);
+/* Register long-running host/task work so destroy can cancel and drain it. */
+int32_t swan_runtime_task_enter(SwanRuntimeContext* context);
+void swan_runtime_task_leave(SwanRuntimeContext* context);
 void swan_runtime_request_pause(SwanRuntimeContext* context);
 void swan_runtime_resume(SwanRuntimeContext* context);
 int32_t swan_runtime_safepoint(SwanRuntimeContext* context);
