@@ -1080,8 +1080,9 @@ LoweringResult Lowering::apply(const mir::Module& mirModule, const Plan& plan,
     }
     std::unordered_map<std::string, ir::SymbolId> dropFunctionSymbols;
     auto createDropFunction = [&](const HeapAllocation& allocation) -> ir::SymbolId {
-        const std::string key = allocation.type.name + ":" +
-                                std::to_string(static_cast<int>(allocation.type.kind));
+        const std::string key =
+            std::to_string(allocation.type.name.size()) + ":" + allocation.type.name +
+            std::to_string(static_cast<int>(allocation.type.kind));
         auto cached = dropFunctionSymbols.find(key);
         if (cached != dropFunctionSymbols.end()) return cached->second;
 
@@ -1089,6 +1090,17 @@ LoweringResult Lowering::apply(const mir::Module& mirModule, const Plan& plan,
         for (unsigned char ch : allocation.type.name)
             suffix.push_back(std::isalnum(ch) ? static_cast<char>(ch) : '_');
         if (suffix.empty()) suffix = "opaque";
+        // Sanitizing qualified type names can map distinct spellings to the
+        // same identifier (for example, A::B and A__B). Add a stable hash of
+        // the complete type identity so generated drop symbols stay unique.
+        std::uint64_t typeHash = 14695981039346656037ull;
+        for (unsigned char ch : allocation.type.name) {
+            typeHash ^= ch;
+            typeHash *= 1099511628211ull;
+        }
+        typeHash ^= static_cast<std::uint64_t>(allocation.type.kind);
+        typeHash *= 1099511628211ull;
+        suffix += "_" + std::to_string(typeHash);
         const std::string name = "__argon_drop_" + suffix;
         auto existing = std::find_if(output.functions.begin(), output.functions.end(),
             [&](const ir::Function& item) { return item.name == name; });
