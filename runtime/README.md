@@ -36,7 +36,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 - Configure per-run instruction, reserved-heap, stack-depth, and deadline limits.
 - Capabilities are default-deny. Host adapters must call `swan_runtime_require_capability` before filesystem, network, environment, process, or UI access. The runtime does not expose these host APIs itself.
-- Memory accounting and instruction budgets become enforceable only where allocation and execution paths are instrumented to call the context APIs.
+- Compiler-generated C and LLVM functions automatically register task lifetimes, push source-aware frames, poll safepoints, and charge instruction steps; generated managed allocations use the active run's heap quota. Host-written native code and custom allocators must use the task, safepoint, and memory-accounting APIs explicitly.
 
 ## Observability and deterministic tests
 
