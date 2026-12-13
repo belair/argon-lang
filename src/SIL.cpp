@@ -111,7 +111,8 @@ bool unsignedIntegerWidth(const Type& type, unsigned& width) {
   const std::string digits = type.name.substr(1);
   std::size_t consumed = 0;
   const auto parsed = std::stoul(digits, &consumed);
-  if (consumed != digits.size() || parsed == 0 || parsed > 64) return false;
+  if (consumed != digits.size() ||
+      (parsed != 8 && parsed != 16 && parsed != 32 && parsed != 64)) return false;
   width = static_cast<unsigned>(parsed);
   return true;
  } catch (...) { return false; }
