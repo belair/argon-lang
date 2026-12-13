@@ -56,7 +56,7 @@ runtime context is bound:
 - If cancellation, timeout, stack depth, or the step budget fails, generated
   functions stop at the next guard, release their frame/task registrations,
   and return a zero-initialized value (or return normally for `void`).
-- The generated executable entry point creates a default, unlimited context
+- The C backend's generated executable entry point creates a default, unlimited context
   when the host has not already bound one. Embedded hosts can bind a configured
   context before invoking generated functions.
 
