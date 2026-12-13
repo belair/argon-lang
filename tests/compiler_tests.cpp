@@ -50,6 +50,28 @@ int main() {
     assert(valid.statistics.cmmPlannedOperationCount == 0);
     assert(argonc::ir::Verifier{}.verify(valid.module).empty());
 
+    // Fixed-width scalar signatures survive semantic analysis, IR generation,
+    // SIL/MIR lowering, CMM layout, and native code generation.
+    const auto fixedWidthCompilation = compiler.compile(
+        "fn signed8(value i8) -> i8\\n"
+        "    return value\\n"
+        "fn unsigned32(value u32) -> u32\\n"
+        "    return value\\n"
+        "fn single(value f32) -> f32\\n"
+        "    return value\\n",
+        "fixed-width.argon");
+    assert(fixedWidthCompilation.ok());
+    assert(argonc::ir::Verifier{}.verify(fixedWidthCompilation.module).empty());
+    bool sawI8 = false;
+    bool sawU32 = false;
+    bool sawF32 = false;
+    for (const auto& function : fixedWidthCompilation.module.functions) {
+        sawI8 |= function.returnType.name == "i8";
+        sawU32 |= function.returnType.name == "u32";
+        sawF32 |= function.returnType.name == "f32";
+    }
+    assert(sawI8 && sawU32 && sawF32);
+
     // THIR declaration facts must remain consistent with the semantic model.
     {
         const std::string typedSource =
