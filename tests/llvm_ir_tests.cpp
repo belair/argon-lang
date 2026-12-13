@@ -239,9 +239,9 @@ int main() {
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction()) continue;
             const auto name = call->getCalledFunction()->getName();
-            sawDefaultMainContext |= name == "swan_runtime_generated_main_enter_with_capabilities";
+            sawDefaultMainContext |= name == "swan_runtime_generated_main_enter";
             sawDefaultMainCleanup |= name == "swan_runtime_generated_main_leave";
-            if (name == "swan_runtime_generated_main_enter_with_capabilities" &&
+            if (name == "swan_runtime_generated_main_enter" &&
                 call->arg_size() == 1) {
                 const auto* capabilityMask =
                     llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(0));
