@@ -144,6 +144,7 @@ typedef struct SwanRuntimeMetrics {
 } SwanRuntimeMetrics;
 
 SwanRuntimeContext* swan_runtime_create(const SwanRuntimeConfig* config);
+/* Destroy from outside the context's active tasks, callbacks, and safepoint hooks. */
 void swan_runtime_destroy(SwanRuntimeContext* context);
 /* Thread-local binding for generated code and host adapters. The caller must
  * unbind before destroying a context and restore nested bindings as needed. */
@@ -163,7 +164,8 @@ void swan_runtime_generated_main_leave(SwanRuntimeContext* context);
 int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
                                  SwanRuntimeCleanup cleanup, void* user_data);
 void swan_runtime_cancel(SwanRuntimeContext* context);
-/* Register long-running host/task work so destroy can cancel and drain it. */
+/* Register long-running host/task work so destroy can cancel and drain it.
+ * Pair enter/leave on the same thread; self-destruction is rejected. */
 int32_t swan_runtime_task_enter(SwanRuntimeContext* context);
 void swan_runtime_task_leave(SwanRuntimeContext* context);
 void swan_runtime_request_pause(SwanRuntimeContext* context);
