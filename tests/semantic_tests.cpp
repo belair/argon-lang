@@ -958,6 +958,10 @@ int main() {
         "fn invalidAdd(left i8, right i16) -> i8\n"
         "    return left + right\n");
     assert(!mixedWidthArithmetic.ok());
+    auto mixedSignednessArithmetic = analyze(
+        "fn invalidSignedAdd(left i32, right u32) -> i32\n"
+        "    return left + right\n");
+    assert(!mixedSignednessArithmetic.ok());
     auto mismatchedWidths = analyze(
         "fn narrow(value i8) -> i16\n"
         "    return value\n");
