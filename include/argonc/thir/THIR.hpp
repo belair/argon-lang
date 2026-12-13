@@ -43,9 +43,39 @@ struct TypedNode {
     hir::NodeId identityReplacement{hir::InvalidNode};
 };
 
+enum class FlowTerminatorKind {
+    Fallthrough,
+    Branch,
+    Conditional,
+    Return,
+    Unreachable
+};
+
+struct FlowTerminator {
+    FlowTerminatorKind kind{FlowTerminatorKind::Fallthrough};
+    hir::NodeId condition{hir::InvalidNode};
+    hir::NodeId returnValue{hir::InvalidNode};
+    std::uint32_t first{0};
+    std::uint32_t second{0};
+};
+
+struct FlowBlock {
+    std::uint32_t id{0};
+    std::vector<hir::NodeId> statements;
+    FlowTerminator terminator;
+};
+
+struct FunctionBody {
+    hir::NodeId declaration{hir::InvalidNode};
+    semantic::SymbolId symbol{0};
+    std::uint32_t entryBlock{0};
+    std::vector<FlowBlock> blocks;
+};
+
 struct Module {
     hir::Module source;
     std::vector<TypedNode> nodes;
+    std::vector<FunctionBody> functions;
     hir::NodeId root{hir::InvalidNode};
 
     const TypedNode* get(hir::NodeId id) const noexcept;
