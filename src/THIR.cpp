@@ -628,10 +628,7 @@ std::vector<Diagnostic> Verifier::verify(
             if (isReachable && block.terminator.kind == FlowTerminatorKind::Unreachable)
                 errors.push_back({"THIR reachable flow block is marked unreachable",
                                   declaration->location});
-            if (isReachable && block.terminator.kind == FlowTerminatorKind::Fallthrough &&
-                hasDeclaredReturnType && !returnsVoid)
-                errors.push_back({"THIR non-void function has a reachable fallthrough path",
-                                  declaration->location});
+
         }
     }
 
