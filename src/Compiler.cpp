@@ -672,6 +672,22 @@ CompilationResult Compiler::compile(
     for (const auto& function : result.silModule.functions)
         result.statistics.silBlockCount += function.blocks.size();
 
+    // SIL is the authoritative optimized representation from this point on.
+    // Materialize its rewritten instructions and CFG back into the metadata-
+    // preserving IR container before any downstream IR/MIR/backend stage runs.
+    const pipeline::StageResult silMaterialized =
+        sil::Generator::applyToIR(result.silModule, result.module);
+    if (!silMaterialized.ready()) {
+        for (const std::string& message : silMaterialized.diagnostics)
+            result.diagnostics.push_back({
+                CompilationStage::SILOptimization, filename,
+                "optimized SIL materialization: " + message, {}
+            });
+        result.module = ir::Module{};
+        result.silModule = sil::Module{};
+        return result;
+    }
+
     ir::Optimizer optimizer;
     ir::OptimizationResult optimized = optimizer.optimize(
         result.module, options_.optimizationLevel, !options_.verifyIR);
