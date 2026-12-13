@@ -254,6 +254,26 @@ int main() {
     }
     assert(sawCapabilityAwareMainContext && sawDefaultMainCleanup && sawInferredUiCapability);
 
+    auto defaultDenyModule = entryModule;
+    defaultDenyModule.imports.clear();
+    auto defaultDenyEntry = llvm_backend::IRGenerator{}.generate(defaultDenyModule);
+    assert(defaultDenyEntry.ok());
+    auto* defaultDenyMain = defaultDenyEntry.module->getFunction("main");
+    assert(defaultDenyMain);
+    bool sawZeroCapabilityMask = false;
+    for (const auto& block : *defaultDenyMain) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || !call->getCalledFunction() ||
+                call->getCalledFunction()->getName() !=
+                    "swan_runtime_generated_main_enter_with_capabilities" ||
+                call->arg_size() != 1) continue;
+            const auto* mask = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(0));
+            sawZeroCapabilityMask |= mask && mask->isZero();
+        }
+    }
+    assert(sawZeroCapabilityMask);
+
     ir::Module builtinSource;
     builtinSource.name = "builtin.runtime.test";
     semantic::SymbolInfo printBuiltin;
