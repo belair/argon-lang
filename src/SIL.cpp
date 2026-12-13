@@ -894,14 +894,6 @@ VerificationResult Verifier::verify(const Module&m){
          if (operation == "!" || operation == "not") {
              if (instruction.type.kind != TypeKind::Bool)
                  err("logical negation result type must be boolean",f,b.id,instruction.result);
-         } else if (operation == "+" || operation == "-") {
-             if (operand != defs.end()) {
-                 const Type& inputType = operand->second.instruction->type;
-                 if ((inputType.kind != TypeKind::Int && inputType.kind != TypeKind::Float) ||
-                     inputType.kind != instruction.type.kind)
-                     err("numeric unary operand and result categories must match",
-                         f,b.id,instruction.result);
-             }
          } else if (operation == "~") {
              if (operand != defs.end() &&
                  (operand->second.instruction->type.kind != TypeKind::Int ||
