@@ -211,6 +211,8 @@ bool fold(const Instruction&i,const Defs&d,std::string&out){
    return true;
   }
  }
+ // Unsigned integer arithmetic is modulo 2^width. Keep it separate from
+ // the signed overflow path so high-bit values are never parsed as negatives.
  if(unsignedIntegerType(i.type)){
   const auto left=d.find(i.operands[0]),right=d.find(i.operands[1]);
   if(left==d.end()||right==d.end()||left->second->opcode!=Opcode::Constant||
