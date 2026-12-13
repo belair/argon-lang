@@ -1111,6 +1111,7 @@ pipeline::StageResult Generator::run(const ir::Module& source, Module& output) {
                 instruction.symbol = sourceInstruction.symbol;
                 instruction.sourceInstructionIndex = static_cast<std::size_t>(
                     &sourceInstruction - sourceBlock.instructions.data());
+                instruction.sourceBlockId = sourceBlock.id;
                 block.instructions.push_back(std::move(instruction));
                 if (sourceInstruction.result != ir::InvalidValue) {
                     if (sourceInstruction.result == std::numeric_limits<ValueId>::max())
@@ -1383,7 +1384,8 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
             for (const auto& silInstruction : silBlock.instructions) {
                 if (silInstruction.opcode == Opcode::Parameter) continue;
                 const auto origin = silInstruction.sourceInstructionIndex;
-                if (origin == static_cast<std::size_t>(-1) ||
+                if (silInstruction.sourceBlockId != silBlock.id ||
+                    origin == static_cast<std::size_t>(-1) ||
                     origin >= original->second->instructions.size() ||
                     !consumedOrigins.insert(origin).second ||
                     (hasPreviousOrigin && origin <= previousOrigin)) {
