@@ -1,6 +1,7 @@
 #include "argonc/pipeline/Stages.hpp"
 #include <cassert>
 #include <string>
+#include <utility>
 
 int main() {
     using namespace argonc;
