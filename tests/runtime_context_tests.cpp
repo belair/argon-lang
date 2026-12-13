@@ -205,7 +205,9 @@ int main() {
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes == 48);
     assert(!__swan_allocate(17, nullptr));
+    assert(!swan_runtime_check(managedQuotaContext));
     __swan_release(managedAllocation);
+    swan_runtime_clear_error(managedQuotaContext);
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes == 0);
 
