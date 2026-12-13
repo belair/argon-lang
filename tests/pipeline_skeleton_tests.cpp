@@ -2071,7 +2071,7 @@ let value = "ok"
     mir::Function widthFunction;
     widthFunction.name = "scalar_widths";
     widthFunction.returnType = {ir::TypeKind::Void, "void"};
-    widthFunction.nextLocal = 8;
+    widthFunction.nextLocal = 9;
     widthFunction.locals = {
         {1, "small_signed", {ir::TypeKind::Int, "i8"}},
         {2, "small_unsigned", {ir::TypeKind::Int, "u16"}},
@@ -2079,7 +2079,8 @@ let value = "ok"
         {4, "wide_unsigned", {ir::TypeKind::Int, "u64"}},
         {5, "single_precision", {ir::TypeKind::Float, "f32"}},
         {6, "double_precision", {ir::TypeKind::Float, "f64"}},
-        {7, "pair", {ir::TypeKind::Aggregate, "Pair"}}
+        {7, "pair", {ir::TypeKind::Aggregate, "Pair"}},
+        {8, "optional_wide", {ir::TypeKind::Enum, "OptionalWide"}}
     };
     mir::BasicBlock widthBlock;
     widthBlock.id = 1;
@@ -2094,6 +2095,15 @@ let value = "ok"
         {ir::InvalidSymbol, "wide", {ir::TypeKind::Int, "i64"}}
     };
     widthModule.types.push_back(std::move(pairType));
+    ir::TypeDeclaration optionalType;
+    optionalType.name = "OptionalWide";
+    optionalType.kind = "enum";
+    ir::TypeMember someVariant;
+    someVariant.name = "Some";
+    someVariant.payloadTypes.push_back({ir::TypeKind::Int, "i64"});
+    optionalType.members.push_back(std::move(someVariant));
+    optionalType.members.push_back({ir::InvalidSymbol, "None"});
+    widthModule.types.push_back(std::move(optionalType));
     widthModule.functions.push_back(std::move(widthFunction));
     const auto widthPlan = cmm::Pipeline::run(widthModule);
     assert(widthPlan.ok());
@@ -2105,6 +2115,7 @@ let value = "ok"
     assert(widthFacts[4].size == 4 && widthFacts[4].alignment == 4);
     assert(widthFacts[5].size == 8 && widthFacts[5].alignment == 8);
     assert(widthFacts[6].size == 16 && widthFacts[6].alignment == 8);
+    assert(widthFacts[7].size == 16 && widthFacts[7].alignment == 8);
 
     mir::Module recursiveModule;
     ir::TypeDeclaration recursiveType;
