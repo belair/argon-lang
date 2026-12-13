@@ -195,8 +195,7 @@ Layout layoutType(const ir::Type& type) {
         return {8, 8, true};
     }
     case ir::TypeKind::Float:
-        if (type.name == "f32" || type.name == "float" || type.name == "Float")
-            return {4, 4, true};
+        if (type.name == "f32") return {4, 4, true};
         return {8, 8, true};
     case ir::TypeKind::String:
     case ir::TypeKind::Array:
