@@ -230,9 +230,9 @@ int main() {
     entryModule.functions.push_back(entryMain);
     auto generatedEntry = llvm_backend::IRGenerator{}.generate(entryModule);
     assert(generatedEntry.ok());
-    bool sawDefaultMainContext = false;
+    bool sawCapabilityAwareMainContext = false;
     bool sawDefaultMainCleanup = false;
-    bool sawNoImplicitCapabilities = false;
+    bool sawInferredUiCapability = false;
     auto* loweredMain = generatedEntry.module->getFunction("main");
     assert(loweredMain);
     for (const auto& block : *loweredMain) {
@@ -240,13 +240,19 @@ int main() {
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction()) continue;
             const auto name = call->getCalledFunction()->getName();
-            sawDefaultMainContext |= name == "swan_runtime_generated_main_enter";
+            sawCapabilityAwareMainContext |=
+                name == "swan_runtime_generated_main_enter_with_capabilities";
             sawDefaultMainCleanup |= name == "swan_runtime_generated_main_leave";
-            if (name == "swan_runtime_generated_main_enter")
-                sawNoImplicitCapabilities |= call->arg_empty();
+            if (name == "swan_runtime_generated_main_enter_with_capabilities" &&
+                call->arg_size() == 1) {
+                const auto* capabilityMask =
+                    llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(0));
+                sawInferredUiCapability |= capabilityMask &&
+                    capabilityMask->getZExtValue() == 16ULL;
+            }
         }
     }
-    assert(sawDefaultMainContext && sawDefaultMainCleanup && sawNoImplicitCapabilities);
+    assert(sawCapabilityAwareMainContext && sawDefaultMainCleanup && sawInferredUiCapability);
 
     ir::Module builtinSource;
     builtinSource.name = "builtin.runtime.test";
