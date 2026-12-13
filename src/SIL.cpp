@@ -898,8 +898,9 @@ VerificationResult Verifier::verify(const Module&m){
              if (operand != defs.end()) {
                  const Type& inputType = operand->second.instruction->type;
                  if ((inputType.kind != TypeKind::Int && inputType.kind != TypeKind::Float) ||
-                     !sameType(inputType, instruction.type))
-                     err("numeric unary operand and result types must match",f,b.id,instruction.result);
+                     inputType.kind != instruction.type.kind)
+                     err("numeric unary operand and result categories must match",
+                         f,b.id,instruction.result);
              }
          } else if (operation == "~") {
              if (operand != defs.end() &&
