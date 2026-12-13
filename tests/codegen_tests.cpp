@@ -643,7 +643,7 @@ int main(void) {
         " -std=c11 -Werror -I\"" + SWAN_RUNTIME_INCLUDE_DIR + "\" -c " +
         hostSourcePath + " -o " + hostObjectPath;
     const std::string linkCommand =
-        std::string(SWAN_COMPILER_PATH) + " " + generatedObjectPath + " " +
+        std::string(SWAN_CXX_COMPILER_PATH) + " " + generatedObjectPath + " " +
         hostObjectPath + " \"" + SWAN_RUNTIME_LIBRARY_PATH +
         "\" -pthread -o " + executablePath;
     assert(std::system(compileGenerated.c_str()) == 0);
