@@ -450,6 +450,97 @@ std::vector<Diagnostic> Verifier::verify(
             }
         }
     }
+
+    std::unordered_set<semantic::SymbolId> functionSymbols;
+    std::unordered_set<hir::NodeId> functionDeclarations;
+    for (const FunctionBody& function : module.functions) {
+        const hir::Node* declaration = module.source.get(function.declaration);
+        const TypedNode* typedDeclaration = module.get(function.declaration);
+        if (!declaration || declaration->kind != hir::NodeKind::Function ||
+            !typedDeclaration || !typedDeclaration->hasSymbol ||
+            typedDeclaration->symbol != function.symbol) {
+            errors.push_back({"THIR executable body does not match a typed function declaration", {}});
+            continue;
+        }
+        if (!functionSymbols.insert(function.symbol).second ||
+            !functionDeclarations.insert(function.declaration).second)
+            errors.push_back({"THIR contains duplicate executable function bodies",
+                              declaration->location});
+        if (function.blocks.empty() || function.entryBlock == 0 ||
+            static_cast<std::size_t>(function.entryBlock) > function.blocks.size()) {
+            errors.push_back({"THIR function has no valid entry block", declaration->location});
+            continue;
+        }
+        std::unordered_set<std::uint32_t> blockIds;
+        std::unordered_map<std::uint32_t, const FlowBlock*> blocks;
+        std::unordered_set<hir::NodeId> statements;
+        for (const FlowBlock& block : function.blocks) {
+            if (block.id == 0 || !blockIds.insert(block.id).second)
+                errors.push_back({"THIR flow block IDs must be unique and nonzero",
+                                  declaration->location});
+            blocks.emplace(block.id, &block);
+            for (hir::NodeId statement : block.statements) {
+                const hir::Node* sourceStatement = module.source.get(statement);
+                if (!sourceStatement || sourceStatement->kind == hir::NodeKind::Function)
+                    errors.push_back({"THIR flow block references an invalid executable statement",
+                                      declaration->location});
+                if (!statements.insert(statement).second)
+                    errors.push_back({"THIR executable statement appears in multiple flow blocks",
+                                      sourceStatement ? sourceStatement->location : declaration->location});
+            }
+        }
+        for (const FlowBlock& block : function.blocks) {
+            const FlowTerminator& terminator = block.terminator;
+            const auto validTarget = [&](std::uint32_t target) {
+                if (target == 0 || !blocks.count(target)) {
+                    errors.push_back({"THIR flow terminator references an unknown block",
+                                      declaration->location});
+                    return false;
+                }
+                return true;
+            };
+            switch (terminator.kind) {
+            case FlowTerminatorKind::Fallthrough:
+            case FlowTerminatorKind::Unreachable:
+                if (terminator.condition != hir::InvalidNode ||
+                    terminator.returnValue != hir::InvalidNode ||
+                    terminator.first != 0 || terminator.second != 0)
+                    errors.push_back({"THIR terminal block carries unexpected operands",
+                                      declaration->location});
+                break;
+            case FlowTerminatorKind::Branch:
+                validTarget(terminator.first);
+                if (terminator.condition != hir::InvalidNode ||
+                    terminator.returnValue != hir::InvalidNode || terminator.second != 0)
+                    errors.push_back({"THIR branch terminator carries unexpected operands",
+                                      declaration->location});
+                break;
+            case FlowTerminatorKind::Conditional: {
+                validTarget(terminator.first);
+                validTarget(terminator.second);
+                const TypedNode* condition = module.get(terminator.condition);
+                if (!condition || !condition->hasType ||
+                    condition->type.category != TypeCategory::Boolean)
+                    errors.push_back({"THIR conditional terminator requires a typed boolean condition",
+                                      declaration->location});
+                if (terminator.returnValue != hir::InvalidNode)
+                    errors.push_back({"THIR conditional terminator carries a return value",
+                                      declaration->location});
+                break;
+            }
+            case FlowTerminatorKind::Return:
+                if (terminator.condition != hir::InvalidNode ||
+                    terminator.first != 0 || terminator.second != 0)
+                    errors.push_back({"THIR return terminator carries unexpected branch operands",
+                                      declaration->location});
+                if (terminator.returnValue != hir::InvalidNode &&
+                    !module.get(terminator.returnValue))
+                    errors.push_back({"THIR return terminator references an invalid value",
+                                      declaration->location});
+                break;
+            }
+        }
+    }
     return errors;
 }
 
