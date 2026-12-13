@@ -1,20 +1,23 @@
 cmake_minimum_required(VERSION 3.16)
 project(Argon VERSION 0.1.0 LANGUAGES C CXX)
 
-find_program(LLVM_CONFIG_EXECUTABLE NAMES llvm-config llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14)
-if(NOT LLVM_CONFIG_EXECUTABLE)
-    message(FATAL_ERROR "LLVM development tools are required (install llvm-dev).")
+find_program(LLVM_CONFIG_EXECUTABLE NAMES llvm-config llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14)
+if(LLVM_CONFIG_EXECUTABLE)
+    execute_process(
+        COMMAND ${LLVM_CONFIG_EXECUTABLE} --cmakedir
+        OUTPUT_VARIABLE LLVM_CMAKE_DIR
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE LLVM_CONFIG_RESULT
+    )
+    if(NOT LLVM_CONFIG_RESULT EQUAL 0)
+        message(FATAL_ERROR "Could not locate LLVM CMake package using llvm-config.")
+    endif()
+    find_package(LLVM CONFIG REQUIRED PATHS "${LLVM_CMAKE_DIR}" NO_DEFAULT_PATH)
+else()
+    # Official Windows LLVM packages provide LLVMConfig.cmake but may omit
+    # llvm-config. In that case let LLVM_DIR / CMAKE_PREFIX_PATH locate it.
+    find_package(LLVM CONFIG REQUIRED)
 endif()
-execute_process(
-    COMMAND ${LLVM_CONFIG_EXECUTABLE} --cmakedir
-    OUTPUT_VARIABLE LLVM_CMAKE_DIR
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    RESULT_VARIABLE LLVM_CONFIG_RESULT
-)
-if(NOT LLVM_CONFIG_RESULT EQUAL 0)
-    message(FATAL_ERROR "Could not locate LLVM CMake package using llvm-config.")
-endif()
-find_package(LLVM CONFIG REQUIRED PATHS "${LLVM_CMAKE_DIR}" NO_DEFAULT_PATH)
 add_definitions(${LLVM_DEFINITIONS})
 # Link against LLVM's shared library so release archives can bundle one LLVM
 # runtime instead of requiring users to install the LLVM development package.
