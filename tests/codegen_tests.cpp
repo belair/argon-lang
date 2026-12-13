@@ -540,7 +540,7 @@ int main() {
     assert(generated.source.find("struct swan_closure") != std::string::npos);
     assert(generated.source.find("swan_runtime_enter_frame") != std::string::npos);
     assert(generated.source.find(
-        "swan_runtime_enter_frame(swan_context, \\"main\\", \\"generated-main.swan\\",") !=
+        "swan_runtime_enter_frame(swan_context, \"main\", \"generated-main.swan\",") !=
         std::string::npos);
     assert(generated.source.find("swan_runtime_safepoint") != std::string::npos);
     assert(generated.source.find("swan_runtime_consume_steps(swan_context, 1)") != std::string::npos);
