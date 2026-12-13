@@ -314,8 +314,13 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
 extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t amount) {
     if (!context || !swan_runtime_check(context)) return 0;
     if (!context->config.max_steps) {
-        context->steps.fetch_add(amount, std::memory_order_relaxed);
-        return 1;
+        uint64_t current = context->steps.load(std::memory_order_relaxed);
+        for (;;) {
+            const uint64_t next = amount > std::numeric_limits<uint64_t>::max() - current
+                ? std::numeric_limits<uint64_t>::max() : current + amount;
+            if (context->steps.compare_exchange_weak(current, next,
+                std::memory_order_relaxed, std::memory_order_relaxed)) return 1;
+        }
     }
     uint64_t current = context->steps.load(std::memory_order_relaxed);
     for (;;) {
