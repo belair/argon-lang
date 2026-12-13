@@ -216,6 +216,26 @@ int main() {
     assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
     swan_runtime_destroy(cancelled);
 
+    // Destroying a runtime cancels and drains a blocked channel operation
+    // before freeing the context it polls.
+    SwanRuntimeContext* taskShutdownContext = swan_runtime_create(nullptr);
+    SwanRuntimeChannel* taskShutdownChannel = swan_runtime_channel_create(1);
+    assert(taskShutdownContext && taskShutdownChannel);
+    std::atomic<bool> taskReceiverStarted{false};
+    std::atomic<bool> taskReceiverStopped{false};
+    std::thread taskReceiver([&] {
+        taskReceiverStarted.store(true);
+        void* ignored = nullptr;
+        taskReceiverStopped.store(!swan_runtime_channel_receive(
+            taskShutdownContext, taskShutdownChannel, &ignored, 0));
+    });
+    while (!taskReceiverStarted.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    swan_runtime_destroy(taskShutdownContext);
+    taskReceiver.join();
+    assert(taskReceiverStopped.load());
+    swan_runtime_channel_destroy(taskShutdownChannel);
+
     // Destruction releases a paused safepoint and waits for it to leave
     // before freeing context state, preventing a paused worker from waking
     // into a destroyed context.
