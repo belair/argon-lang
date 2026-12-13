@@ -215,11 +215,11 @@ The semantic and IR layers normalize aliases. Common spellings include:
 
 | Concept | Accepted spellings / aliases |
 |---|---|
-| Integer | `int`, `Int`, `Integer` (default signed 64-bit) |
-| Signed integer | `i8`, `i16`, `i32`, `i64` |
+| Integer | `int`, `Int`, `Integer`, `i64` (default signed 64-bit) |
+| Narrow signed integer | `i8`, `i16`, `i32` |
 | Unsigned integer | `u8`, `u16`, `u32`, `u64` |
-| Floating point | `float`, `Float`, `Double` (default 64-bit) |
-| Floating-point width | `f32`, `f64` |
+| Floating point | `float`, `Float`, `Double`, `f64` (default 64-bit) |
+| Single precision | `f32` |
 | Boolean | `bool`, `Bool`, `Boolean` |
 | String | `str`, `Str`, `string`, `String` |
 | No return value | `void`, `Void` |
