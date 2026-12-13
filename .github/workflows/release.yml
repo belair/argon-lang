@@ -175,7 +175,12 @@ jobs:
               name="$(basename "$dependency")"
               case "$name" in
                 libz3.so*|libxml2.so*|libz.so*|libtinfo.so*|libffi.so*|libedit.so*|liblzma.so*|libzstd.so*|libicu*.so*)
-                  if [[ ! -e "stage/lib/$name" ]]; then cp -L "$dependency" "stage/lib/$name"; fi
+                  target="stage/lib/$name"
+                  resolved="$(readlink -f "$dependency")"
+                  target_resolved="$(readlink -m "$target")"
+                  if [[ ! -e "$target" && "$resolved" != "$target_resolved" ]]; then
+                    cp -L "$dependency" "$target"
+                  fi
                   ;;
               esac
             done < <(ldd "$library" | awk '/=> \/[^ ]+/ {print $3} /^\// {print $1}')
