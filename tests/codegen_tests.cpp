@@ -780,5 +780,57 @@ int main(void) {
     assert(panicC.source.find("__swan_panic(v1);") != std::string::npos);
     assert(panicC.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
 
+    const std::string panicGeneratedPath = "swanc_codegen_panic_test.c";
+    const std::string panicHostPath = "swanc_codegen_panic_host.c";
+    const std::string panicGeneratedObject = "swanc_codegen_panic_generated.o";
+    const std::string panicHostObject = "swanc_codegen_panic_host.o";
+    const std::string panicExecutable = "swanc_codegen_panic_test";
+    {
+        std::ofstream generatedFile(panicGeneratedPath);
+        assert(generatedFile.good());
+        generatedFile << panicC.source;
+    }
+    {
+        std::ofstream hostFile(panicHostPath);
+        assert(hostFile.good());
+        hostFile << R"(
+#include "swan/runtime.h"
+extern int swan_panic_entry(void);
+int main(void) {
+    SwanRuntimeContext *context = swan_runtime_create(NULL);
+    if (!context) return 90;
+    swan_runtime_set_current(context);
+    const int status = swan_panic_entry();
+    SwanRuntimeError error = {0};
+    const int sawPanic = swan_runtime_get_error(context, &error) &&
+        error.kind == SWAN_RUNTIME_ERROR_PANIC;
+    swan_runtime_set_current(NULL);
+    swan_runtime_destroy(context);
+    return status == 70 && sawPanic ? 0 : 91;
+}
+)";
+    }
+    const std::string compilePanicGenerated =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -Dmain=swan_panic_entry -c " +
+        panicGeneratedPath + " -o " + panicGeneratedObject;
+    const std::string compilePanicHost =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -I\"" + SWAN_RUNTIME_INCLUDE_DIR + "\" -c " +
+        panicHostPath + " -o " + panicHostObject;
+    const std::string linkPanic =
+        std::string(SWAN_CXX_COMPILER_PATH) + " " + panicGeneratedObject + " " +
+        panicHostObject + " \"" + SWAN_RUNTIME_LIBRARY_PATH +
+        "\" -pthread -o " + panicExecutable;
+    assert(std::system(compilePanicGenerated.c_str()) == 0);
+    assert(std::system(compilePanicHost.c_str()) == 0);
+    assert(std::system(linkPanic.c_str()) == 0);
+    assert(std::system(("./" + panicExecutable).c_str()) == 0);
+    std::remove(panicGeneratedPath.c_str());
+    std::remove(panicHostPath.c_str());
+    std::remove(panicGeneratedObject.c_str());
+    std::remove(panicHostObject.c_str());
+    std::remove(panicExecutable.c_str());
+
     return 0;
 }
