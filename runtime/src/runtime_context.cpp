@@ -31,6 +31,14 @@ void copyText(char (&destination)[N], const char* source) {
     std::strncpy(destination, source, N - 1);
     destination[N - 1] = '\0';
 }
+std::chrono::steady_clock::time_point channelDeadline(uint64_t timeoutNs) {
+    const auto now = std::chrono::steady_clock::now();
+    const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::time_point::max() - now).count();
+    const uint64_t safeMaximum = remaining > 0 ? static_cast<uint64_t>(remaining) : 0;
+    const uint64_t bounded = std::min(timeoutNs, safeMaximum);
+    return now + std::chrono::nanoseconds(static_cast<int64_t>(bounded));
+}
 }
 
 struct SwanRuntimeContext {
@@ -510,17 +518,13 @@ extern "C" void swan_runtime_channel_destroy(SwanRuntimeChannel* channel) {
 extern "C" int32_t swan_runtime_channel_send(SwanRuntimeContext* context,
     SwanRuntimeChannel* channel, void* message, uint64_t timeoutNs) {
     if (!channel) return 0;
-    const auto boundedNs = timeoutNs > static_cast<uint64_t>(
-        std::chrono::nanoseconds::max().count())
-        ? std::chrono::nanoseconds::max().count()
-        : static_cast<int64_t>(timeoutNs);
-    const auto deadline = std::chrono::steady_clock::now() +
-        std::chrono::nanoseconds(boundedNs);
+    const auto deadline = channelDeadline(timeoutNs);
     std::unique_lock<std::mutex> lock(channel->mutex);
     while (!channel->closed && channel->messages.size() >= channel->capacity) {
         if (context && !swan_runtime_check(context)) return 0;
         if (timeoutNs == 0) return 0;
-        if (channel->changed.wait_until(lock, deadline) == std::cv_status::timeout &&
+        channel->changed.wait_for(lock, std::chrono::milliseconds(1));
+        if (std::chrono::steady_clock::now() >= deadline &&
             channel->messages.size() >= channel->capacity) return 0;
     }
     if (channel->closed || (context && !swan_runtime_check(context))) return 0;
@@ -543,7 +547,8 @@ extern "C" int32_t swan_runtime_channel_receive(SwanRuntimeContext* context,
     while (channel->messages.empty() && !channel->closed) {
         if (context && !swan_runtime_check(context)) return 0;
         if (timeoutNs == 0) return 0;
-        if (channel->changed.wait_until(lock, deadline) == std::cv_status::timeout &&
+        channel->changed.wait_for(lock, std::chrono::milliseconds(1));
+        if (std::chrono::steady_clock::now() >= deadline &&
             channel->messages.empty()) return 0;
     }
     if (channel->messages.empty()) return 0;
