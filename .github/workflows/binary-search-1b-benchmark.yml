@@ -65,9 +65,16 @@ jobs:
               start=$(date +%s%N)
               "$@"
               finish=$(date +%s%N)
-              awk -v a="$start" -v b="$finish" 'BEGIN { printf "%.6f\\n", (b-a)/1000000000 }' >> "$samples"
+              awk -v a="$start" -v b="$finish" 'BEGIN { printf "%.6f\n", (b-a)/1000000000 }' >> "$samples"
             done
+            sample_count=$(wc -l < "$samples")
+            if [ "$sample_count" -ne 5 ]; then
+              echo "Expected five compile samples for $key, found $sample_count" >&2
+              cat "$samples" >&2
+              return 1
+            fi
             sort -n "$samples" | sed -n '3p' > "build/binary-search-results/$key.compile_seconds"
+            test -s "build/binary-search-results/$key.compile_seconds"
           }
 
           measure_compile argon ./build/argonc -O2 benchmarks/binary_search_1b.argon -o build/binary_search_argon
