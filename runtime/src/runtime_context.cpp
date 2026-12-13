@@ -31,14 +31,7 @@ void copyText(char (&destination)[N], const char* source) {
     std::strncpy(destination, source, N - 1);
     destination[N - 1] = '\0';
 }
-std::chrono::steady_clock::time_point channelDeadline(uint64_t timeoutNs) {
-    const auto now = std::chrono::steady_clock::now();
-    const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::time_point::max() - now).count();
-    const uint64_t safeMaximum = remaining > 0 ? static_cast<uint64_t>(remaining) : 0;
-    const uint64_t bounded = std::min(timeoutNs, safeMaximum);
-    return now + std::chrono::nanoseconds(static_cast<int64_t>(bounded));
-}
+
 }
 
 struct SwanRuntimeContext {
