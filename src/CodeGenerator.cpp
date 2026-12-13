@@ -175,6 +175,8 @@ Type symbolType(const Module& module, SymbolId id) {
             return {TypeKind::Bool, "bool"};
         if (name == "Float" || name == "Double" || name == "float")
             return {TypeKind::Float, "f64"};
+        if (name == "f32" || name == "f64")
+            return {TypeKind::Float, name};
         if (name == "String" || name == "Str" || name == "str" ||
             name == "string")
             return {TypeKind::String, "string"};
@@ -191,6 +193,9 @@ Type symbolType(const Module& module, SymbolId id) {
         if (name == "Int" || name == "Integer" || name == "int" ||
             name.empty())
             return {TypeKind::Int, "i64"};
+        if (name == "i8" || name == "i16" || name == "i32" || name == "i64" ||
+            name == "u8" || name == "u16" || name == "u32" || name == "u64")
+            return {TypeKind::Int, name};
         if (!name.empty()) {
             if (const TypeDeclaration* declaration = typeForName(module, name)) {
                 if (declaration->kind == "enum")
