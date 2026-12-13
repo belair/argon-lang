@@ -294,6 +294,72 @@ int main() {
         assert(!literalErrors.empty());
     }
 
+    // Executable THIR bodies must not borrow statements or values from
+    // another function, even when the referenced HIR nodes are globally valid.
+    {
+        const std::string ownershipSource =
+            "fn first() -> Int\n"
+            "    let firstValue = 1\n"
+            "    return firstValue\n"
+            "fn second() -> Int\n"
+            "    let secondValue = 2\n"
+            "    return secondValue\n";
+        argonc::ast::Arena arena;
+        argonc::ast::ArenaScope arenaScope(arena);
+        argonc::Lexer lexer(ownershipSource, "thir-function-ownership.argon");
+        auto lexed = lexer.tokenize();
+        assert(lexed.ok());
+        argonc::parser::Parser parser(std::move(lexed.tokens));
+        auto parsed = parser.parse();
+        assert(parsed.ok());
+        argonc::semantic::SemanticAnalyzer analyzer;
+        auto analyzed = analyzer.analyze(parsed);
+        assert(analyzed.ok());
+        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        assert(typed.ok());
+        assert(typed.module.functions.size() == 2);
+
+        auto borrowedStatement = typed.module;
+        const auto& secondBlock = borrowedStatement.functions[1].blocks.front();
+        assert(!secondBlock.statements.empty());
+        borrowedStatement.functions[0].blocks.front().statements.push_back(
+            secondBlock.statements.front());
+        const auto statementOwnershipErrors =
+            argonc::thir::Verifier::verify(borrowedStatement, analyzed.model);
+        assert(std::any_of(statementOwnershipErrors.begin(),
+                           statementOwnershipErrors.end(),
+            [](const auto& error) {
+                return error.message.find("not owned by its function") != std::string::npos;
+            }));
+
+        auto borrowedReturnValue = typed.module;
+        auto secondReturn = std::find_if(
+            borrowedReturnValue.functions[1].blocks.begin(),
+            borrowedReturnValue.functions[1].blocks.end(),
+            [](const auto& block) {
+                return block.terminator.kind ==
+                    argonc::thir::FlowTerminatorKind::Return;
+            });
+        auto firstReturn = std::find_if(
+            borrowedReturnValue.functions[0].blocks.begin(),
+            borrowedReturnValue.functions[0].blocks.end(),
+            [](const auto& block) {
+                return block.terminator.kind ==
+                    argonc::thir::FlowTerminatorKind::Return;
+            });
+        assert(secondReturn != borrowedReturnValue.functions[1].blocks.end());
+        assert(firstReturn != borrowedReturnValue.functions[0].blocks.end());
+        assert(secondReturn->terminator.returnValue != argonc::hir::InvalidNode);
+        firstReturn->terminator.returnValue = secondReturn->terminator.returnValue;
+        const auto returnOwnershipErrors =
+            argonc::thir::Verifier::verify(borrowedReturnValue, analyzed.model);
+        assert(std::any_of(returnOwnershipErrors.begin(),
+                           returnOwnershipErrors.end(),
+            [](const auto& error) {
+                return error.message.find("return value is not owned") != std::string::npos;
+            }));
+    }
+
     // Generic substitution metadata must be unique and complete in THIR.
     {
         const std::string genericTypedSource =
