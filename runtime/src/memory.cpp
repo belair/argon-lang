@@ -19,12 +19,18 @@ struct QuotaLease {
         : context(owner), bytes(amount) {}
 
     void release() noexcept {
-        SwanRuntimeContext* owner = context.exchange(nullptr, std::memory_order_acq_rel);
+        // Context teardown invokes the same lease callback before deleting the
+        // context. Serialize release against that callback so no thread can
+        // retain a raw context pointer while teardown proceeds past cleanup.
+        std::lock_guard<std::mutex> lock(mutex);
+        SwanRuntimeContext* owner = context;
+        context = nullptr;
         if (owner) swan_runtime_release_memory(owner, bytes);
     }
 
-    std::atomic<SwanRuntimeContext*> context;
+    SwanRuntimeContext* context;
     std::uint64_t bytes;
+    std::mutex mutex;
 };
 
 void releaseQuotaLease(void* data) {
