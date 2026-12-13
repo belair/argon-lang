@@ -694,6 +694,60 @@ static void irToSilGeneration() {
     assert(preservedStore.opcode == argonc::ir::Opcode::Store);
     assert(preservedStore.storageSymbol == 303);
     assert(preservedStore.location.line == 17);
+
+    // Branch folding and unreachable-block removal also flow back into the
+    // IR CFG consumed by MIR construction.
+    argonc::ir::Module cfgSource;
+    argonc::ir::Function cfgFunction;
+    cfgFunction.symbol = 102;
+    cfgFunction.name = "materialized_cfg";
+    cfgFunction.returnType = {argonc::ir::TypeKind::Int, "i64"};
+    argonc::ir::BasicBlock entry;
+    entry.id = 1;
+    entry.name = "entry";
+    argonc::ir::Instruction condition;
+    condition.opcode = argonc::ir::Opcode::Constant;
+    condition.result = 1;
+    condition.type = {argonc::ir::TypeKind::Bool, "bool"};
+    condition.text = "true";
+    entry.instructions.push_back(condition);
+    entry.terminator.kind = argonc::ir::Terminator::Kind::ConditionalBranch;
+    entry.terminator.condition = 1;
+    entry.terminator.first = 2;
+    entry.terminator.second = 3;
+    argonc::ir::BasicBlock selected;
+    selected.id = 2;
+    selected.name = "selected";
+    argonc::ir::Instruction selectedValue;
+    selectedValue.opcode = argonc::ir::Opcode::Constant;
+    selectedValue.result = 2;
+    selectedValue.type = {argonc::ir::TypeKind::Int, "i64"};
+    selectedValue.text = "7";
+    selected.instructions.push_back(selectedValue);
+    selected.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    selected.terminator.value = 2;
+    argonc::ir::BasicBlock discarded;
+    discarded.id = 3;
+    discarded.name = "discarded";
+    argonc::ir::Instruction discardedValue = selectedValue;
+    discardedValue.result = 3;
+    discardedValue.text = "9";
+    discarded.instructions.push_back(discardedValue);
+    discarded.terminator.kind = argonc::ir::Terminator::Kind::Return;
+    discarded.terminator.value = 3;
+    cfgFunction.blocks = {entry, selected, discarded};
+    cfgSource.functions.push_back(cfgFunction);
+
+    Module cfgSIL;
+    assert(Generator::run(cfgSource, cfgSIL).ready());
+    assert(Optimizer::run(cfgSIL).ok());
+    assert(cfgSIL.functions[0].blocks.size() == 2);
+    assert(Generator::applyToIR(cfgSIL, cfgSource).ready());
+    assert(cfgSource.functions[0].blocks.size() == 2);
+    assert(cfgSource.functions[0].blocks[0].terminator.kind ==
+           argonc::ir::Terminator::Kind::Branch);
+    assert(cfgSource.functions[0].blocks[0].terminator.first == 2);
+    assert(cfgSource.functions[0].blocks[1].id == 2);
 }
 
 
