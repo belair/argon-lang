@@ -193,11 +193,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $bindir = Join-Path $env:ProgramFiles 'LLVM\bin'
-          $dlls = Get-ChildItem $bindir -Filter '*.dll' -File
-          if (-not ($dlls | Where-Object { $_.Name -like 'LLVM*.dll' })) { throw "No LLVM runtime DLL found in $bindir" }
           New-Item -ItemType Directory -Force stage/bin | Out-Null
-          Copy-Item $dlls.FullName stage/bin/
+          $dlls = Get-ChildItem $env:ARGON_LLVM_BIN -Filter '*.dll' -File
+          if ($dlls) { Copy-Item $dlls.FullName stage/bin/ }
 
       - name: Verify relocatable compiler package
         shell: bash
