@@ -2,6 +2,9 @@
 #include "argonc/Lexer.hpp"
 #include "argonc/parser/Parser.hpp"
 #include "argonc/semantic/SemanticAnalyzer.hpp"
+#include "argonc/cmm/SourcePipeline.hpp"
+
+#include <algorithm>
 
 #include <cassert>
 #include <filesystem>
@@ -487,6 +490,60 @@ int main() {
     assert(silLiteralCount == 1);
     assert(materializedIRLiteralCount == silLiteralCount);
     assert(argonc::ir::Verifier{}.verify(silMaterialized.module).empty());
+
+
+    // Source-level CMM must keep a value live across suspension in an async
+    // frame, while ordinary non-escaping locals remain stack allocated.
+    {
+        const std::string asyncLifetimeSource =
+            "async fn task()\\n"
+            "    let payload = 1\\n"
+            "    await pause()\\n"
+            "    let result = payload + 1\\n";
+        const auto plan =
+            argonc::cmm::source::Pipeline::run(asyncLifetimeSource);
+        assert(plan.ok());
+        const auto payload = std::find_if(
+            plan.lifetimes.begin(), plan.lifetimes.end(),
+            [](const auto& lifetime) { return lifetime.name == "payload"; });
+        const auto result = std::find_if(
+            plan.lifetimes.begin(), plan.lifetimes.end(),
+            [](const auto& lifetime) { return lifetime.name == "result"; });
+        assert(payload != plan.lifetimes.end());
+        assert(result != plan.lifetimes.end());
+        assert(payload->lastUseOffset > asyncLifetimeSource.find("await"));
+        assert(payload->storageClass ==
+               argonc::cmm::source::StorageClass::AsyncFrame);
+        assert(result->storageClass ==
+               argonc::cmm::source::StorageClass::Stack);
+    }
+
+    // Escape propagation must follow aggregate containment transitively:
+    // returning the aggregate promotes its contained local as well.
+    {
+        const std::string aggregateEscapeSource =
+            "fn makeResult()\\n"
+            "    let payload = 1\\n"
+            "    let wrapper = [payload]\\n"
+            "    return wrapper\\n";
+        const auto plan =
+            argonc::cmm::source::Pipeline::run(aggregateEscapeSource);
+        assert(plan.ok());
+        const auto payload = std::find_if(
+            plan.lifetimes.begin(), plan.lifetimes.end(),
+            [](const auto& lifetime) { return lifetime.name == "payload"; });
+        const auto wrapper = std::find_if(
+            plan.lifetimes.begin(), plan.lifetimes.end(),
+            [](const auto& lifetime) { return lifetime.name == "wrapper"; });
+        assert(payload != plan.lifetimes.end());
+        assert(wrapper != plan.lifetimes.end());
+        assert(wrapper->escapes);
+        assert(payload->escapes);
+        assert(wrapper->storageClass ==
+               argonc::cmm::source::StorageClass::Heap);
+        assert(payload->storageClass ==
+               argonc::cmm::source::StorageClass::Heap);
+    }
 
     return 0;
 }
