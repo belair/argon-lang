@@ -161,8 +161,9 @@ int main() {
     const auto atLimit = monomorphization::Specializer::run(limitModule);
     assert(atLimit.state == pipeline::StageState::Implemented);
     assert(limitModule.functions.size() == module.functions.size() + 4096);
-    assert(limitInstructions.back().genericTypeArguments.empty());
-    assert(limitInstructions.back().symbol == limitModule.functions[5].symbol);
+    const auto& rewrittenCalls = limitModule.functions[1].blocks[0].instructions;
+    assert(rewrittenCalls.back().genericTypeArguments.empty());
+    assert(rewrittenCalls.back().symbol == limitModule.functions[5].symbol);
 
     ir::Module invalid;
     ir::Function invalidCaller;
