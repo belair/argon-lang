@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <new>
 #include <unordered_map>
 
 namespace {
@@ -22,6 +23,13 @@ bool uiAnimationCapabilityAllowed() {
     SwanRuntimeContext* runtimeContext = swan_runtime_current();
     return !runtimeContext ||
         swan_runtime_require_capability(runtimeContext, SWAN_CAPABILITY_UI);
+}
+
+void destroyAnimation(void* userData) {
+    auto* id = static_cast<swan_ui_animation_handle*>(userData);
+    if (!id) return;
+    animations.erase(*id);
+    delete id;
 }
 
 bool validEasing(int32_t easing) {
@@ -68,6 +76,15 @@ swan_ui_animation_handle swan_ui_animation_create(double from, double to,
     a.running = duration_ms > 0.0 && from != to;
     if (!a.running) a.value = to;
     animations.emplace(id, a);
+    if (SwanRuntimeContext* runtimeContext = swan_runtime_current()) {
+        auto* cleanupId = new (std::nothrow) swan_ui_animation_handle(id);
+        if (!cleanupId ||
+            !swan_runtime_add_cleanup(runtimeContext, destroyAnimation, cleanupId)) {
+            delete cleanupId;
+            animations.erase(id);
+            return 0;
+        }
+    }
     return id;
 }
 
