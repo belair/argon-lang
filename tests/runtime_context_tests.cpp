@@ -11,6 +11,8 @@ namespace {
 std::vector<int> cleanupOrder;
 void cleanup(void* value) { cleanupOrder.push_back(*static_cast<int*>(value)); }
 int callbackCount = 0;
+int cleanupThrows = 0;
+void throwingCleanup(void*) { ++cleanupThrows; throw 1; }
 void callback(void*) { ++callbackCount; }
 uint64_t fakeTime = 100;
 uint64_t clock(void*) { return fakeTime; }
@@ -35,6 +37,7 @@ int main() {
 
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
+    assert(swan_runtime_add_cleanup(context, throwingCleanup, nullptr));
     assert(swan_runtime_add_cleanup(context, cleanup, &second));
 
     assert(swan_runtime_reserve_memory(context, 48));
@@ -121,6 +124,9 @@ int main() {
     assert(!swan_runtime_check(timed));
     assert(swan_runtime_get_error(timed, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_TIMEOUT);
+    assert(!swan_runtime_check(timed));
+    assert(swan_runtime_get_error(timed, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_TIMEOUT); // Cancellation polling preserves the root cause.
     swan_runtime_destroy(timed);
 
     swan_runtime_get_metrics(context, &metrics);
@@ -135,5 +141,6 @@ int main() {
     swan_runtime_destroy(context);
     assert(cleanupOrder.size() == 2);
     assert(cleanupOrder[0] == 2 && cleanupOrder[1] == 1);
+    assert(cleanupThrows == 1);
     return 0;
 }
