@@ -13,7 +13,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 - Errors have stable categories, source coordinates, and up to 32 call frames. The first failure is preserved until explicitly cleared so a later cancellation poll cannot hide the root cause. Use `swan_runtime_set_error`, `swan_runtime_get_error`, and `swan_runtime_clear_error` at host/runtime boundaries.
 - `swan_runtime_consume_steps` enforces an instruction budget when the interpreter or generated code calls it. Configure `timeout_ns` and poll `swan_runtime_check` at cooperative safepoints.
-- `swan_runtime_cancel` is thread-safe. Cancellation is cooperative: native code that never returns to a safepoint cannot be safely interrupted in-process.
+- `swan_runtime_cancel` is thread-safe. Long-running host tasks should bracket their lifetime with `swan_runtime_task_enter` / `swan_runtime_task_leave`; destruction cancels and waits for registered tasks and active safepoints to drain. Cancellation is cooperative: native code that never returns to a safepoint cannot be safely interrupted in-process.
 - This context is not an OS sandbox. Untrusted native code must run in a separate process/container with OS resource and syscall restrictions.
 
 ## Concurrency and UI bridge
