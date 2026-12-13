@@ -1,4 +1,4 @@
-#include "basicc/pipeline/Stages.hpp"
+#include "argonc/pipeline/Stages.hpp"
 #include <algorithm>
 #include <cctype>
 #include <limits>
@@ -6,7 +6,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace basicc::monomorphization {
+namespace argonc::monomorphization {
 namespace {
 using Substitutions = std::unordered_map<std::string, std::string>;
 pipeline::StageResult ok(const char* name) {
@@ -41,8 +41,13 @@ ir::Type subType(ir::Type t,const Substitutions& map) {
     }
     if(t.name=="void"||t.name=="Void")t.kind=ir::TypeKind::Void;
     else if(t.name=="bool"||t.name=="Bool"||t.name=="Boolean")t.kind=ir::TypeKind::Bool;
-    else if(t.name=="int"||t.name=="Int"||t.name=="Integer"||t.name=="i64")t.kind=ir::TypeKind::Int;
-    else if(t.name=="float"||t.name=="Float"||t.name=="Double"||t.name=="f64")t.kind=ir::TypeKind::Float;
+    else if(t.name=="int"||t.name=="Int"||t.name=="Integer"||
+            t.name=="i8"||t.name=="i16"||t.name=="i32"||t.name=="i64"||
+            t.name=="u8"||t.name=="u16"||t.name=="u32"||t.name=="u64")
+        t.kind=ir::TypeKind::Int;
+    else if(t.name=="float"||t.name=="Float"||t.name=="Double"||
+            t.name=="f32"||t.name=="f64")
+        t.kind=ir::TypeKind::Float;
     else if(t.name=="string"||t.name=="String"||t.name=="Str"||t.name=="str")t.kind=ir::TypeKind::String;
     else if(t.name=="null"||t.name=="Null")t.kind=ir::TypeKind::Null;
     else if(t.name.size()>7&&t.name.compare(0,6,"Array<")==0&&t.name.back()=='>'){t.kind=ir::TypeKind::Array;t.name=t.name.substr(6,t.name.size()-7);}
@@ -52,8 +57,23 @@ ir::Type subType(ir::Type t,const Substitutions& map) {
     return t;
 }
 const ir::Function* find(const ir::Module& m,ir::SymbolId id){for(const auto& f:m.functions)if(f.symbol==id)return &f;return nullptr;}
-std::string key(ir::SymbolId id,const std::vector<std::pair<std::string,std::string>>& args){
-    std::ostringstream s;s<<id;for(const auto& a:args)s<<'|'<<a.first<<'='<<a.second;return s.str();
+std::string key(ir::SymbolId id, const std::vector<std::string>& parameters,
+                const Substitutions& arguments) {
+    std::string result;
+    const auto appendField = [&](const std::string& field) {
+        result += std::to_string(field.size());
+        result.push_back(':');
+        result += field;
+    };
+    appendField(std::to_string(id));
+    // Declaration order is canonical even if a call site supplied its
+    // substitutions in a different order. Length-prefixing both names and
+    // values prevents delimiter collisions in nested type spellings.
+    for (const auto& parameter : parameters) {
+        appendField(parameter);
+        appendField(arguments.at(parameter));
+    }
+    return result;
 }
 bool localKind(semantic::SymbolKind k){return k==semantic::SymbolKind::Variable||k==semantic::SymbolKind::Parameter||k==semantic::SymbolKind::LoopVariable;}
 
@@ -90,12 +110,20 @@ bool cloneLocals(ir::Module& m,ir::Function& f,const Substitutions& map,ir::Symb
 }
 bool specialize(ir::Module& m,const ir::Function& generic,const std::vector<std::pair<std::string,std::string>>& args,
                 ir::SymbolId& next,std::unordered_map<std::string,ir::SymbolId>& cache,ir::SymbolId& out,std::string& error){
-    const auto k=key(generic.symbol,args);auto found=cache.find(k);if(found!=cache.end()){out=found->second;return true;}
     if(generic.external){error="generic external function '"+generic.name+"' has no supported generic ABI";return false;}
     Substitutions map;
     for(const auto& a:args){if(!map.emplace(a.first,a.second).second){error="duplicate generic argument '"+a.first+"'";return false;}if(a.second.empty()||a.second=="unknown"){error="unresolved generic argument '"+a.first+"'";return false;}}
     if(map.size()!=generic.genericParameters.size()){error="generic call to '"+generic.name+"' has incorrect generic arity";return false;}
     for(const auto& p:generic.genericParameters)if(!map.count(p)){error="missing generic argument '"+p+"' for '"+generic.name+"'";return false;}
+    const auto k = key(generic.symbol, generic.genericParameters, map);
+    const auto found = cache.find(k);
+    if (found != cache.end()) { out = found->second; return true; }
+    // Enforce the cap only for a genuinely new specialization. Repeated
+    // call-sites must remain legal after the cache reaches its limit.
+    if (cache.size() >= 4096) {
+        error = "generic specialization limit (4096) exceeded; possible unbounded recursive type expansion";
+        return false;
+    }
     ir::Function copy=generic;copy.genericSpecializationOf=generic.symbol;copy.isGenericTemplate=false;copy.genericParameters.clear();
     if(!cloneLocals(m,copy,map,next,error))return false;
     if(next==std::numeric_limits<ir::SymbolId>::max()){error="symbol ID space exhausted specializing "+generic.name;return false;}
@@ -163,8 +191,6 @@ pipeline::StageResult Specializer::run(ir::Module& module){
 
                 ir::SymbolId replacement=ir::InvalidSymbol;
                 std::string error;
-                if(cache.size()>=4096)
-                    return fail("monomorphization","generic specialization limit (4096) exceeded; possible unbounded recursive type expansion");
                 if(!specialize(module,*target,arguments,next,cache,replacement,error))
                     return fail("monomorphization",error);
 
@@ -183,4 +209,4 @@ pipeline::StageResult Specializer::run(ir::Module& module){
     }
     return ok("monomorphization");
 }
-} // namespace basicc::monomorphization
+} // namespace argonc::monomorphization

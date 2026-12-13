@@ -1,9 +1,10 @@
-#include "basicc/pipeline/Stages.hpp"
+#include "argonc/pipeline/Stages.hpp"
 #include <cassert>
 #include <string>
+#include <utility>
 
 int main() {
-    using namespace basicc;
+    using namespace argonc;
     ir::Module module;
     semantic::SymbolInfo genericSymbol;
     genericSymbol.id = 0;
@@ -134,6 +135,36 @@ int main() {
     assert(module.functions[4].returnType.name == "int");
     assert(module.functions[4].parameters[0].type.kind == ir::TypeKind::Array);
     assert(module.functions[4].parameters[0].type.name == "int");
+
+    // The specialization cap counts unique generated bodies, not call-sites.
+    // A repeated call after reaching the cap must reuse its cached body.
+    ir::Module limitModule = module;
+    auto& limitInstructions = limitModule.functions[1].blocks[0].instructions;
+    for (std::size_t index = 0; index < 4096; ++index) {
+        ir::Instruction uniqueCall;
+        uniqueCall.opcode = ir::Opcode::Call;
+        uniqueCall.result = static_cast<ir::ValueId>(100 + index);
+        uniqueCall.type = {ir::TypeKind::Aggregate, "LimitType" + std::to_string(index)};
+        uniqueCall.symbol = 0;
+        uniqueCall.text = "identity";
+        uniqueCall.genericTypeArguments.push_back(
+            {"T", "LimitType" + std::to_string(index)});
+        limitInstructions.push_back(std::move(uniqueCall));
+    }
+    ir::Instruction cachedCall;
+    cachedCall.opcode = ir::Opcode::Call;
+    cachedCall.result = 5000;
+    cachedCall.type = {ir::TypeKind::Aggregate, "LimitType0"};
+    cachedCall.symbol = 0;
+    cachedCall.text = "identity";
+    cachedCall.genericTypeArguments.push_back({"T", "LimitType0"});
+    limitInstructions.push_back(std::move(cachedCall));
+    const auto atLimit = monomorphization::Specializer::run(limitModule);
+    assert(atLimit.state == pipeline::StageState::Implemented);
+    assert(limitModule.functions.size() == module.functions.size() + 4096);
+    const auto& rewrittenCalls = limitModule.functions[1].blocks[0].instructions;
+    assert(rewrittenCalls.back().genericTypeArguments.empty());
+    assert(rewrittenCalls.back().symbol == limitModule.functions[5].symbol);
 
     ir::Module invalid;
     ir::Function invalidCaller;

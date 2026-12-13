@@ -1,13 +1,13 @@
-#include "basicc/llvm/LLVMIR.hpp"
-#include "basicc/pipeline/Stages.hpp"
-#include <cassert>
+#include "argonc/llvm/LLVMIR.hpp"
+#include "argonc/pipeline/Stages.hpp"
+#include <algorithm>\n#include <cassert>
 #include <filesystem>
 #include <iostream>
 #include <utility>
 #include <llvm/IR/Instructions.h>
 
 int main() {
-    using namespace basicc;
+    using namespace argonc;
     ir::Module source;
     source.name = "llvm.ir.test";
 
@@ -230,7 +230,7 @@ int main() {
     std::cerr << "llvm-ir-test: builtin generation\n";
     auto builtinGenerated = llvm_backend::IRGenerator{}.generate(builtinSource);
     assert(builtinGenerated.ok());
-    assert(builtinGenerated.module->getFunction("__swan_print"));
+    assert(builtinGenerated.module->getFunction("__argon_print"));
     assert(builtinGenerated.module->getFunction("main")->getReturnType()->isIntegerTy(32));
     assert(builtinGenerated.module->getFunction("main")->getEntryBlock().getTerminator()->getOpcode()
            == llvm::Instruction::Ret);
@@ -313,7 +313,7 @@ int main() {
     for (const auto& diagnostic : arrayGenerated.diagnostics)
         std::cerr << diagnostic.message << '\n';
     assert(arrayGenerated.ok());
-    assert(arrayGenerated.module->getFunction("__swan_array_new"));
+    assert(arrayGenerated.module->getFunction("__argon_array_new"));
     auto* heapArrayLLVMFunction = arrayGenerated.module->getFunction("main");
     assert(heapArrayLLVMFunction);
     std::size_t heapArrayLengthLoads = 0;
@@ -391,7 +391,7 @@ int main() {
     stackArraySource.functions.push_back(stackArrayFunction);
     auto stackArrayGenerated = llvm_backend::IRGenerator{}.generate(stackArraySource);
     assert(stackArrayGenerated.ok());
-    assert(!stackArrayGenerated.module->getFunction("__swan_array_new"));
+    assert(!stackArrayGenerated.module->getFunction("__argon_array_new"));
     auto* stackArrayLLVMFunction = stackArrayGenerated.module->getFunction("stack_array");
     assert(stackArrayLLVMFunction);
     bool hasStackArrayHeader = false;
@@ -478,16 +478,16 @@ int main() {
         call.symbol = symbol;
         storedStackArrayEntry.instructions.push_back(call);
     };
-    addOwnershipRuntime(31, "__swan_retain", 4);
-    addOwnershipRuntime(32, "__swan_release", 4);
-    addOwnershipRuntime(32, "__swan_release", 5);
+    addOwnershipRuntime(31, "__argon_retain", 4);
+    addOwnershipRuntime(32, "__argon_release", 4);
+    addOwnershipRuntime(32, "__argon_release", 5);
     storedStackArrayEntry.terminator.kind = ir::Terminator::Kind::Return;
     storedStackArrayEntry.terminator.value = 7;
     storedStackArrayFunction.blocks.push_back(storedStackArrayEntry);
     storedStackArraySource.functions.push_back(storedStackArrayFunction);
     for (const auto& runtime : {
-        std::pair<ir::SymbolId, const char*>{31, "__swan_retain"},
-        std::pair<ir::SymbolId, const char*>{32, "__swan_release"}}) {
+        std::pair<ir::SymbolId, const char*>{31, "__argon_retain"},
+        std::pair<ir::SymbolId, const char*>{32, "__argon_release"}}) {
         ir::Function declaration;
         declaration.symbol = runtime.first;
         declaration.name = runtime.second;
@@ -500,7 +500,7 @@ int main() {
     auto storedStackArrayGenerated =
         llvm_backend::IRGenerator{}.generate(storedStackArraySource);
     assert(storedStackArrayGenerated.ok());
-    assert(!storedStackArrayGenerated.module->getFunction("__swan_array_new"));
+    assert(!storedStackArrayGenerated.module->getFunction("__argon_array_new"));
     auto* storedStackLLVMFunction =
         storedStackArrayGenerated.module->getFunction("stored_stack_array");
     assert(storedStackLLVMFunction);
@@ -508,20 +508,20 @@ int main() {
         for (const auto& instruction : block) {
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction()) continue;
-            assert(call->getCalledFunction()->getName() != "__swan_retain");
-            assert(call->getCalledFunction()->getName() != "__swan_release");
+            assert(call->getCalledFunction()->getName() != "__argon_retain");
+            assert(call->getCalledFunction()->getName() != "__argon_release");
         }
     }
 
     // Primitive array construction, reads, and writes are lowered inline.
     // They must not introduce per-element runtime calls or temporary copy APIs.
-    assert(!arrayGenerated.module->getFunction("__swan_array_element_ptr"));
-    assert(!arrayGenerated.module->getFunction("__swan_array_get"));
-    assert(!arrayGenerated.module->getFunction("__swan_array_set"));
+    assert(!arrayGenerated.module->getFunction("__argon_array_element_ptr"));
+    assert(!arrayGenerated.module->getFunction("__argon_array_get"));
+    assert(!arrayGenerated.module->getFunction("__argon_array_set"));
     assert(arrayGenerated.module->getFunction("llvm.trap"));
-    assert(arrayGenerated.module->getFunction("__swan_iterator_begin"));
-    assert(arrayGenerated.module->getFunction("__swan_iterator_has_next"));
-    assert(arrayGenerated.module->getFunction("__swan_iterator_next"));
+    assert(arrayGenerated.module->getFunction("__argon_iterator_begin"));
+    assert(arrayGenerated.module->getFunction("__argon_iterator_has_next"));
+    assert(arrayGenerated.module->getFunction("__argon_iterator_next"));
 
     ir::Instruction stringElement;
     stringElement.opcode = ir::Opcode::Constant;
@@ -556,10 +556,10 @@ int main() {
     std::cerr << "llvm-ir-test: pointer array generation\n";
     auto pointerArrayGenerated = llvm_backend::IRGenerator{}.generate(arraySource);
     assert(pointerArrayGenerated.ok());
-    assert(pointerArrayGenerated.module->getFunction("__swan_retain"));
-    assert(pointerArrayGenerated.module->getFunction("__swan_release"));
-    assert(pointerArrayGenerated.module->getFunction("__swan_array_length"));
-    assert(pointerArrayGenerated.module->getFunction("__swan_string_length"));
+    assert(pointerArrayGenerated.module->getFunction("__argon_retain"));
+    assert(pointerArrayGenerated.module->getFunction("__argon_release"));
+    assert(pointerArrayGenerated.module->getFunction("__argon_array_length"));
+    assert(pointerArrayGenerated.module->getFunction("__argon_string_length"));
 
     ir::Module indirectSource;
     semantic::SymbolInfo targetSymbol;
@@ -652,7 +652,7 @@ int main() {
     leftString.opcode = ir::Opcode::Constant;
     leftString.result = 1;
     leftString.type = {ir::TypeKind::String, "string"};
-    leftString.text = "swan";
+    leftString.text = "argon";
     stringEntry.instructions.push_back(leftString);
     ir::Instruction rightString;
     rightString.opcode = ir::Opcode::Constant;
@@ -681,8 +681,8 @@ int main() {
 
     auto stringGenerated = llvm_backend::IRGenerator{}.generate(stringSource);
     assert(stringGenerated.ok());
-    assert(stringGenerated.module->getFunction("__swan_string_concat"));
-    assert(stringGenerated.module->getFunction("__swan_string_compare"));
+    assert(stringGenerated.module->getFunction("__argon_string_concat"));
+    assert(stringGenerated.module->getFunction("__argon_string_compare"));
 
     std::cerr << "llvm-ir-test: staged generation and backend\n";
     llvm_backend::LLVMModuleResult staged;
@@ -697,13 +697,13 @@ int main() {
     assert(llvm_backend::TargetCodeGenerator::run(staged, object).ready());
     assert(object.ok());
     assert(!object.targetTriple.empty());
-    const auto objectPath = std::filesystem::temp_directory_path() / "swan-llvm-backend-test.o";
+    const auto objectPath = std::filesystem::temp_directory_path() / "argon-llvm-backend-test.o";
     std::cerr << "llvm-ir-test: emit object\n";
     assert(emitter::Emitter::run(object, objectPath.string()).ready());
     assert(std::filesystem::file_size(objectPath) == object.bytes.size());
     std::filesystem::remove(objectPath);
 
-    const auto irPath = std::filesystem::temp_directory_path() / "swan-llvm-backend-test.ll";
+    const auto irPath = std::filesystem::temp_directory_path() / "argon-llvm-backend-test.ll";
     assert(emitter::Emitter::run(staged, irPath.string()).ready());
     assert(std::filesystem::file_size(irPath) > 0);
     std::filesystem::remove(irPath);
@@ -776,8 +776,8 @@ int main() {
     auto asyncGenerated = llvm_backend::IRGenerator{}.generate(asyncSource);
     assert(asyncGenerated.ok());
     assert(asyncGenerated.module->getFunction("async_value")->getReturnType()->isPointerTy());
-    assert(asyncGenerated.module->getFunction("__swan_task_new"));
-    assert(asyncGenerated.module->getFunction("__swan_task_get"));
+    assert(asyncGenerated.module->getFunction("__argon_task_new"));
+    assert(asyncGenerated.module->getFunction("__argon_task_get"));
 
     ir::Module payloadEnumSource;
     ir::TypeDeclaration maybeType;
@@ -834,8 +834,8 @@ int main() {
     payloadEnumSource.functions.push_back(makeSome);
     auto payloadEnumGenerated = llvm_backend::IRGenerator{}.generate(payloadEnumSource);
     assert(payloadEnumGenerated.ok());
-    assert(payloadEnumGenerated.module->getFunction("__swan_enum_new"));
-    assert(payloadEnumGenerated.module->getFunction("__swan_enum_equal"));
+    assert(payloadEnumGenerated.module->getFunction("__argon_enum_new"));
+    assert(payloadEnumGenerated.module->getFunction("__argon_enum_equal"));
 
     ir::Module overloadSource;
     ir::Function integerOverload;
@@ -941,5 +941,201 @@ int main() {
     duplicateFunction.functions.push_back(duplicateFunction.functions.back());
     const auto rejectedDuplicate = llvm_backend::IRGenerator{}.generate(duplicateFunction);
     assert(!rejectedDuplicate.ok());
+
+    // Fixed-width signed/unsigned scalar types must survive LLVM lowering,
+    // including the signedness of integer division and right shifts.
+    ir::Module fixedWidth;
+    ir::Function unsignedDivide;
+    unsignedDivide.name = "unsigned_divide";
+    unsignedDivide.returnType = {ir::TypeKind::Int, "u32"};
+    unsignedDivide.parameters.push_back(
+        {1, ir::InvalidSymbol, "value", {ir::TypeKind::Int, "u32"}});
+    ir::BasicBlock unsignedBlock;
+    unsignedBlock.id = 1;
+    unsignedBlock.name = "entry";
+    ir::Instruction divisor;
+    divisor.opcode = ir::Opcode::Constant;
+    divisor.result = 2;
+    divisor.type = {ir::TypeKind::Int, "u32"};
+    divisor.text = "2";
+    unsignedBlock.instructions.push_back(divisor);
+    ir::Instruction quotient;
+    quotient.opcode = ir::Opcode::Binary;
+    quotient.result = 3;
+    quotient.type = {ir::TypeKind::Int, "u32"};
+    quotient.operands = {1, 2};
+    quotient.text = "/";
+    unsignedBlock.instructions.push_back(quotient);
+    unsignedBlock.terminator.kind = ir::Terminator::Kind::Return;
+    unsignedBlock.terminator.value = 3;
+    unsignedDivide.blocks.push_back(std::move(unsignedBlock));
+    fixedWidth.functions.push_back(std::move(unsignedDivide));
+
+    ir::Function unsignedCompare;
+    unsignedCompare.name = "unsigned_compare";
+    unsignedCompare.returnType = {ir::TypeKind::Bool, "bool"};
+    unsignedCompare.parameters.push_back(
+        {4, ir::InvalidSymbol, "left", {ir::TypeKind::Int, "u32"}});
+    unsignedCompare.parameters.push_back(
+        {5, ir::InvalidSymbol, "right", {ir::TypeKind::Int, "u32"}});
+    ir::BasicBlock compareBlock;
+    compareBlock.id = 3;
+    compareBlock.name = "entry";
+    ir::Instruction comparison;
+    comparison.opcode = ir::Opcode::Binary;
+    comparison.result = 6;
+    comparison.type = {ir::TypeKind::Bool, "bool"};
+    comparison.operands = {4, 5};
+    comparison.text = "<";
+    compareBlock.instructions.push_back(comparison);
+    compareBlock.terminator.kind = ir::Terminator::Kind::Return;
+    compareBlock.terminator.value = 6;
+    unsignedCompare.blocks.push_back(std::move(compareBlock));
+    fixedWidth.functions.push_back(std::move(unsignedCompare));
+
+    ir::Function unsignedShift;
+    unsignedShift.name = "unsigned_shift";
+    unsignedShift.returnType = {ir::TypeKind::Int, "u32"};
+    unsignedShift.parameters.push_back(
+        {10, ir::InvalidSymbol, "value", {ir::TypeKind::Int, "u32"}});
+    ir::BasicBlock shiftBlock;
+    shiftBlock.id = 5;
+    shiftBlock.name = "entry";
+    ir::Instruction shiftAmount;
+    shiftAmount.opcode = ir::Opcode::Constant;
+    shiftAmount.result = 11;
+    shiftAmount.type = {ir::TypeKind::Int, "u32"};
+    shiftAmount.text = "1";
+    shiftBlock.instructions.push_back(shiftAmount);
+    ir::Instruction shifted;
+    shifted.opcode = ir::Opcode::Binary;
+    shifted.result = 12;
+    shifted.type = {ir::TypeKind::Int, "u32"};
+    shifted.operands = {10, 11};
+    shifted.text = ">>";
+    shiftBlock.instructions.push_back(shifted);
+    shiftBlock.terminator.kind = ir::Terminator::Kind::Return;
+    shiftBlock.terminator.value = 12;
+    unsignedShift.blocks.push_back(std::move(shiftBlock));
+    fixedWidth.functions.push_back(std::move(unsignedShift));
+
+    ir::Function singlePrecision;
+    singlePrecision.name = "single_precision_add";
+    singlePrecision.returnType = {ir::TypeKind::Float, "f32"};
+    singlePrecision.parameters.push_back(
+        {7, ir::InvalidSymbol, "left", {ir::TypeKind::Float, "f32"}});
+    singlePrecision.parameters.push_back(
+        {8, ir::InvalidSymbol, "right", {ir::TypeKind::Float, "f32"}});
+    ir::BasicBlock floatBlock;
+    floatBlock.id = 4;
+    floatBlock.name = "entry";
+    ir::Instruction floatSum;
+    floatSum.opcode = ir::Opcode::Binary;
+    floatSum.result = 9;
+    floatSum.type = {ir::TypeKind::Float, "f32"};
+    floatSum.operands = {7, 8};
+    floatSum.text = "+";
+    floatBlock.instructions.push_back(floatSum);
+    floatBlock.terminator.kind = ir::Terminator::Kind::Return;
+    floatBlock.terminator.value = 9;
+    singlePrecision.blocks.push_back(std::move(floatBlock));
+    fixedWidth.functions.push_back(std::move(singlePrecision));
+
+    const auto fixedWidthLLVM = llvm_backend::IRGenerator{}.generate(fixedWidth);
+    assert(fixedWidthLLVM.ok());
+    auto* loweredUnsigned = fixedWidthLLVM.module->getFunction("unsigned_divide");
+    assert(loweredUnsigned);
+    assert(loweredUnsigned->getReturnType()->isIntegerTy(32));
+    assert(loweredUnsigned->getArg(0)->getType()->isIntegerTy(32));
+    bool sawUnsignedDivide = false;
+    for (const auto& block : *loweredUnsigned) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawUnsignedDivide |= binary && binary->getOpcode() == llvm::Instruction::UDiv;
+        }
+    }
+    assert(sawUnsignedDivide);
+
+    ir::Module outOfRangeUnsigned = fixedWidth;
+    outOfRangeUnsigned.functions.erase(
+        std::remove_if(outOfRangeUnsigned.functions.begin(), outOfRangeUnsigned.functions.end(),
+            [](const ir::Function& function) { return function.name != "unsigned_divide"; }),
+        outOfRangeUnsigned.functions.end());
+    outOfRangeUnsigned.functions.front().returnType = {ir::TypeKind::Int, "u8"};
+    outOfRangeUnsigned.functions.front().parameters.front().type =
+        {ir::TypeKind::Int, "u8"};
+    outOfRangeUnsigned.functions.front().blocks.front().instructions.front().type =
+        {ir::TypeKind::Int, "u8"};
+    outOfRangeUnsigned.functions.front().blocks.front().instructions.front().text = "256";
+    outOfRangeUnsigned.functions.front().blocks.front().instructions.back().type =
+        {ir::TypeKind::Int, "u8"};
+    assert(!llvm_backend::IRGenerator{}.generate(outOfRangeUnsigned).ok());
+
+    ir::Module outOfRangeSigned = outOfRangeUnsigned;
+    outOfRangeSigned.functions.front().returnType = {ir::TypeKind::Int, "i8"};
+    outOfRangeSigned.functions.front().parameters.front().type =
+        {ir::TypeKind::Int, "i8"};
+    outOfRangeSigned.functions.front().blocks.front().instructions.front().type =
+        {ir::TypeKind::Int, "i8"};
+    outOfRangeSigned.functions.front().blocks.front().instructions.front().text = "128";
+    outOfRangeSigned.functions.front().blocks.front().instructions.back().type =
+        {ir::TypeKind::Int, "i8"};
+    assert(!llvm_backend::IRGenerator{}.generate(outOfRangeSigned).ok());
+
+    ir::Module maximumUnsigned;
+    ir::Function maximumFunction;
+    maximumFunction.name = "maximum_u64";
+    maximumFunction.returnType = {ir::TypeKind::Int, "u64"};
+    ir::BasicBlock maximumBlock;
+    maximumBlock.id = 6;
+    maximumBlock.name = "entry";
+    ir::Instruction maximumConstant;
+    maximumConstant.opcode = ir::Opcode::Constant;
+    maximumConstant.result = 1;
+    maximumConstant.type = {ir::TypeKind::Int, "u64"};
+    maximumConstant.text = "18446744073709551615";
+    maximumBlock.instructions.push_back(maximumConstant);
+    maximumBlock.terminator.kind = ir::Terminator::Kind::Return;
+    maximumBlock.terminator.value = 1;
+    maximumFunction.blocks.push_back(std::move(maximumBlock));
+    maximumUnsigned.functions.push_back(std::move(maximumFunction));
+    const auto maximumLLVM = llvm_backend::IRGenerator{}.generate(maximumUnsigned);
+    assert(maximumLLVM.ok());
+    auto* maximumLowered = maximumLLVM.module->getFunction("maximum_u64");
+    assert(maximumLowered && maximumLowered->getReturnType()->isIntegerTy(64));
+
+    auto* loweredShift = fixedWidthLLVM.module->getFunction("unsigned_shift");
+    assert(loweredShift);
+    bool sawLogicalRightShift = false;
+    for (const auto& block : *loweredShift) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawLogicalRightShift |= binary && binary->getOpcode() == llvm::Instruction::LShr;
+        }
+    }
+    assert(sawLogicalRightShift);
+    auto* loweredCompare = fixedWidthLLVM.module->getFunction("unsigned_compare");
+    assert(loweredCompare && loweredCompare->getReturnType()->isIntegerTy(1));
+    bool sawUnsignedCompare = false;
+    for (const auto& block : *loweredCompare) {
+        for (const auto& instruction : block) {
+            const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(&instruction);
+            sawUnsignedCompare |= compare && compare->getPredicate() == llvm::CmpInst::ICMP_ULT;
+        }
+    }
+    assert(sawUnsignedCompare);
+    auto* loweredFloat = fixedWidthLLVM.module->getFunction("single_precision_add");
+    assert(loweredFloat && loweredFloat->getReturnType()->isFloatTy());
+    assert(loweredFloat->getArg(0)->getType()->isFloatTy());
+    assert(loweredFloat->getArg(1)->getType()->isFloatTy());
+    bool sawFloatAdd = false;
+    for (const auto& block : *loweredFloat) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawFloatAdd |= binary && binary->getOpcode() == llvm::Instruction::FAdd &&
+                           binary->getType()->isFloatTy();
+        }
+    }
+    assert(sawFloatAdd);
     return 0;
 }

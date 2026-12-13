@@ -1,5 +1,5 @@
-#include "basicc/llvm/LLVMIR.hpp"
-#include "basicc/pipeline/Stages.hpp"
+#include "argonc/llvm/LLVMIR.hpp"
+#include "argonc/pipeline/Stages.hpp"
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/IR/Attributes.h>
 #include <llvm/IR/BasicBlock.h>
@@ -19,12 +19,13 @@
 #endif
 #include <cerrno>
 #include <cstdlib>
+#include <limits>
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
-namespace basicc::llvm_backend {
+namespace argonc::llvm_backend {
 namespace {
 using VM=std::unordered_map<ir::ValueId,llvm::Value*>;
 using BM=std::unordered_map<ir::BlockId,llvm::BasicBlock*>;
@@ -33,8 +34,8 @@ ir::Type namedType(const std::string& n){
  ir::Type t;
  if(n=="Void"||n=="void")t.kind=ir::TypeKind::Void;
  else if(n=="Bool"||n=="Boolean"||n=="bool")t.kind=ir::TypeKind::Bool;
- else if(n=="Int"||n=="Integer"||n=="int"||n=="i64")t.kind=ir::TypeKind::Int;
- else if(n=="Float"||n=="Double"||n=="float"||n=="f64")t.kind=ir::TypeKind::Float;
+ else if(n=="Int"||n=="Integer"||n=="int"||n=="i64"||n=="i8"||n=="i16"||n=="i32"||n=="u8"||n=="u16"||n=="u32"||n=="u64")t.kind=ir::TypeKind::Int;
+ else if(n=="Float"||n=="Double"||n=="float"||n=="f64"||n=="f32")t.kind=ir::TypeKind::Float;
  else if(n=="String"||n=="Str"||n=="string"||n=="str")t.kind=ir::TypeKind::String;
  else if(n=="Null"||n=="null")t.kind=ir::TypeKind::Null;
  else if(n.rfind("Array<",0)==0)t.kind=ir::TypeKind::Array;
@@ -46,8 +47,15 @@ llvm::Type* ty(llvm::LLVMContext& c,const ir::Type& t){
  switch(t.kind){
  case ir::TypeKind::Void:return llvm::Type::getVoidTy(c);
  case ir::TypeKind::Bool:return llvm::Type::getInt1Ty(c);
- case ir::TypeKind::Int:return llvm::Type::getInt64Ty(c);
- case ir::TypeKind::Float:return llvm::Type::getDoubleTy(c);
+ case ir::TypeKind::Int:{
+  unsigned width=64;
+  if(t.name=="i8"||t.name=="u8")width=8;
+  else if(t.name=="i16"||t.name=="u16")width=16;
+  else if(t.name=="i32"||t.name=="u32")width=32;
+  return llvm::IntegerType::get(c,width);
+ }
+ case ir::TypeKind::Float:
+  return t.name=="f32"?llvm::Type::getFloatTy(c):llvm::Type::getDoubleTy(c);
  case ir::TypeKind::Enum:return llvm::Type::getInt32Ty(c);
  case ir::TypeKind::String:case ir::TypeKind::Pointer:case ir::TypeKind::Array:
  case ir::TypeKind::Null:case ir::TypeKind::Iterator:case ir::TypeKind::Task:
@@ -55,7 +63,7 @@ llvm::Type* ty(llvm::LLVMContext& c,const ir::Type& t){
  case ir::TypeKind::Unknown:return nullptr;
  } return nullptr;
 }
-llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm::Value* y,std::vector<ir::Diagnostic>& d,SourceLocation l){
+llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm::Value* y,bool isUnsigned,std::vector<ir::Diagnostic>& d,SourceLocation l){
  if(!x||!y||x->getType()!=y->getType()){fail(d,"LLVM binary operands have incompatible types",l);return nullptr;}
  bool f=x->getType()->isFloatingPointTy();
  bool integer=x->getType()->isIntegerTy()&&!x->getType()->isIntegerTy(1);
@@ -75,26 +83,57 @@ llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm:
  if(op=="+")return f?b.CreateFAdd(x,y):b.CreateAdd(x,y);
  if(op=="-")return f?b.CreateFSub(x,y):b.CreateSub(x,y);
  if(op=="*")return f?b.CreateFMul(x,y):b.CreateMul(x,y);
- if(op=="/")return f?b.CreateFDiv(x,y):b.CreateSDiv(x,y);
- if(op=="//")return b.CreateSDiv(x,y);
- if(op=="%")return f?b.CreateFRem(x,y):b.CreateSRem(x,y);
+ if(op=="/")return f?b.CreateFDiv(x,y):(isUnsigned?b.CreateUDiv(x,y):b.CreateSDiv(x,y));
+ if(op=="//")return isUnsigned?b.CreateUDiv(x,y):b.CreateSDiv(x,y);
+ if(op=="%")return f?b.CreateFRem(x,y):(isUnsigned?b.CreateURem(x,y):b.CreateSRem(x,y));
  if(op=="<<")return b.CreateShl(x,y);
- if(op==">>")return b.CreateAShr(x,y);
+ if(op==">>")return isUnsigned?b.CreateLShr(x,y):b.CreateAShr(x,y);
  if(op==">>>")return b.CreateLShr(x,y);
  if(op=="&&"||op=="and")return b.CreateAnd(x,y);
  if(op=="||"||op=="or")return b.CreateOr(x,y);
  if(op=="^^")return b.CreateXor(x,y);
  if(op=="==")return f?b.CreateFCmpOEQ(x,y):b.CreateICmpEQ(x,y);
  if(op=="!=")return f?b.CreateFCmpONE(x,y):b.CreateICmpNE(x,y);
- if(op=="<")return f?b.CreateFCmpOLT(x,y):b.CreateICmpSLT(x,y);
- if(op=="<=")return f?b.CreateFCmpOLE(x,y):b.CreateICmpSLE(x,y);
- if(op==">")return f?b.CreateFCmpOGT(x,y):b.CreateICmpSGT(x,y);
- if(op==">=")return f?b.CreateFCmpOGE(x,y):b.CreateICmpSGE(x,y);
+ if(op=="<")return f?b.CreateFCmpOLT(x,y):(isUnsigned?b.CreateICmpULT(x,y):b.CreateICmpSLT(x,y));
+ if(op=="<=")return f?b.CreateFCmpOLE(x,y):(isUnsigned?b.CreateICmpULE(x,y):b.CreateICmpSLE(x,y));
+ if(op==">")return f?b.CreateFCmpOGT(x,y):(isUnsigned?b.CreateICmpUGT(x,y):b.CreateICmpSGT(x,y));
+ if(op==">=")return f?b.CreateFCmpOGE(x,y):(isUnsigned?b.CreateICmpUGE(x,y):b.CreateICmpSGE(x,y));
  fail(d,"Unsupported LLVM binary operator '"+op+"'",l);return nullptr;
 }
 llvm::Value* constant(llvm::IRBuilder<>& b,llvm::LLVMContext& c,const ir::Instruction& i,std::vector<ir::Diagnostic>& d){
  auto* t=ty(c,i.type); if(!t){fail(d,"Unknown LLVM constant type",i.location);return nullptr;}
- if(i.type.kind==ir::TypeKind::Int||i.type.kind==ir::TypeKind::Enum){char* e=nullptr;errno=0;auto n=std::strtoll(i.text.c_str(),&e,10);if(errno||e==i.text.c_str()||*e){fail(d,"Invalid integer literal '"+i.text+"'",i.location);return nullptr;}return llvm::ConstantInt::get(t,static_cast<std::uint64_t>(n),true);}
+ if(i.type.kind==ir::TypeKind::Int||i.type.kind==ir::TypeKind::Enum){
+  const bool isUnsigned=i.type.kind==ir::TypeKind::Int&&
+      !i.type.name.empty()&&i.type.name.front()=='u';
+  char* end=nullptr;errno=0;
+  const unsigned width=llvm::cast<llvm::IntegerType>(t)->getBitWidth();
+  std::uint64_t bits=0;
+  if(isUnsigned){
+   if(i.text.empty()||i.text.front()=='-'){
+    fail(d,"Invalid unsigned integer literal '"+i.text+"'",i.location);return nullptr;
+   }
+   const auto value=std::strtoull(i.text.c_str(),&end,10);
+   if(errno||end==i.text.c_str()||*end||
+      (width<64&&value>=(std::uint64_t{1}<<width))){
+    fail(d,"Unsigned integer literal '"+i.text+"' is out of range for "+i.type.name,i.location);return nullptr;
+   }
+   bits=static_cast<std::uint64_t>(value);
+  }else{
+   const auto value=std::strtoll(i.text.c_str(),&end,10);
+   if(errno||end==i.text.c_str()||*end){
+    fail(d,"Invalid integer literal '"+i.text+"'",i.location);return nullptr;
+   }
+   if(width<64){
+    const auto minimum=-(std::int64_t{1}<<(width-1));
+    const auto maximum=(std::int64_t{1}<<(width-1))-1;
+    if(value<minimum||value>maximum){
+     fail(d,"Integer literal '"+i.text+"' is out of range for "+i.type.name,i.location);return nullptr;
+    }
+   }
+   bits=static_cast<std::uint64_t>(value);
+  }
+  return llvm::ConstantInt::get(t,bits,!isUnsigned);
+ }
  if(i.type.kind==ir::TypeKind::Bool){if(i.text=="true"||i.text=="1")return llvm::ConstantInt::getTrue(c);if(i.text=="false"||i.text=="0")return llvm::ConstantInt::getFalse(c);fail(d,"Invalid boolean literal",i.location);return nullptr;}
  if(i.type.kind==ir::TypeKind::Float){char* e=nullptr;errno=0;double n=std::strtod(i.text.c_str(),&e);if(errno||e==i.text.c_str()||*e){fail(d,"Invalid float literal '"+i.text+"'",i.location);return nullptr;}return llvm::ConstantFP::get(t,n);}
  if(i.type.kind==ir::TypeKind::Null)return llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(t));
@@ -116,7 +155,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     fail(r.diagnostics,"Invalid or duplicate aggregate type declaration '"+declaration.name+"'");
     continue;
    }
-   aggregateTypes.emplace(declaration.name,llvm::StructType::create(c,"swan."+declaration.name));
+   aggregateTypes.emplace(declaration.name,llvm::StructType::create(c,"argon."+declaration.name));
   }
  }
  auto lowerType=[&](const ir::Type& sourceType)->llvm::Type* {
@@ -150,14 +189,14 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    functionType, llvm::GlobalValue::ExternalLinkage, name, m
   );
  };
- // Keep this layout synchronized with runtime/src/Runtime.cpp's SwanArray.
+ // Keep this layout synchronized with runtime/src/Runtime.cpp's ArgonArray.
  // Primitive element access is emitted directly into the caller: no runtime
  // call, registry lookup, lock, or temporary copy buffer on the hot path.
  auto* i64Type = llvm::Type::getInt64Ty(c);
  auto* bytePointerType = llvm::PointerType::getUnqual(c);
  auto* arrayLayout = llvm::StructType::create(
   c, {i64Type, i64Type, bytePointerType, bytePointerType, bytePointerType},
-  "swan.runtime.array"
+  "argon.runtime.array"
  );
  auto inlineArrayElementAddress = [&](llvm::IRBuilder<>& builder,
                                       llvm::Value* index,
@@ -218,7 +257,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
          instruction.opcode == ir::Opcode::Allocate ||
          instruction.opcode == ir::Opcode::Load ||
          (instruction.opcode == ir::Opcode::Call &&
-          instruction.text == "__swan_allocate")) {
+          instruction.text == "__argon_allocate")) {
       auto symbol = symbolInfos.find(storageSymbol);
       if (symbol != symbolInfos.end() && !symbol->second->declaredType.empty())
        resolved = namedType(symbol->second->declaredType);
@@ -284,11 +323,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   if (!valid || !ret) { fail(r.diagnostics, "Unsupported signature for '" + f.name + "'"); continue; }
   if (f.name == "main" && f.returnType.kind != ir::TypeKind::Void &&
       f.returnType.kind != ir::TypeKind::Int) {
-   fail(r.diagnostics, "Swan main must return void or int");
+   fail(r.diagnostics, "Argon main must return void or int");
    continue;
   }
   if (f.name == "main" && !f.parameters.empty()) {
-   fail(r.diagnostics, "Swan main currently cannot declare parameters");
+   fail(r.diagnostics, "Argon main currently cannot declare parameters");
    continue;
   }
   std::string llvmName = f.name;
@@ -314,13 +353,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   llvm::SmallVector<llvm::Type*, 1> parameters{bytePointer};
   llvm::Type* returnType = llvm::Type::getVoidTy(c);
   std::string runtimeName;
-  if (symbol.name == "print") runtimeName = "__swan_print";
-  else if (symbol.name == "log") runtimeName = "__swan_log";
+  if (symbol.name == "print") runtimeName = "__argon_print";
+  else if (symbol.name == "log") runtimeName = "__argon_log";
   else if (symbol.name == "len") {
-   runtimeName = "__swan_array_length";
+   runtimeName = "__argon_array_length";
    returnType = llvm::Type::getInt64Ty(c);
   } else if (symbol.name == "abort") {
-   runtimeName = "__swan_panic";
+   runtimeName = "__argon_panic";
   } else {
    fail(r.diagnostics, "No LLVM runtime ABI is registered for builtin '" + symbol.name + "'");
    continue;
@@ -421,7 +460,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       candidateSlots.insert(user->operands[0]);
       observedUse = true;
      } else if (user->opcode == ir::Opcode::Call && operand == 0 &&
-                (user->text == "__swan_release" || user->text == "__swan_retain")) {
+                (user->text == "__argon_release" || user->text == "__argon_retain")) {
       // CMM ownership bookkeeping is elided for this proven stack value.
      } else {
       safe = false;
@@ -471,7 +510,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
                               user->text == "len";
       const bool ownershipBookkeeping = operand == 0 &&
           user->opcode == ir::Opcode::Call &&
-          (user->text == "__swan_release" || user->text == "__swan_retain");
+          (user->text == "__argon_release" || user->text == "__argon_retain");
       if (!indexed && !lengthRead && !ownershipBookkeeping) { safe = false; break; }
      }
      if (!safe) break;
@@ -671,7 +710,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
           !stackArrayStorageSlots.count(i.operands[0])) {
        auto* previous = b.CreateLoad(x->getType(), address, "store.previous");
        auto* bytePointer = llvm::PointerType::getUnqual(c);
-       auto* release = runtimeFunction("__swan_release", llvm::Type::getVoidTy(c),
+       auto* release = runtimeFunction("__argon_release", llvm::Type::getVoidTy(c),
                                         {bytePointer}, i.location);
        if (release)
         b.CreateCall(release, {b.CreateBitCast(previous, bytePointer)});
@@ -701,7 +740,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
          left->getType()->isPointerTy() && right->getType()->isPointerTy() &&
          (i.text == "==" || i.text == "!=")) {
       auto* bytePointer = llvm::PointerType::getUnqual(c);
-      auto* compare = runtimeFunction("__swan_enum_equal", llvm::Type::getInt32Ty(c),
+      auto* compare = runtimeFunction("__argon_enum_equal", llvm::Type::getInt32Ty(c),
                                        {bytePointer, bytePointer}, i.location);
       if (compare) {
        auto* equal = b.CreateCall(compare, {left, right}, "enum.equal");
@@ -713,11 +752,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       auto* bytePointer = llvm::PointerType::getUnqual(c);
       llvm::SmallVector<llvm::Type*, 2> parameters{bytePointer, bytePointer};
       if (i.text == "+") {
-       auto* concatenate = runtimeFunction("__swan_string_concat", bytePointer,
+       auto* concatenate = runtimeFunction("__argon_string_concat", bytePointer,
                                             parameters, i.location);
        if (concatenate) v = b.CreateCall(concatenate, {left, right}, "string.concat");
       } else {
-       auto* compare = runtimeFunction("__swan_string_compare",
+       auto* compare = runtimeFunction("__argon_string_compare",
                                        llvm::Type::getInt32Ty(c), parameters, i.location);
        if (!compare) break;
        auto* result = b.CreateCall(compare, {left, right}, "string.compare");
@@ -731,13 +770,17 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
        else fail(r.diagnostics, "Unsupported string operator '" + i.text + "'", i.location);
       }
      } else {
-      v = bin(b, i.text, left, right, r.diagnostics, i.location);
+      // Comparisons produce bool, so signedness must come from the
+      // operand type rather than the instruction result type.
+      const bool unsignedInteger = leftIR.kind == ir::TypeKind::Int &&
+          !leftIR.name.empty() && leftIR.name.front() == 'u';
+      v = bin(b, i.text, left, right, unsignedInteger, r.diagnostics, i.location);
      }
      break;
     }
     case ir::Opcode::Call:{
      invalidateArrayAccesses(ir::InvalidSymbol);
-     if ((i.text == "__swan_release" || i.text == "__swan_retain") &&
+     if ((i.text == "__argon_release" || i.text == "__argon_retain") &&
          !i.operands.empty() && stackArrayValues.count(i.operands.front()))
       break;
      llvm::Function* callee=nullptr;
@@ -749,7 +792,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       }
       const ir::Type argumentType = sourceValueType(f, i.operands.front());
       const std::string runtimeName = argumentType.kind == ir::TypeKind::String
-       ? "__swan_string_length" : "__swan_array_length";
+       ? "__argon_string_length" : "__argon_array_length";
       llvm::SmallVector<llvm::Type*, 1> parameters{llvm::PointerType::getUnqual(c)};
       callee = runtimeFunction(runtimeName, llvm::Type::getInt64Ty(c),
                                parameters, i.location);
@@ -778,7 +821,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       if(!matches)fail(r.diagnostics,"Call argument count or types do not match '"+i.text+"'",i.location);
       else {
        v=b.CreateCall(callee,as,callee->getReturnType()->isVoidTy()?"":"call");
-       if(v && i.opcode==ir::Opcode::Call && i.text=="__swan_allocate" &&
+       if(v && i.opcode==ir::Opcode::Call && i.text=="__argon_allocate" &&
           i.storageSymbol!=ir::InvalidSymbol) {
         const auto* info=symbolInfo(i.storageSymbol);
         if(info) {
@@ -832,7 +875,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
         if(instruction.opcode==ir::Opcode::Allocate ||
            instruction.opcode==ir::Opcode::Load ||
            (instruction.opcode==ir::Opcode::Call &&
-            instruction.text=="__swan_allocate")) {
+            instruction.text=="__argon_allocate")) {
          const ir::SymbolId typeSymbol = instruction.storageSymbol != ir::InvalidSymbol
              ? instruction.storageSymbol : instruction.symbol;
          const auto* info=symbolInfo(typeSymbol);
@@ -864,7 +907,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      if (storageTypes.count(base) && fieldType->isPointerTy()) {
       auto* previous = b.CreateLoad(fieldType, address, i.text + ".previous");
       auto* bytePointer = llvm::PointerType::getUnqual(c);
-      auto* release = runtimeFunction("__swan_release", llvm::Type::getVoidTy(c),
+      auto* release = runtimeFunction("__argon_release", llvm::Type::getVoidTy(c),
                                       {bytePointer}, i.location);
       if (release) b.CreateCall(release, {b.CreateBitCast(previous, bytePointer)});
      }
@@ -894,11 +937,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      const bool managedElement = elementLLVM->isPointerTy();
      llvm::Function* setElement = nullptr;
      if (!stackArray) {
-      createArray = runtimeFunction("__swan_array_new", bytePointer,
+      createArray = runtimeFunction("__argon_array_new", bytePointer,
                                      newParameters, i.location);
       if (managedElement) {
        llvm::SmallVector<llvm::Type*, 3> accessParameters{bytePointer, i64, bytePointer};
-       setElement = runtimeFunction("__swan_array_set",
+       setElement = runtimeFunction("__argon_array_set",
                                      llvm::Type::getVoidTy(c),
                                      accessParameters, i.location);
       }
@@ -910,9 +953,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      llvm::Value* releaseCallback =
       llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(callbackPointerType));
      if (managedElement && !stackArray) {
-      auto* retainFunction = runtimeFunction("__swan_retain",
+      auto* retainFunction = runtimeFunction("__argon_retain",
        llvm::Type::getVoidTy(c), callbackParameters, i.location);
-      auto* releaseFunction = runtimeFunction("__swan_release",
+      auto* releaseFunction = runtimeFunction("__argon_release",
        llvm::Type::getVoidTy(c), callbackParameters, i.location);
       if (!retainFunction || !releaseFunction) break;
       retainCallback = retainFunction;
@@ -1054,7 +1097,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       v = b.CreateLoad(elementLLVM, rawAddress, "array.element");
      } else {
       llvm::SmallVector<llvm::Type*, 3> parameters{bytePointer, i64, bytePointer};
-      auto* getElement = runtimeFunction("__swan_array_get",
+      auto* getElement = runtimeFunction("__argon_array_get",
                                          llvm::Type::getVoidTy(c), parameters, i.location);
       if (!getElement) break;
       auto* slot = entryAlloca(elementLLVM, "array.element.out");
@@ -1143,7 +1186,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       b.CreateStore(value, rawAddress);
      } else {
       llvm::SmallVector<llvm::Type*, 3> parameters{bytePointer, i64, bytePointer};
-      auto* setElement = runtimeFunction("__swan_array_set",
+      auto* setElement = runtimeFunction("__argon_array_set",
                                           llvm::Type::getVoidTy(c), parameters, i.location);
       if (!setElement) break;
       auto* slot = entryAlloca(value->getType(), "array.element.in");
@@ -1166,7 +1209,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      }
      auto* bytePointer = llvm::PointerType::getUnqual(c);
      llvm::SmallVector<llvm::Type*, 1> parameters{bytePointer};
-     auto* begin = runtimeFunction("__swan_iterator_begin", bytePointer,
+     auto* begin = runtimeFunction("__argon_iterator_begin", bytePointer,
                                    parameters, i.location);
      if (begin) v = b.CreateCall(begin, {array}, "iterator");
      break;
@@ -1180,7 +1223,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      auto* bytePointer = llvm::PointerType::getUnqual(c);
      llvm::SmallVector<llvm::Type*, 1> parameters{bytePointer};
      auto* i32 = llvm::Type::getInt32Ty(c);
-     auto* hasNext = runtimeFunction("__swan_iterator_has_next",
+     auto* hasNext = runtimeFunction("__argon_iterator_has_next",
                                      i32, parameters, i.location);
      if (hasNext) {
       auto* rawResult = b.CreateCall(hasNext, {iterator}, "iterator.has.next.raw");
@@ -1204,7 +1247,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      }
      auto* bytePointer = llvm::PointerType::getUnqual(c);
      llvm::SmallVector<llvm::Type*, 2> parameters{bytePointer, bytePointer};
-     auto* next = runtimeFunction("__swan_iterator_next",
+     auto* next = runtimeFunction("__argon_iterator_next",
                                   llvm::Type::getVoidTy(c), parameters, i.location);
      if (!next) break;
      auto* slot = entryAlloca(elementLLVM, "iterator.element.out");
@@ -1272,7 +1315,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      auto* callbackType = llvm::FunctionType::get(llvm::Type::getVoidTy(c), {bytePointer}, false);
      auto* callbackPointer = llvm::PointerType::getUnqual(callbackType);
      llvm::SmallVector<llvm::Type*, 4> parameters{bytePointer, i64, callbackPointer, callbackPointer};
-     auto* createTask = runtimeFunction("__swan_task_new", bytePointer, parameters, i.location);
+     auto* createTask = runtimeFunction("__argon_task_new", bytePointer, parameters, i.location);
      if (!createTask) break;
      llvm::Value* data = llvm::ConstantPointerNull::get(bytePointer);
      llvm::Value* size = llvm::ConstantInt::get(i64, 0);
@@ -1293,8 +1336,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
        valueType.kind == ir::TypeKind::Iterator || valueType.kind == ir::TypeKind::Aggregate ||
        valueType.kind == ir::TypeKind::Enum;
       if (managed && value->getType()->isPointerTy()) {
-       auto* retain = runtimeFunction("__swan_retain", llvm::Type::getVoidTy(c), {bytePointer}, i.location);
-       auto* release = runtimeFunction("__swan_release", llvm::Type::getVoidTy(c), {bytePointer}, i.location);
+       auto* retain = runtimeFunction("__argon_retain", llvm::Type::getVoidTy(c), {bytePointer}, i.location);
+       auto* release = runtimeFunction("__argon_release", llvm::Type::getVoidTy(c), {bytePointer}, i.location);
        if (!retain || !release) break;
        retainCallback = retain;
        releaseCallback = release;
@@ -1320,7 +1363,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       if (resultSize.isScalable()) { fail(r.diagnostics, "Scalable await result types are not supported", i.location); break; }
       size = llvm::ConstantInt::get(i64, resultSize.getFixedValue());
      }
-     auto* getTask = runtimeFunction("__swan_task_get", llvm::Type::getVoidTy(c), {bytePointer, bytePointer, i64}, i.location);
+     auto* getTask = runtimeFunction("__argon_task_get", llvm::Type::getVoidTy(c), {bytePointer, bytePointer, i64}, i.location);
      if (!getTask) break;
      b.CreateCall(getTask, {b.CreateBitCast(task, bytePointer), output, size});
      if (slot) v = b.CreateLoad(resultType, slot, "await.value");
@@ -1390,7 +1433,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       managedPointer = b.CreateBitCast(managedStorage, bytePointer);
      }
      if (!r.diagnostics.empty()) break;
-     auto* enumCreate = runtimeFunction("__swan_enum_new", bytePointer,
+     auto* enumCreate = runtimeFunction("__argon_enum_new", bytePointer,
       {i64, i64, bytePointer, bytePointer}, i.location);
      if (!enumCreate) break;
      const auto tag = static_cast<std::uint64_t>(std::distance(declaration->members.begin(), variant));
@@ -1441,7 +1484,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  std::string message;llvm::raw_string_ostream os(message);if(llvm::verifyModule(m,&os)){os.flush();fail(r.diagnostics,"LLVM verification failed: "+message);r.module.reset();}
  return r;
 }
-pipeline::StageResult Generator::run(){return pipeline::scaffolded("LLVM IR generation requires an input Swan IR module");}
+pipeline::StageResult Generator::run(){return pipeline::scaffolded("LLVM IR generation requires an input Argon IR module");}
 pipeline::StageResult Generator::run(const ir::Module& source, LLVMModuleResult& output){
  output=IRGenerator{}.generate(source);
  pipeline::StageResult stage;stage.stage="LLVM IR generation";
@@ -1456,4 +1499,4 @@ pipeline::StageResult Verifier::run(const LLVMModuleResult& result){
  if(llvm::verifyModule(*result.module,&stream)){stream.flush();stage.state=pipeline::StageState::Failed;stage.diagnostics.push_back(message);return stage;}
  stage.state=pipeline::StageState::Implemented;return stage;
 }
-} // namespace basicc::llvm_backend
+} // namespace argonc::llvm_backend
