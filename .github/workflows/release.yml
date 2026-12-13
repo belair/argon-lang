@@ -165,7 +165,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $llvmConfig = (Select-String -Path build/CMakeCache.txt -Pattern '^LLVM_CONFIG_EXECUTABLE:FILEPATH=').Line.Split('=', 2)[1]
+          $llvmConfig = ((Select-String -Path build/CMakeCache.txt -Pattern '^LLVM_CONFIG_EXECUTABLE:FILEPATH=').Line -split '=', 2)[1]
           $bindir = (& $llvmConfig --bindir).Trim()
           $dlls = Get-ChildItem $bindir -File | Where-Object { $_.Name -match '^(LLVM.*|z3|libxml2|zlib.*|zstd|libzstd).*dll$' }
           if (-not ($dlls | Where-Object { $_.Name -like 'LLVM*.dll' })) { throw "No LLVM runtime DLL found in $bindir" }
