@@ -1251,7 +1251,6 @@ pipeline::StageResult Generator::run(const thir::Module& typed,
                 return failed;
             }
         }
-        if (function.external) continue;
         if (function.genericSpecializationOf == ir::InvalidSymbol) {
             if (typedFunction->parameters.size() != function.parameters.size() ||
                 typedFunction->parameterTypes.size() != function.parameters.size()) {
@@ -1284,6 +1283,7 @@ pipeline::StageResult Generator::run(const thir::Module& typed,
                 }
             }
         }
+        if (function.external) continue;
     }
     return run(source, output);
 }
