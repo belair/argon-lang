@@ -176,10 +176,7 @@ void AsyncStoragePlanner::run(const mir::Module& module, Plan& plan) {
         auto& facts = plan.analysis.functions[f];
         for (const auto& local : function.locals) {
             auto& item = facts.locals[static_cast<std::size_t>(local.id - 1)];
-            // A value returned after a suspension is still live in the
-            // suspended state machine. Escape classification controls ownership
-            // and cleanup, not whether the value needs persistent frame storage.
-            if (item.liveAcrossSuspend)
+            if (item.liveAcrossSuspend && item.escape != EscapeKind::Return)
                 item.storage = StorageKind::AsyncFrame;
             if (item.liveAcrossSuspend && !function.isAsync)
                 diagnostic(plan, "non-async function has a local live across suspension",
