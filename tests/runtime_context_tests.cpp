@@ -245,9 +245,11 @@ int main() {
     std::atomic<bool> shutdownWorkerStarted{false};
     std::atomic<bool> shutdownSafepointReturned{false};
     std::thread shutdownWorker([&] {
+        assert(swan_runtime_task_enter(shutdownContext));
         shutdownWorkerStarted.store(true);
         assert(!swan_runtime_safepoint(shutdownContext));
         shutdownSafepointReturned.store(true);
+        swan_runtime_task_leave(shutdownContext);
     });
     while (!shutdownWorkerStarted.load()) std::this_thread::yield();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
