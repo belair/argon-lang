@@ -120,7 +120,7 @@ add_executable(basicc_codegen_tests tests/codegen_tests.cpp)
 target_link_libraries(basicc_codegen_tests PRIVATE basicc_codegen)
 target_compile_options(basicc_codegen_tests PRIVATE -UNDEBUG)
 target_compile_definitions(basicc_codegen_tests PRIVATE
-    BASIC_C_COMPILER_PATH="${CMAKE_C_COMPILER}"
+    SWAN_COMPILER_PATH="${CMAKE_C_COMPILER}"
 )
 add_test(NAME basicc_codegen_tests COMMAND basicc_codegen_tests)
 
@@ -238,10 +238,10 @@ add_test(NAME swan_lex_unknown_option
 )
 
 
-option(BASIC_C_ENABLE_FUZZING "Build the libFuzzer lexer and parser targets" OFF)
-if(BASIC_C_ENABLE_FUZZING)
+option(SWAN_ENABLE_FUZZING "Build the libFuzzer lexer and parser targets" OFF)
+if(SWAN_ENABLE_FUZZING)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        message(FATAL_ERROR "BASIC_C_ENABLE_FUZZING requires Clang with libFuzzer support.")
+        message(FATAL_ERROR "SWAN_ENABLE_FUZZING requires Clang with libFuzzer support.")
     endif()
 
     target_compile_options(basicc_lexer PRIVATE -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer)
