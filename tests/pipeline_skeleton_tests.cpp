@@ -2071,7 +2071,7 @@ let value = "ok"
     mir::Function widthFunction;
     widthFunction.name = "scalar_widths";
     widthFunction.returnType = {ir::TypeKind::Void, "void"};
-    widthFunction.nextLocal = 11;
+    widthFunction.nextLocal = 13;
     widthFunction.locals = {
         {1, "small_signed", {ir::TypeKind::Int, "i8"}},
         {2, "small_unsigned", {ir::TypeKind::Int, "u16"}},
@@ -2082,7 +2082,9 @@ let value = "ok"
         {7, "pair", {ir::TypeKind::Aggregate, "Pair"}},
         {8, "optional_wide", {ir::TypeKind::Aggregate, "OptionalWide"}},
         {9, "envelope", {ir::TypeKind::Aggregate, "Envelope"}},
-        {10, "plain_enum", {ir::TypeKind::Enum, "PlainEnum"}}
+        {10, "plain_enum", {ir::TypeKind::Enum, "PlainEnum"}},
+        {11, "default_float", {ir::TypeKind::Float, "float"}},
+        {12, "default_float_alias", {ir::TypeKind::Float, "Float"}}
     };
     ir::TypeDeclaration pairType;
     pairType.name = "Pair";
@@ -2133,6 +2135,8 @@ let value = "ok"
     assert(widthFacts[7].size == 8 && widthFacts[7].alignment == 8);
     assert(widthFacts[8].size == 8 && widthFacts[8].alignment == 8);
     assert(widthFacts[9].size == 4 && widthFacts[9].alignment == 4);
+    assert(widthFacts[10].size == 8 && widthFacts[10].alignment == 8);
+    assert(widthFacts[11].size == 8 && widthFacts[11].alignment == 8);
 
 
 }
