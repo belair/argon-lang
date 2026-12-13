@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -42,9 +43,16 @@ struct SwanRuntimeContext {
     std::atomic<uint64_t> callbacksRejected{0};
     std::atomic<uint64_t> callbacksExecuted{0};
     std::atomic<uint64_t> errors{0};
+    std::atomic<uint64_t> frameCount{0};
+    std::atomic<uint64_t> lastFrameNs{0};
+    std::atomic<uint64_t> peakFrameNs{0};
     std::atomic<uint64_t> randomState{0};
     uint64_t startedAt{0};
     mutable std::mutex mutex;
+    std::condition_variable pauseChanged;
+    bool paused{false};
+    SwanRuntimeDebugHook debugHook{nullptr};
+    void* debugUserData{nullptr};
     std::vector<CleanupEntry> cleanups;
     std::deque<CallbackEntry> callbacks;
     std::unordered_map<std::thread::id, std::vector<SwanRuntimeFrame>> frames;
@@ -136,6 +144,70 @@ extern "C" void swan_runtime_cancel(SwanRuntimeContext* context) {
 }
 extern "C" int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context) {
     return context && context->cancelled.load(std::memory_order_acquire) ? 1 : 0;
+}
+
+extern "C" void swan_runtime_request_pause(SwanRuntimeContext* context) {
+    if (!context) return;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    context->paused = true;
+}
+
+extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
+    if (!context) return;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        context->paused = false;
+    }
+    context->pauseChanged.notify_all();
+}
+
+extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
+    SwanRuntimeDebugHook hook, void* userData) {
+    if (!context) return;
+    std::lock_guard<std::mutex> lock(context->mutex);
+    context->debugHook = hook;
+    context->debugUserData = userData;
+}
+
+extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
+    if (!context || !swan_runtime_check(context)) return 0;
+    SwanRuntimeDebugHook hook = nullptr;
+    void* userData = nullptr;
+    SwanRuntimeFrame frame{};
+    bool hasFrame = false;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        hook = context->debugHook;
+        userData = context->debugUserData;
+        const auto found = context->frames.find(std::this_thread::get_id());
+        if (found != context->frames.end() && !found->second.empty()) {
+            frame = found->second.back();
+            hasFrame = true;
+        }
+    }
+    if (hook) {
+        try { hook(userData, hasFrame ? &frame : nullptr); }
+        catch (...) {
+            setError(context, SWAN_RUNTIME_ERROR_HOST, "Debugger hook threw an exception", 0, 0);
+            return 0;
+        }
+    }
+    std::unique_lock<std::mutex> lock(context->mutex);
+    while (context->paused && !context->cancelled.load(std::memory_order_acquire)) {
+        context->pauseChanged.wait_for(lock, std::chrono::milliseconds(1));
+        lock.unlock();
+        if (!swan_runtime_check(context)) return 0;
+        lock.lock();
+    }
+    lock.unlock();
+    return swan_runtime_check(context);
+}
+
+extern "C" void swan_runtime_record_frame(SwanRuntimeContext* context, uint64_t duration) {
+    if (!context) return;
+    context->frameCount.fetch_add(1, std::memory_order_relaxed);
+    context->lastFrameNs.store(duration, std::memory_order_relaxed);
+    updatePeak(context->peakFrameNs, duration);
 }
 
 extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
@@ -365,4 +437,7 @@ extern "C" void swan_runtime_get_metrics(SwanRuntimeContext* context, SwanRuntim
     output->started_at_ns = context->startedAt;
     const uint64_t now = context->now();
     output->elapsed_ns = now >= context->startedAt ? now - context->startedAt : 0;
+    output->frame_count = context->frameCount.load(std::memory_order_relaxed);
+    output->last_frame_ns = context->lastFrameNs.load(std::memory_order_relaxed);
+    output->peak_frame_ns = context->peakFrameNs.load(std::memory_order_relaxed);
 }
