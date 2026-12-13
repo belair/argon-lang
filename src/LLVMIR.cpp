@@ -1568,7 +1568,17 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    switch(t.kind){
    case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
    case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
-   case ir::Terminator::Kind::Return:
+   case ir::Terminator::Kind::Return: {
+    // A nested call can fail on its final instruction. Poll once more before
+    // returning so the caller cannot accidentally publish a success value.
+    auto* returnGuard = b.CreateCall(
+     runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.return.guard");
+    auto* returnAccepted = b.CreateICmpNE(
+     returnGuard, llvm::ConstantInt::get(i32RuntimeType, 0));
+    auto* returnBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.return", fi);
+    b.CreateCondBr(returnAccepted, returnBlock, runtimeFailureBlock);
+    b.SetInsertPoint(returnBlock);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
@@ -1589,6 +1599,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else b.CreateRet(returnValue);
     } else fail(r.diagnostics, "Undefined return value", t.location);
     break;
+   }
    case ir::Terminator::Kind::Unreachable:
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
