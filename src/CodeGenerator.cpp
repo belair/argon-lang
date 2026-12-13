@@ -463,8 +463,10 @@ public:
             << "        if (!swan_runtime_task_enter(swan_context)) " << zeroReturnStatement() << "\n"
             << "        swan_task_active = 1;\n"
             << "        if (!swan_runtime_enter_frame(swan_context, \""
-            << escapeCString(function_.name) << "\", NULL, "
-            << static_cast<uint32_t>(entryLocation.line) << ", "
+            << escapeCString(function_.name) << "\", "
+            << (function_.sourceFile.empty()
+                ? "NULL" : "\"" + escapeCString(function_.sourceFile) + "\"")
+            << ", " << static_cast<uint32_t>(entryLocation.line) << ", "
             << static_cast<uint32_t>(entryLocation.column) << ")) {\n"
             << "            swan_runtime_task_leave(swan_context);\n"
             << "            swan_task_active = 0;\n"
