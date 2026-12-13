@@ -6,6 +6,7 @@
 #include <iostream>
 #include <utility>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Constants.h>
 
 int main() {
     using namespace swanc;
