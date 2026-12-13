@@ -438,7 +438,7 @@ extern "C" void swan_runtime_set_trace_context(SwanRuntimeContext* context,
     context->spanId.store(spanId, std::memory_order_relaxed);
 }
 
-extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* message) {
+extern "C" void swan_runtime_log_at(SwanRuntimeContext* context, int32_t level, const char* message,\n    const char* fileName, uint32_t line, uint32_t column) {
     if (!context || !message) return;
     uint64_t emitted = context->logsEmitted.load(std::memory_order_relaxed);
     for (;;) {
@@ -459,7 +459,7 @@ extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, con
     const uint64_t traceId = context->traceId.load(std::memory_order_relaxed);
     const uint64_t spanId = context->spanId.load(std::memory_order_relaxed);
     if (handler) {
-        try { handler(userData, level, message, context->config.run_id, traceId, spanId); }
+        try { handler(userData, level, message, context->config.run_id, traceId, spanId,\n                       fileName ? fileName : "", line, column); }
         catch (...) { setError(context, SWAN_RUNTIME_ERROR_HOST, "Log handler threw an exception", 0, 0); }
     } else {
         std::fprintf(stderr, "[swan:%llu:%llu:%llu:%d] %s\n",
@@ -467,6 +467,10 @@ extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, con
             static_cast<unsigned long long>(traceId),
             static_cast<unsigned long long>(spanId), level, message);
     }
+}
+
+extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, const char* message) {
+    swan_runtime_log_at(context, level, message, nullptr, 0, 0);
 }
 
 extern "C" uint64_t swan_runtime_now_ns(SwanRuntimeContext* context) {
