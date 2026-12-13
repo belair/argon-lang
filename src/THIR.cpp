@@ -1,11 +1,11 @@
-#include "argonc/thir/THIR.hpp"
-#include "argonc/pipeline/Stages.hpp"
+#include "swanc/thir/THIR.hpp"
+#include "swanc/pipeline/Stages.hpp"
 
 #include <utility>
 #include <unordered_map>
 #include <unordered_set>
 
-namespace argonc::thir {
+namespace swanc::thir {
 
 const TypedNode* Module::get(hir::NodeId id) const noexcept {
     if (id == hir::InvalidNode || static_cast<std::size_t>(id) > nodes.size()) return nullptr;
@@ -763,4 +763,4 @@ pipeline::StageResult Verifier::run() {
     return pipeline::scaffolded("THIR verifier requires a typed module and semantic model");
 }
 
-} // namespace argonc::thir
+} // namespace swanc::thir

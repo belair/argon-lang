@@ -1,23 +1,23 @@
-# Argon binary releases
+# Swan binary releases
 
 Version tags matching `v*` build and publish compiler archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. Each archive contains:
 
-- `bin/argonc` and `bin/argon-lex`
-- Argon's native runtime libraries in `lib/`
-- The Argon standard library in `share/argon/stdlib/`
+- `bin/swanc` and `bin/swan-lex`
+- Swan's native runtime libraries in `lib/`
+- The Swan standard library in `share/swan/stdlib/`
 - The LLVM backend runtime (bundled as shared libraries where supported and statically linked on Windows)
 
 The compiler resolves its runtime and standard-library files relative to its own installation directory, so the archive can be extracted anywhere. LLVM does not need to be installed separately.
 
 ## Build a native executable
 
-Native executable linking uses the system C++ driver (`c++`) on Linux and macOS. The Windows archive includes `clang++` and `lld-link`. Set `ARGON_CXX` to override the driver; the standard `CXX` environment variable is also honored. LLVM itself does not need to be installed. Platform SDKs and system development libraries remain platform responsibilities (for example, the Windows SDK or macOS Command Line Tools).
+Native executable linking uses the system C++ driver (`c++`) on Linux and macOS. The Windows archive includes `clang++` and `lld-link`. Set `SWAN_CXX` to override the driver; the standard `CXX` environment variable is also honored. LLVM itself does not need to be installed. Platform SDKs and system development libraries remain platform responsibilities (for example, the Windows SDK or macOS Command Line Tools).
 
 ```sh
-./bin/argonc program.argon -o program
+./bin/swanc program.swan -o program
 ```
 
-On Windows, run `bin\\argonc.exe`; its bundled linker driver is used automatically. Set `ARGON_CXX` only if you want to use a different driver.
+On Windows, run `bin\\swanc.exe`; its bundled linker driver is used automatically. Set `SWAN_CXX` only if you want to use a different driver.
 
 ## Publish a release
 

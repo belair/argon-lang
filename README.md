@@ -1,33 +1,33 @@
-# Argon
+# Swan
 
-Argon is an indentation-based, statically typed programming language for building applications and systems software. Its compiler is **`argonc`**, and source files use the **`.argon`** extension.
+Swan is an indentation-based, statically typed programming language for building applications and systems software. Its compiler is **`swanc`**, and source files use the **`.swan`** extension.
 
-## Why choose Argon?
+## Why choose Swan?
 
 - **Readable source:** indentation defines blocks, making control flow clear without braces or redundant terminators.
 - **A typed foundation:** parsing, semantic analysis, typed intermediate representations, and verification are distinct compiler stages.
 - **Ownership-aware execution:** lifetime analysis, borrowing, and deterministic cleanup are built into the compiler architecture.
 - **Structured optimization:** transformations operate on explicit representations and are checked at stage boundaries.
 - **Native-code direction:** an LLVM-based backend targets native machine code and executable output.
-- **Application and systems scope:** Argon is designed to support application interfaces alongside performance-sensitive components.
+- **Application and systems scope:** Swan is designed to support application interfaces alongside performance-sensitive components.
 
 ## Compiler
 
 ```sh
-argonc program.argon
-argonc --version
-argonc --help
+swanc program.swan
+swanc --version
+swanc --help
 ```
 
-The lexer utility is `argon-lex`.
+The lexer utility is `swan-lex`.
 
 ## Binary releases
 
-Version tags will publish [GitHub Releases](https://github.com/lukasbia/argon-lang/releases) provide prebuilt archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. The archives include Argon's runtime, standard library, and the LLVM runtime, so **users do not need to install LLVM**. Creating native executables still requires a compatible platform C++ linker driver and the platform SDK. See [binary release details](docs/binary-releases.md).
+Version tags will publish [GitHub Releases](https://github.com/lukasbia/swan-lang/releases) provide prebuilt archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. The archives include Swan's runtime, standard library, and the LLVM runtime, so **users do not need to install LLVM**. Creating native executables still requires a compatible platform C++ linker driver and the platform SDK. See [binary release details](docs/binary-releases.md).
 
 ## Development status
 
-Argon is actively developed. The repository includes its lexer, parser, semantic analysis, typed intermediate representations, ownership and lifetime planning, optimization stages, LLVM backend, runtime, and UI foundations. Some planned compiler stages and production guarantees remain under development.
+Swan is actively developed. The repository includes its lexer, parser, semantic analysis, typed intermediate representations, ownership and lifetime planning, optimization stages, LLVM backend, runtime, and UI foundations. Some planned compiler stages and production guarantees remain under development.
 
 ## Learning
 

@@ -1,4 +1,4 @@
-# Argon source files use the Argon language classification once GitHub Linguist
+# Swan source files use the Swan language classification once GitHub Linguist
 # includes the language. Until upstream support is deployed, GitHub may continue
-# to classify .argon files as plain text.
-*.argon linguist-language=Rust
+# to classify .swan files as plain text.
+*.swan linguist-language=Rust

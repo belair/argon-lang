@@ -1,5 +1,5 @@
-#include "argonc/pipeline/Stage.hpp"
-namespace argonc::pipeline {
+#include "swanc/pipeline/Stage.hpp"
+namespace swanc::pipeline {
 StageResult scaffolded(const char* stage) {
     StageResult result;
     result.state = StageState::Scaffolded;

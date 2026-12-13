@@ -1,4 +1,4 @@
-#include "argonc/ir/Optimizer.hpp"
+#include "swanc/ir/Optimizer.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-using namespace argonc::ir;
+using namespace swanc::ir;
 
 static Instruction makeConstant(ValueId result, const std::string& value) {
     Instruction instruction;

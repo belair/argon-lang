@@ -1,15 +1,15 @@
-#include "argonc/hir/HIR.hpp"
+#include "swanc/hir/HIR.hpp"
 #include <charconv>
 #include <cstdint>
 #include <limits>
-#include "argonc/pipeline/Stages.hpp"
+#include "swanc/pipeline/Stages.hpp"
 
 #include <algorithm>
 #include <limits>
 #include <unordered_set>
 #include <utility>
 
-namespace argonc::hir {
+namespace swanc::hir {
 const Node* Module::get(NodeId id) const noexcept {
     if (id == InvalidNode || static_cast<std::size_t>(id) > nodes.size()) return nullptr;
     return &nodes[static_cast<std::size_t>(id) - 1];
@@ -251,9 +251,9 @@ std::vector<Diagnostic> Verifier::verify(const Module& module) {
         errors.push_back({"HIR contains unreachable nodes", {}});
     return errors;
 }
-} // namespace argonc::hir
+} // namespace swanc::hir
 
-namespace argonc::hir {
+namespace swanc::hir {
 OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
     OptimizationResult result;
     if (verifyInput) {

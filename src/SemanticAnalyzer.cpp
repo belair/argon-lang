@@ -1,4 +1,4 @@
-#include "argonc/semantic/SemanticAnalyzer.hpp"
+#include "swanc/semantic/SemanticAnalyzer.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -8,7 +8,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace argonc::semantic {
+namespace swanc::semantic {
 
 namespace {
 bool integerTypeName(const std::string& type) {
@@ -983,7 +983,7 @@ std::string SemanticAnalyzer::inferExpressionType(const ast::Expr& expression) {
         } else if (expression.value == "new" || expression.value == "alloc" ||
                    expression.value == "cast") {
             report("Operator '" + expression.value +
-                   "' does not yet have a defined semantic type in Argon", expression.location);
+                   "' does not yet have a defined semantic type in Swan", expression.location);
         } else {
             result = operand;
         }
@@ -2449,4 +2449,4 @@ AnalysisResult SemanticAnalyzer::analyze(const ast::Program& program) {
     return {diagnostics_, symbolsDeclared_, scopes_.size(), std::move(model_)};
 }
 
-} // namespace argonc::semantic
+} // namespace swanc::semantic

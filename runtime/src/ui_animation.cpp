@@ -1,4 +1,4 @@
-#include "argon/ui_animation.h"
+#include "swan/ui_animation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,21 +11,21 @@ struct Animation {
     double value{};
     double duration{};
     double elapsed{};
-    int32_t easing{ARGON_UI_EASE_LINEAR};
+    int32_t easing{SWAN_UI_EASE_LINEAR};
     bool running{};
 };
-std::unordered_map<argon_ui_animation_handle, Animation> animations;
-argon_ui_animation_handle nextAnimation{1};
+std::unordered_map<swan_ui_animation_handle, Animation> animations;
+swan_ui_animation_handle nextAnimation{1};
 
 bool validEasing(int32_t easing) {
-    return easing >= ARGON_UI_EASE_LINEAR && easing <= ARGON_UI_EASE_IN_OUT;
+    return easing >= SWAN_UI_EASE_LINEAR && easing <= SWAN_UI_EASE_IN_OUT;
 }
 double curve(double t, int32_t easing) {
     t = std::clamp(t, 0.0, 1.0);
     switch (easing) {
-        case ARGON_UI_EASE_IN: return t * t;
-        case ARGON_UI_EASE_OUT: return 1.0 - (1.0 - t) * (1.0 - t);
-        case ARGON_UI_EASE_IN_OUT:
+        case SWAN_UI_EASE_IN: return t * t;
+        case SWAN_UI_EASE_OUT: return 1.0 - (1.0 - t) * (1.0 - t);
+        case SWAN_UI_EASE_IN_OUT:
             return t < 0.5 ? 2.0 * t * t : 1.0 - std::pow(-2.0 * t + 2.0, 2.0) / 2.0;
         default: return t;
     }
@@ -45,7 +45,7 @@ void sample(Animation &a) {
 }
 
 extern "C" {
-argon_ui_animation_handle argon_ui_animation_create(double from, double to,
+swan_ui_animation_handle swan_ui_animation_create(double from, double to,
                                                     double duration_ms, int32_t easing) {
     if (!std::isfinite(from) || !std::isfinite(to) ||
         !std::isfinite(duration_ms) || duration_ms < 0.0 || !validEasing(easing))
@@ -63,7 +63,7 @@ argon_ui_animation_handle argon_ui_animation_create(double from, double to,
     return id;
 }
 
-int64_t argon_ui_animation_retarget(argon_ui_animation_handle id, double to,
+int64_t swan_ui_animation_retarget(swan_ui_animation_handle id, double to,
                                    double duration_ms, int32_t easing) {
     auto it = animations.find(id);
     if (it == animations.end() || !std::isfinite(to) ||
@@ -80,17 +80,17 @@ int64_t argon_ui_animation_retarget(argon_ui_animation_handle id, double to,
     return 1;
 }
 
-double argon_ui_animation_value(argon_ui_animation_handle id) {
+double swan_ui_animation_value(swan_ui_animation_handle id) {
     auto it = animations.find(id);
     return it == animations.end() ? 0.0 : it->second.value;
 }
 
-int64_t argon_ui_animation_running(argon_ui_animation_handle id) {
+int64_t swan_ui_animation_running(swan_ui_animation_handle id) {
     auto it = animations.find(id);
     return it != animations.end() && it->second.running ? 1 : 0;
 }
 
-int64_t argon_ui_animation_advance(double delta_ms) {
+int64_t swan_ui_animation_advance(double delta_ms) {
     if (!std::isfinite(delta_ms) || delta_ms < 0.0) return 0;
     for (auto &entry : animations) {
         Animation &a = entry.second;
@@ -101,7 +101,7 @@ int64_t argon_ui_animation_advance(double delta_ms) {
     return 1;
 }
 
-int64_t argon_ui_animation_cancel(argon_ui_animation_handle id) {
+int64_t swan_ui_animation_cancel(swan_ui_animation_handle id) {
     auto it = animations.find(id);
     if (it == animations.end()) return 0;
     it->second.running = false;
@@ -110,7 +110,7 @@ int64_t argon_ui_animation_cancel(argon_ui_animation_handle id) {
     return 1;
 }
 
-int64_t argon_ui_animation_destroy(argon_ui_animation_handle id) {
+int64_t swan_ui_animation_destroy(swan_ui_animation_handle id) {
     return animations.erase(id) == 1 ? 1 : 0;
 }
 }

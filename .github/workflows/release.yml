@@ -1,4 +1,4 @@
-name: Argon Binary Releases
+name: Swan Binary Releases
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   pull_request:
     paths:
       - "CMakeLists.txt"
-      - "tools/argonc.cpp"
+      - "tools/swanc.cpp"
       - ".github/workflows/release.yml"
       - "docs/binary-releases.md"
   workflow_dispatch:
@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: argon-binary-release-${{ github.ref }}
+  group: swan-binary-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -60,7 +60,7 @@ jobs:
           chmod +x llvm.sh
           sudo ./llvm.sh 20
           sudo apt-get install --yes clang-20 llvm-20-dev lld-20
-          echo "ARGON_LLVM_DIR=$(llvm-config-20 --cmakedir)" >> "$GITHUB_ENV"
+          echo "SWAN_LLVM_DIR=$(llvm-config-20 --cmakedir)" >> "$GITHUB_ENV"
 
       - name: Install macOS LLVM
         if: runner.os == 'macOS'
@@ -69,7 +69,7 @@ jobs:
           echo "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
           llvm_bin="$(brew --prefix llvm@20)/bin"
           export PATH="$llvm_bin:$PATH"
-          echo "ARGON_LLVM_DIR=$(llvm-config --cmakedir)" >> "$GITHUB_ENV"
+          echo "SWAN_LLVM_DIR=$(llvm-config --cmakedir)" >> "$GITHUB_ENV"
 
       - name: Cache Windows LLVM and vcpkg binaries
         if: runner.os == 'Windows'
@@ -78,7 +78,7 @@ jobs:
           path: |
             .cache/llvm-sdk.tar.xz
             vcpkg-binary-cache
-          key: argon-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v1
+          key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v1
 
       - name: Install Windows LLVM 20 development bundle
         if: runner.os == 'Windows'
@@ -103,8 +103,8 @@ jobs:
           if (-not (Test-Path (Join-Path $llvmBin "clang-cl.exe"))) { throw "clang-cl.exe missing from LLVM SDK" }
           $env:PATH = "$llvmBin;$env:PATH"
           Add-Content $env:GITHUB_PATH $llvmBin
-          Add-Content $env:GITHUB_ENV "ARGON_LLVM_DIR=$($config.DirectoryName)"
-          Add-Content $env:GITHUB_ENV "ARGON_LLVM_BIN=$llvmBin"
+          Add-Content $env:GITHUB_ENV "SWAN_LLVM_DIR=$($config.DirectoryName)"
+          Add-Content $env:GITHUB_ENV "SWAN_LLVM_BIN=$llvmBin"
           git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git vcpkg
           $env:VCPKG_DEFAULT_BINARY_CACHE = "$PWD/vcpkg-binary-cache"
           Add-Content $env:GITHUB_ENV "VCPKG_DEFAULT_BINARY_CACHE=$env:VCPKG_DEFAULT_BINARY_CACHE"
@@ -115,12 +115,12 @@ jobs:
           Pop-Location
           $zlibRoot = "$vcpkgRoot/packages/zlib_x64-windows-static-release"
           $xmlRoot = "$vcpkgRoot/packages/libxml2_x64-windows-static-release"
-          Add-Content $env:GITHUB_ENV "ARGON_ZLIB_INCLUDE=$zlibRoot/include"
-          Add-Content $env:GITHUB_ENV "ARGON_ZLIB_LIBRARY=$zlibRoot/lib/zlib.lib"
-          Add-Content $env:GITHUB_ENV "ARGON_XML2_INCLUDE=$xmlRoot/include/libxml2"
-          Add-Content $env:GITHUB_ENV "ARGON_XML2_LIBRARY=$xmlRoot/lib/libxml2.lib"
-          Add-Content $env:GITHUB_ENV "ARGON_XML2_DIR=$xmlRoot/share/libxml2"
-          Add-Content $env:GITHUB_ENV "ARGON_VCPKG_ROOT=$vcpkgRoot"
+          Add-Content $env:GITHUB_ENV "SWAN_ZLIB_INCLUDE=$zlibRoot/include"
+          Add-Content $env:GITHUB_ENV "SWAN_ZLIB_LIBRARY=$zlibRoot/lib/zlib.lib"
+          Add-Content $env:GITHUB_ENV "SWAN_XML2_INCLUDE=$xmlRoot/include/libxml2"
+          Add-Content $env:GITHUB_ENV "SWAN_XML2_LIBRARY=$xmlRoot/lib/libxml2.lib"
+          Add-Content $env:GITHUB_ENV "SWAN_XML2_DIR=$xmlRoot/share/libxml2"
+          Add-Content $env:GITHUB_ENV "SWAN_VCPKG_ROOT=$vcpkgRoot"
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
@@ -134,28 +134,28 @@ jobs:
           extra_args=()
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             extra_args+=(
-              "-DZLIB_INCLUDE_DIR=$ARGON_ZLIB_INCLUDE"
-              "-DZLIB_LIBRARY=$ARGON_ZLIB_LIBRARY"
-              "-DZLIB_LIBRARY_RELEASE=$ARGON_ZLIB_LIBRARY"
-              "-DZLIB_ROOT=$ARGON_ZLIB_INCLUDE"
-              "-DLIBXML2_INCLUDE_DIR=$ARGON_XML2_INCLUDE"
-              "-DLIBXML2_LIBRARY=$ARGON_XML2_LIBRARY"
-              "-DLIBXML2_STATIC_LIBRARY=$ARGON_XML2_LIBRARY"
+              "-DZLIB_INCLUDE_DIR=$SWAN_ZLIB_INCLUDE"
+              "-DZLIB_LIBRARY=$SWAN_ZLIB_LIBRARY"
+              "-DZLIB_LIBRARY_RELEASE=$SWAN_ZLIB_LIBRARY"
+              "-DZLIB_ROOT=$SWAN_ZLIB_INCLUDE"
+              "-DLIBXML2_INCLUDE_DIR=$SWAN_XML2_INCLUDE"
+              "-DLIBXML2_LIBRARY=$SWAN_XML2_LIBRARY"
+              "-DLIBXML2_STATIC_LIBRARY=$SWAN_XML2_LIBRARY"
               "-DLLVM_USE_STATIC_LIBXML2=ON"
               "-DLIBXML2_DEFINITIONS=-DLIBXML_STATIC"
-              "-DLibXml2_DIR=$ARGON_XML2_DIR"
+              "-DLibXml2_DIR=$SWAN_XML2_DIR"
             )
           fi
           version_args=()
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            version_args+=("-DARGON_VERSION=${GITHUB_REF_NAME#v}")
+            version_args+=("-DSWAN_VERSION=${GITHUB_REF_NAME#v}")
           fi
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
             -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" \
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
-            -DLLVM_DIR="$ARGON_LLVM_DIR" "${extra_args[@]}" "${version_args[@]}"
+            -DLLVM_DIR="$SWAN_LLVM_DIR" "${extra_args[@]}" "${version_args[@]}"
 
       - name: Build and test
         shell: bash
@@ -204,7 +204,7 @@ jobs:
             done < <(ldd "$library" | awk '/=> \/[^ ]+/ {print $3} /^\// {print $1}')
           done
           # shellcheck disable=SC2016
-          patchelf --set-rpath '$ORIGIN/../lib' stage/bin/argonc
+          patchelf --set-rpath '$ORIGIN/../lib' stage/bin/swanc
           # shellcheck disable=SC2016
           find stage/lib -type f -name '*.so*' -exec patchelf --set-rpath '$ORIGIN' {} +
 
@@ -241,12 +241,12 @@ jobs:
               esac
             done < <(otool -L "$library" | tail -n +2 | awk '{print $1}')
           done
-          install_name_tool -add_rpath '@executable_path/../lib' stage/bin/argonc || true
+          install_name_tool -add_rpath '@executable_path/../lib' stage/bin/swanc || true
           for library in stage/lib/*.dylib; do
             install_name_tool -id "@rpath/$(basename "$library")" "$library"
             install_name_tool -add_rpath '@loader_path' "$library" || true
           done
-          for binary in stage/bin/argonc stage/lib/*.dylib; do
+          for binary in stage/bin/swanc stage/lib/*.dylib; do
             while IFS= read -r dependency; do
               name="$(basename "$dependency")"
               if [ -f "stage/lib/$name" ] && [[ "$dependency" != @rpath/* ]]; then
@@ -261,16 +261,16 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force stage/bin | Out-Null
           foreach ($tool in @("clang++.exe", "clang.exe", "lld-link.exe")) {
-            $toolPath = Join-Path $env:ARGON_LLVM_BIN $tool
+            $toolPath = Join-Path $env:SWAN_LLVM_BIN $tool
             if (-not (Test-Path $toolPath)) { throw "Required bundled linker tool missing: $tool" }
             Copy-Item $toolPath stage/bin/
           }
-          $dlls = Get-ChildItem $env:ARGON_LLVM_BIN -Filter '*.dll' -File
+          $dlls = Get-ChildItem $env:SWAN_LLVM_BIN -Filter '*.dll' -File
           if ($dlls) { Copy-Item $dlls.FullName stage/bin/ }
           $licenseDir = "stage/third-party-licenses"
           New-Item -ItemType Directory -Force $licenseDir | Out-Null
-          $zlibLicense = "$env:ARGON_VCPKG_ROOT/packages/zlib_x64-windows-static-release/share/zlib/copyright"
-          $xmlLicense = "$env:ARGON_VCPKG_ROOT/packages/libxml2_x64-windows-static-release/share/libxml2/copyright"
+          $zlibLicense = "$env:SWAN_VCPKG_ROOT/packages/zlib_x64-windows-static-release/share/zlib/copyright"
+          $xmlLicense = "$env:SWAN_VCPKG_ROOT/packages/libxml2_x64-windows-static-release/share/libxml2/copyright"
           if (Test-Path $zlibLicense) { Copy-Item $zlibLicense "$licenseDir/zlib.txt" }
           if (Test-Path $xmlLicense) { Copy-Item $xmlLicense "$licenseDir/libxml2.txt" }
 
@@ -279,13 +279,13 @@ jobs:
         run: |
           set -euo pipefail
           repo_root="$PWD"
-          test -d stage/share/argon/stdlib
-          compgen -G "stage/lib/*argon_runtime*" >/dev/null || {
-            echo "Argon runtime library missing from release package" >&2
+          test -d stage/share/swan/stdlib
+          compgen -G "stage/lib/*swan_runtime*" >/dev/null || {
+            echo "Swan runtime library missing from release package" >&2
             exit 1
           }
-          compgen -G "stage/lib/*argon_ui_runtime*" >/dev/null || {
-            echo "ArgonUI runtime library missing from release package" >&2
+          compgen -G "stage/lib/*swan_ui_runtime*" >/dev/null || {
+            echo "SwanUI runtime library missing from release package" >&2
             exit 1
           }
           smoke_dir="$(mktemp -d)"
@@ -299,21 +299,21 @@ jobs:
           mv "$repo_root/stage" "$smoke_dir/package"
           mv "$repo_root/stdlib" "$repo_root/stdlib.release-smoke-hidden"
           stage_root="$smoke_dir/package"
-          cp "$repo_root/examples/std_sort.argon" "$smoke_dir/"
+          cp "$repo_root/examples/std_sort.swan" "$smoke_dir/"
           cd "$smoke_dir"
-          if [[ "$RUNNER_OS" == "Linux" ]]; then export ARGON_CXX=clang++-20; fi
-          if [[ "$RUNNER_OS" == "macOS" ]]; then export ARGON_CXX=/usr/bin/clang++; fi
+          if [[ "$RUNNER_OS" == "Linux" ]]; then export SWAN_CXX=clang++-20; fi
+          if [[ "$RUNNER_OS" == "macOS" ]]; then export SWAN_CXX=/usr/bin/clang++; fi
           export PATH="$stage_root/bin:$PATH"
-          argonc --version
-          argonc std_sort.argon -o std_sort-program
+          swanc --version
+          swanc std_sort.swan -o std_sort-program
           ./std_sort-program
-          argonc -c std_sort.argon -o std_sort.o
+          swanc -c std_sort.swan -o std_sort.o
           test -s std_sort.o
       - name: Create Linux/macOS archive
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          archive="argonc-${{ matrix.name }}.tar.gz"
+          archive="swanc-${{ matrix.name }}.tar.gz"
           tar -C stage -czf "$archive" .
           sha256sum "$archive" > "$archive.sha256"
           mkdir -p dist
@@ -323,16 +323,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path stage/* -DestinationPath "argonc-${{ matrix.name }}.zip"
-          $hash = (Get-FileHash "argonc-${{ matrix.name }}.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  argonc-${{ matrix.name }}.zip" | Set-Content "argonc-${{ matrix.name }}.zip.sha256"
+          Compress-Archive -Path stage/* -DestinationPath "swanc-${{ matrix.name }}.zip"
+          $hash = (Get-FileHash "swanc-${{ matrix.name }}.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  swanc-${{ matrix.name }}.zip" | Set-Content "swanc-${{ matrix.name }}.zip.sha256"
           New-Item -ItemType Directory -Force dist | Out-Null
-          Move-Item "argonc-${{ matrix.name }}.zip" dist/
-          Move-Item "argonc-${{ matrix.name }}.zip.sha256" dist/
+          Move-Item "swanc-${{ matrix.name }}.zip" dist/
+          Move-Item "swanc-${{ matrix.name }}.zip.sha256" dist/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: argonc-${{ matrix.name }}
+          name: swanc-${{ matrix.name }}
           path: dist/*
           if-no-files-found: error
 
@@ -345,26 +345,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
-          pattern: argonc-*
+          pattern: swanc-*
           merge-multiple: true
       - name: Generate combined checksums
         run: |
           cd release-assets
-          sha256sum argonc-*.tar.gz argonc-*.zip > SHA256SUMS.txt
+          sha256sum swanc-*.tar.gz swanc-*.zip > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           body: |
-            ## Argon compiler binaries
+            ## Swan compiler binaries
 
-            This release contains the `argonc` compiler and the Argon standard library for:
+            This release contains the `swanc` compiler and the Swan standard library for:
 
             - Linux x86_64 (`.tar.gz`)
             - Windows x86_64 (`.zip`)
             - macOS Intel x86_64 (`.tar.gz`)
             - macOS Apple Silicon arm64 (`.tar.gz`)
 
-            LLVM runtime libraries are bundled with the compiler packages; installing LLVM separately is not required. The archives also include the Argon runtime libraries, standard library, and third-party license notices.
+            LLVM runtime libraries are bundled with the compiler packages; installing LLVM separately is not required. The archives also include the Swan runtime libraries, standard library, and third-party license notices.
 
             **Platform requirements:** native executable linking still uses the host platform C++ toolchain and system SDK/libraries. On Windows this means the supported MSVC/Windows SDK environment; on macOS, Xcode Command Line Tools; on Linux, a compatible C++ linker driver and system development libraries.
 
