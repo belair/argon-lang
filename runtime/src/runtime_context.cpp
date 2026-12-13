@@ -450,7 +450,7 @@ extern "C" void swan_runtime_log(SwanRuntimeContext* context, int32_t level, con
         try { handler(userData, level, message, context->config.run_id, traceId, spanId); }
         catch (...) { setError(context, SWAN_RUNTIME_ERROR_HOST, "Log handler threw an exception", 0, 0); }
     } else {
-        std::fprintf(stderr, "[swan:%llu:%llu:%llu:%d] %s\\n",
+        std::fprintf(stderr, "[swan:%llu:%llu:%llu:%d] %s\n",
             static_cast<unsigned long long>(context->config.run_id),
             static_cast<unsigned long long>(traceId),
             static_cast<unsigned long long>(spanId), level, message);
