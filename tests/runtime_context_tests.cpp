@@ -310,11 +310,23 @@ int main() {
     swan_runtime_clear_error(foreignContext);
     swan_runtime_free(context, ownedAllocation);
     swan_runtime_destroy(foreignContext);
+
+    // Zero-payload runtime allocations still consume their fixed headers and
+    // therefore cannot bypass a byte quota with unbounded metadata objects.
+    std::vector<void*> zeroRuntimeAllocations;
+    while (void* zero = swan_runtime_alloc(context, 0))
+        zeroRuntimeAllocations.push_back(zero);
+    assert(!zeroRuntimeAllocations.empty());
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(context);
+    for (void* zero : zeroRuntimeAllocations) swan_runtime_free(context, zero);
+
     SwanRuntimeMetrics allocationMetrics{};
     swan_runtime_get_metrics(context, &allocationMetrics);
     assert(allocationMetrics.reserved_heap_bytes == 0);
-    assert(allocationMetrics.peak_reserved_heap_bytes > 32 &&
-           allocationMetrics.peak_reserved_heap_bytes <= 96);
+    assert(allocationMetrics.peak_reserved_heap_bytes > 100 &&
+           allocationMetrics.peak_reserved_heap_bytes <= 128);
 
     // Legacy reference-counted allocations are charged to the bound run.
     // Their quota lease is detached during teardown so a surviving object can
@@ -334,6 +346,18 @@ int main() {
     assert(!swan_runtime_check(managedQuotaContext));
     __swan_release(managedAllocation);
     swan_runtime_clear_error(managedQuotaContext);
+    swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
+    assert(managedMetrics.reserved_heap_bytes == 0);
+
+    // Zero-sized managed objects still consume object-header quota.
+    std::vector<void*> zeroManagedAllocations;
+    while (void* zero = __swan_allocate(0, nullptr))
+        zeroManagedAllocations.push_back(zero);
+    assert(!zeroManagedAllocations.empty());
+    assert(swan_runtime_get_error(managedQuotaContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_MEMORY_LIMIT);
+    swan_runtime_clear_error(managedQuotaContext);
+    for (void* zero : zeroManagedAllocations) __swan_release(zero);
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes == 0);
 
