@@ -2071,7 +2071,7 @@ let value = "ok"
     mir::Function widthFunction;
     widthFunction.name = "scalar_widths";
     widthFunction.returnType = {ir::TypeKind::Void, "void"};
-    widthFunction.nextLocal = 9;
+    widthFunction.nextLocal = 10;
     widthFunction.locals = {
         {1, "small_signed", {ir::TypeKind::Int, "i8"}},
         {2, "small_unsigned", {ir::TypeKind::Int, "u16"}},
@@ -2080,7 +2080,8 @@ let value = "ok"
         {5, "single_precision", {ir::TypeKind::Float, "f32"}},
         {6, "double_precision", {ir::TypeKind::Float, "f64"}},
         {7, "pair", {ir::TypeKind::Aggregate, "Pair"}},
-        {8, "optional_wide", {ir::TypeKind::Enum, "OptionalWide"}}
+        {8, "optional_wide", {ir::TypeKind::Enum, "OptionalWide"}},
+        {9, "envelope", {ir::TypeKind::Aggregate, "Envelope"}}
     };
     mir::BasicBlock widthBlock;
     widthBlock.id = 1;
@@ -2104,6 +2105,14 @@ let value = "ok"
     optionalType.members.push_back(std::move(someVariant));
     optionalType.members.push_back({ir::InvalidSymbol, "None"});
     widthModule.types.push_back(std::move(optionalType));
+    ir::TypeDeclaration envelopeType;
+    envelopeType.name = "Envelope";
+    envelopeType.kind = "struct";
+    envelopeType.members = {
+        {ir::InvalidSymbol, "pair", {ir::TypeKind::Aggregate, "Pair"}},
+        {ir::InvalidSymbol, "flag", {ir::TypeKind::Bool, "bool"}}
+    };
+    widthModule.types.push_back(std::move(envelopeType));
     widthModule.functions.push_back(std::move(widthFunction));
     const auto widthPlan = cmm::Pipeline::run(widthModule);
     assert(widthPlan.ok());
@@ -2116,6 +2125,7 @@ let value = "ok"
     assert(widthFacts[5].size == 8 && widthFacts[5].alignment == 8);
     assert(widthFacts[6].size == 16 && widthFacts[6].alignment == 8);
     assert(widthFacts[7].size == 16 && widthFacts[7].alignment == 8);
+    assert(widthFacts[8].size == 24 && widthFacts[8].alignment == 8);
 
     mir::Module recursiveModule;
     ir::TypeDeclaration recursiveType;
