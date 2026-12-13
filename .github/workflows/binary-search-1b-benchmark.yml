@@ -2,6 +2,13 @@ name: 1B Binary Search Cross-Language Benchmark
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "benchmarks/binary_search_1b.*"
+      - ".github/workflows/binary-search-1b-benchmark.yml"
+      - "src/**"
+      - "runtime/**"
+      - "tools/argonc.cpp"
   push:
     branches: [main]
     paths:
@@ -50,11 +57,17 @@ jobs:
           mkdir -p build/binary-search-results
           measure_compile() {
             local key="$1"; shift
-            local start finish
-            start=$(date +%s%N)
+            local start finish samples="build/binary-search-results/$key.compile_samples_seconds"
+            : > "$samples"
+            # One unreported warm-up, then five measured compile+link samples.
             "$@"
-            finish=$(date +%s%N)
-            awk -v a="$start" -v b="$finish" 'BEGIN { printf "%.6f\n", (b-a)/1000000000 }' > "build/binary-search-results/$key.compile_seconds"
+            for run in 1 2 3 4 5; do
+              start=$(date +%s%N)
+              "$@"
+              finish=$(date +%s%N)
+              awk -v a="$start" -v b="$finish" 'BEGIN { printf "%.6f\\n", (b-a)/1000000000 }' >> "$samples"
+            done
+            sort -n "$samples" | sed -n '3p' > "build/binary-search-results/$key.compile_seconds"
           }
 
           measure_compile argon ./build/argonc -O2 benchmarks/binary_search_1b.argon -o build/binary_search_argon
@@ -85,6 +98,35 @@ jobs:
               ("C", "c", "build/binary_search_c"),
               ("Swift", "swift", "build/binary_search_swift"),
           ]
+
+          # Count every tracked .argon source file; separate benchmark fixtures.
+          argon_paths = [
+              Path(p.decode("utf-8"))
+              for p in subprocess.check_output(
+                  ["git", "ls-files", "-z", "--", "*.argon"]
+              ).split(b"\\0")
+              if p
+          ]
+          def count_argon(paths):
+              physical = 0
+              code = 0
+              for path in paths:
+                  source = path.read_text(encoding="utf-8")
+                  physical += len(source.splitlines())
+                  for line in source.splitlines():
+                      stripped = line.strip()
+                      if stripped and not stripped.startswith(("#", "//", "/*", "*", "*/")):
+                          code += 1
+              return {"files": len(paths), "physical_lines": physical, "code_lines": code}
+
+          benchmark_paths = [p for p in argon_paths if p.parts[0] == "benchmarks"]
+          project_paths = [p for p in argon_paths if p.parts[0] != "benchmarks"]
+          argon_loc = {
+              "scope": "all tracked .argon files in this commit",
+              "project": count_argon(project_paths),
+              "benchmarks": count_argon(benchmark_paths),
+              "total": count_argon(argon_paths),
+          }
 
           expected = None
           all_results = []
@@ -150,6 +192,8 @@ jobs:
               "runs_per_language": 5,
               "timing_unit": "seconds",
               "memory_unit": "MiB RSS sampled from /proc every 1 ms",
+              "compilation_aggregation": "median of five compile+link samples after one unreported warm-up",
+              "argon_lines_of_code": argon_loc,
               "results": all_results,
               "winners": {k: v["language"] for k, v in winners.items()},
           }
@@ -170,9 +214,17 @@ jobs:
               "## WINNER — LOWEST OBSERVED MEMORY",
               f"# {winners['lowest_memory']['language']} — {winners['lowest_memory']['lowest_rss_mib_median']:.2f} MiB",
               "",
+              "## Argon source size",
+              "",
+              f"- **Total Argon:** {argon_loc['total']['code_lines']:,} code lines across {argon_loc['total']['files']} tracked .argon files ({argon_loc['total']['physical_lines']:,} physical lines).",
+              f"- **Project source excluding benchmarks:** {argon_loc['project']['code_lines']:,} code lines across {argon_loc['project']['files']} files.",
+              f"- **Benchmark fixtures:** {argon_loc['benchmarks']['code_lines']:,} code lines across {argon_loc['benchmarks']['files']} files.",
+              "",
+              "LOC counts nonblank lines that do not begin with a line-comment or block-comment marker; generated and untracked files are excluded.",
+              "",
               "## Full comparison",
               "",
-              "| Language | Compile + link (s) | Runtime median (s) | Peak RSS (MiB) | Lowest RSS (MiB) |",
+              "| Language | Compile + link median (s) | Runtime median (s) | Peak RSS (MiB) | Lowest RSS (MiB) |",
               "|---|---:|---:|---:|---:|",
           ]
           for r in all_results:
@@ -186,7 +238,7 @@ jobs:
               "",
               "The dataset is a virtual sorted sequence containing exactly one billion integers: value at index i equals i. This preserves the binary-search comparison and branch workload while avoiding an artificial 4 GB allocation. Memory figures therefore measure each process/runtime overhead, not the memory cost of a materialized one-billion-element array.",
               "",
-              "Each run performs one million lower-bound searches with the same deterministic targets. Runtime includes process startup and output. Compilation includes compiler startup and native linking. RSS is sampled from /proc at 1 ms intervals; very short-lived peaks between samples may be missed. Lowest RSS is the minimum observed sample while the process was running, not an idle-system measurement.",
+              "Each run performs one million lower-bound searches with the same deterministic targets. Runtime includes process startup and output. Compilation includes compiler startup and native linking; the reported compile time is the median of five measured samples after one warm-up. RSS is sampled from /proc at 1 ms intervals; very short-lived peaks between samples may be missed. Lowest RSS is the minimum observed sample while the process was running, not an idle-system measurement.",
               "",
               "All languages are built with optimized release settings. Compiler flags differ by toolchain and are listed in the workflow.",
               "",
