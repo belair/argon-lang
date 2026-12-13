@@ -138,6 +138,17 @@ bool fold(const Instruction&i,const Defs&d,std::string&out){
   auto operand=d.find(i.operands[0]);
   if(operand==d.end()||operand->second->opcode!=Opcode::Constant||
      operand->second->type.kind!=i.type.kind||operand->second->type.name!=i.type.name)return false;
+  if(unsignedIntegerType(i.type)){
+   std::uint64_t value=0;unsigned width=0;
+   if(!unsignedInteger(operand->second->literal,value)||
+      !unsignedIntegerWidth(i.type,width)||!fitsUnsignedIntegerType(i.type,value))return false;
+   if(i.operation=="+"){out=operand->second->literal;return true;}
+   if(i.operation=="-"){
+    const std::uint64_t result=(std::uint64_t{0}-value)&unsignedIntegerMask(width);
+    out=std::to_string(result);return true;
+   }
+   return false;
+  }
   if(i.operation=="+"&&i.type.kind==TypeKind::Int){
    long long value;
    if(!integer(operand->second->literal,value)||!fitsIntegerType(i.type,value))return false;
@@ -157,6 +168,25 @@ bool fold(const Instruction&i,const Defs&d,std::string&out){
   return false;
  }
  if(i.opcode!=Opcode::Binary||i.operands.size()!=2)return false;
+ const bool comparison=i.operation=="=="||i.operation=="!="||i.operation=="<"||
+     i.operation=="<="||i.operation==">"||i.operation==">=";
+ if(comparison&&i.type.kind==TypeKind::Bool){
+  const auto left=d.find(i.operands[0]),right=d.find(i.operands[1]);
+  if(left!=d.end()&&right!=d.end()&&left->second->opcode==Opcode::Constant&&
+     right->second->opcode==Opcode::Constant&&
+     unsignedIntegerType(left->second->type)&&
+     left->second->type.name==right->second->type.name){
+   std::uint64_t lhs=0,rhs=0;
+   if(!unsignedInteger(left->second->literal,lhs)||
+      !unsignedInteger(right->second->literal,rhs)||
+      !fitsUnsignedIntegerType(left->second->type,lhs)||
+      !fitsUnsignedIntegerType(right->second->type,rhs))return false;
+   const bool value=i.operation=="=="?lhs==rhs:i.operation=="!="?lhs!=rhs:
+       i.operation=="<"?lhs<rhs:i.operation=="<="?lhs<=rhs:
+       i.operation==">"?lhs>rhs:lhs>=rhs;
+   out=value?"true":"false";return true;
+  }
+ }
  if(i.type.kind==TypeKind::Bool) {
   const auto left=d.find(i.operands[0]), right=d.find(i.operands[1]);
   if(left!=d.end()&&right!=d.end()&&
@@ -179,6 +209,32 @@ bool fold(const Instruction&i,const Defs&d,std::string&out){
    out=value?"true":"false";
    return true;
   }
+ }
+ if(unsignedIntegerType(i.type)){
+  const auto left=d.find(i.operands[0]),right=d.find(i.operands[1]);
+  if(left==d.end()||right==d.end()||left->second->opcode!=Opcode::Constant||
+     right->second->opcode!=Opcode::Constant||
+     left->second->type.name!=i.type.name||right->second->type.name!=i.type.name)return false;
+  std::uint64_t lhs=0,rhs=0;unsigned width=0;
+  if(!unsignedInteger(left->second->literal,lhs)||
+     !unsignedInteger(right->second->literal,rhs)||
+     !unsignedIntegerWidth(i.type,width)||
+     !fitsUnsignedIntegerType(i.type,lhs)||!fitsUnsignedIntegerType(i.type,rhs))return false;
+  const std::uint64_t mask=unsignedIntegerMask(width);
+  std::uint64_t value=0;
+  if(i.operation=="+")value=(lhs+rhs)&mask;
+  else if(i.operation=="-")value=(lhs-rhs)&mask;
+  else if(i.operation=="*")value=(lhs*rhs)&mask;
+  else if(i.operation=="/"||i.operation=="//"){if(!rhs)return false;value=lhs/rhs;}
+  else if(i.operation=="%"){if(!rhs)return false;value=lhs%rhs;}
+  else if(i.operation=="&")value=lhs&rhs;
+  else if(i.operation=="|")value=lhs|rhs;
+  else if(i.operation=="^")value=lhs^rhs;
+  else if(i.operation=="<<"||i.operation==">>"||i.operation==">>>"){
+   if(rhs>=width)return false;
+   value=i.operation=="<<"?(lhs<<rhs)&mask:lhs>>rhs;
+  }else return false;
+  out=std::to_string(value);return true;
  }
  const bool comparison=i.operation=="=="||i.operation=="!="||i.operation=="<"||
      i.operation=="<="||i.operation==">"||i.operation==">=";
