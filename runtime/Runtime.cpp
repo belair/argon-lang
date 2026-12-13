@@ -44,9 +44,8 @@ void destroyArray(void* object) {
         for (std::size_t index = 0; index < array->length; ++index)
             if (values[index]) array->release(values[index]);
     }
-    // Primitive arrays store their element buffer immediately after the
-    // header in the same managed allocation. Managed-element arrays retain a
-    // separate buffer because their destructor must visit each pointer slot.
+    // Every array stores its element buffer inline after the object header;
+    // managed-pointer arrays still visit each slot before the block is freed.
     if (array->elements && array->elements != static_cast<void*>(array + 1))
         std::free(array->elements);
     array->elements = nullptr;
