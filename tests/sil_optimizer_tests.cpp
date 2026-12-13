@@ -123,8 +123,107 @@ static void narrowIntegerOverflowIsNotFolded() {
     unsignedModule.functions = {unsignedFunction};
     const auto unsignedResult = Optimizer::run(unsignedModule);
     assert(unsignedResult.ok());
-    assert(unsignedResult.statistics.constantsFolded == 0);
-    assert(unsignedModule.functions[0].blocks[0].instructions.back().opcode == Opcode::Binary);
+    assert(unsignedResult.statistics.constantsFolded == 1);
+    assert(unsignedModule.functions[0].blocks[0].instructions.size() == 1);
+    assert(unsignedModule.functions[0].blocks[0].instructions.front().opcode == Opcode::Constant);
+    assert(unsignedModule.functions[0].blocks[0].instructions.front().literal == "3");
+
+    // Unsigned arithmetic wraps at its declared width instead of being
+    // rejected by the signed-overflow guard used for signed integers.
+    Module narrowUnsigned;
+    Function narrowFunction;
+    narrowFunction.name = "u8_wrapping_add";
+    narrowFunction.returnType = {TypeKind::Int, "u8"};
+    BasicBlock narrowBlock;
+    narrowBlock.id = 1;
+    Instruction nearMaximum;
+    nearMaximum.opcode = Opcode::Constant;
+    nearMaximum.result = 1;
+    nearMaximum.type = {TypeKind::Int, "u8"};
+    nearMaximum.literal = "250";
+    Instruction increment = nearMaximum;
+    increment.result = 2;
+    increment.literal = "10";
+    Instruction wrappingAdd;
+    wrappingAdd.opcode = Opcode::Binary;
+    wrappingAdd.result = 3;
+    wrappingAdd.type = {TypeKind::Int, "u8"};
+    wrappingAdd.operation = "+";
+    wrappingAdd.operands = {1, 2};
+    narrowBlock.instructions = {nearMaximum, increment, wrappingAdd};
+    narrowBlock.terminator.kind = Terminator::Kind::Return;
+    narrowBlock.terminator.value = 3;
+    narrowFunction.blocks = {narrowBlock};
+    narrowUnsigned.functions = {narrowFunction};
+    const auto narrowResult = Optimizer::run(narrowUnsigned);
+    assert(narrowResult.ok());
+    assert(narrowResult.statistics.constantsFolded == 1);
+    assert(narrowUnsigned.functions[0].blocks[0].instructions.size() == 1);
+    assert(narrowUnsigned.functions[0].blocks[0].instructions.front().literal == "4");
+
+    // Unsigned comparisons use unsigned ordering even when the high bit is set.
+    Module unsignedComparison;
+    Function compareFunction;
+    compareFunction.name = "u64_unsigned_compare";
+    compareFunction.returnType = {TypeKind::Bool, "bool"};
+    BasicBlock compareBlock;
+    compareBlock.id = 1;
+    Instruction maximumUnsigned;
+    maximumUnsigned.opcode = Opcode::Constant;
+    maximumUnsigned.result = 1;
+    maximumUnsigned.type = {TypeKind::Int, "u64"};
+    maximumUnsigned.literal = "18446744073709551615";
+    Instruction smallUnsigned = maximumUnsigned;
+    smallUnsigned.result = 2;
+    smallUnsigned.literal = "1";
+    Instruction greaterUnsigned;
+    greaterUnsigned.opcode = Opcode::Binary;
+    greaterUnsigned.result = 3;
+    greaterUnsigned.type = {TypeKind::Bool, "bool"};
+    greaterUnsigned.operation = ">";
+    greaterUnsigned.operands = {1, 2};
+    compareBlock.instructions = {maximumUnsigned, smallUnsigned, greaterUnsigned};
+    compareBlock.terminator.kind = Terminator::Kind::Return;
+    compareBlock.terminator.value = 3;
+    compareFunction.blocks = {compareBlock};
+    unsignedComparison.functions = {compareFunction};
+    const auto compareResult = Optimizer::run(unsignedComparison);
+    assert(compareResult.ok());
+    assert(compareResult.statistics.constantsFolded == 1);
+    assert(unsignedComparison.functions[0].blocks[0].instructions.size() == 1);
+    assert(unsignedComparison.functions[0].blocks[0].instructions.front().literal == "true");
+
+    // Unsigned right shifts are logical and retain the narrow result width.
+    Module unsignedShift;
+    Function shiftFunction;
+    shiftFunction.name = "u8_logical_shift";
+    shiftFunction.returnType = {TypeKind::Int, "u8"};
+    BasicBlock shiftBlock;
+    shiftBlock.id = 1;
+    Instruction highBit;
+    highBit.opcode = Opcode::Constant;
+    highBit.result = 1;
+    highBit.type = {TypeKind::Int, "u8"};
+    highBit.literal = "128";
+    Instruction shiftOne = highBit;
+    shiftOne.result = 2;
+    shiftOne.literal = "1";
+    Instruction logicalShift;
+    logicalShift.opcode = Opcode::Binary;
+    logicalShift.result = 3;
+    logicalShift.type = {TypeKind::Int, "u8"};
+    logicalShift.operation = ">>";
+    logicalShift.operands = {1, 2};
+    shiftBlock.instructions = {highBit, shiftOne, logicalShift};
+    shiftBlock.terminator.kind = Terminator::Kind::Return;
+    shiftBlock.terminator.value = 3;
+    shiftFunction.blocks = {shiftBlock};
+    unsignedShift.functions = {shiftFunction};
+    const auto shiftResult = Optimizer::run(unsignedShift);
+    assert(shiftResult.ok());
+    assert(shiftResult.statistics.constantsFolded == 1);
+    assert(unsignedShift.functions[0].blocks[0].instructions.size() == 1);
+    assert(unsignedShift.functions[0].blocks[0].instructions.front().literal == "64");
 }
 
 
