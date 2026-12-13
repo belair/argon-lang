@@ -17,9 +17,15 @@ int callbackThrows = 0;
 SwanRuntimeContext* requeueContext = nullptr;
 int requeueCount = 0;
 int cleanupThrows = 0;
+int reentrantCleanupCalls = 0;
+SwanRuntimeContext* reentrantDestroyContext = nullptr;
 void retainNoop(void*) {}
 void releaseNoop(void*) {}
 void throwingCleanup(void*) { ++cleanupThrows; throw 1; }
+void reentrantDestroyCleanup(void*) {
+    ++reentrantCleanupCalls;
+    swan_runtime_destroy(reentrantDestroyContext);
+}
 void callback(void*) { ++callbackCount; }
 void throwingCallback(void*) { ++callbackThrows; throw 1; }
 void requeueCallback(void*) {
@@ -313,6 +319,15 @@ int main() {
     assert(swan_runtime_check(panicContext));
     swan_runtime_set_current(nullptr);
     swan_runtime_destroy(panicContext);
+
+    // A cleanup callback cannot recursively start a second teardown.
+    reentrantDestroyContext = swan_runtime_create(nullptr);
+    assert(reentrantDestroyContext);
+    assert(swan_runtime_add_cleanup(
+        reentrantDestroyContext, reentrantDestroyCleanup, nullptr));
+    swan_runtime_destroy(reentrantDestroyContext);
+    assert(reentrantCleanupCalls == 1);
+    reentrantDestroyContext = nullptr;
 
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
