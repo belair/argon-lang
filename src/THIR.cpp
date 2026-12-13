@@ -349,7 +349,10 @@ LoweringResult Lowering::run(
         // Materialize typed expression edges only after annotation has finished:
         // the node vector may reallocate while the AST/HIR traversal is running.
         for (const hir::Node& sourceNode : result.module.source.nodes) {
-            TypedNode* typedNode = const_cast<TypedNode*>(result.module.get(sourceNode.id));
+            TypedNode* typedNode = sourceNode.id == hir::InvalidNode ||
+                    static_cast<std::size_t>(sourceNode.id) > result.module.nodes.size()
+                ? nullptr
+                : &result.module.nodes[static_cast<std::size_t>(sourceNode.id) - 1];
             if (!typedNode) {
                 result.diagnostics.push_back({
                     "THIR expression graph references a missing typed node",
