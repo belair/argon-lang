@@ -2070,6 +2070,7 @@ let value = "ok"
     mir::Module widthModule;
     mir::Function widthFunction;
     widthFunction.name = "scalar_widths";
+    widthFunction.returnType = {ir::TypeKind::Void, "void"};
     widthFunction.nextLocal = 5;
     widthFunction.locals = {
         {1, "small_signed", {ir::TypeKind::Int, "i8"}},
