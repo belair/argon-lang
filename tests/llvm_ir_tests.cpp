@@ -993,6 +993,32 @@ int main() {
     unsignedCompare.blocks.push_back(std::move(compareBlock));
     fixedWidth.functions.push_back(std::move(unsignedCompare));
 
+    ir::Function unsignedShift;
+    unsignedShift.name = "unsigned_shift";
+    unsignedShift.returnType = {ir::TypeKind::Int, "u32"};
+    unsignedShift.parameters.push_back(
+        {10, ir::InvalidSymbol, "value", {ir::TypeKind::Int, "u32"}});
+    ir::BasicBlock shiftBlock;
+    shiftBlock.id = 5;
+    shiftBlock.name = "entry";
+    ir::Instruction shiftAmount;
+    shiftAmount.opcode = ir::Opcode::Constant;
+    shiftAmount.result = 11;
+    shiftAmount.type = {ir::TypeKind::Int, "u32"};
+    shiftAmount.text = "1";
+    shiftBlock.instructions.push_back(shiftAmount);
+    ir::Instruction shifted;
+    shifted.opcode = ir::Opcode::Binary;
+    shifted.result = 12;
+    shifted.type = {ir::TypeKind::Int, "u32"};
+    shifted.operands = {10, 11};
+    shifted.text = ">>";
+    shiftBlock.instructions.push_back(shifted);
+    shiftBlock.terminator.kind = ir::Terminator::Kind::Return;
+    shiftBlock.terminator.value = 12;
+    unsignedShift.blocks.push_back(std::move(shiftBlock));
+    fixedWidth.functions.push_back(std::move(unsignedShift));
+
     ir::Function singlePrecision;
     singlePrecision.name = "single_precision_add";
     singlePrecision.returnType = {ir::TypeKind::Float, "f32"};
@@ -1045,6 +1071,16 @@ int main() {
         {ir::TypeKind::Int, "u8"};
     assert(!llvm_backend::IRGenerator{}.generate(outOfRangeUnsigned).ok());
 
+    auto* loweredShift = fixedWidthLLVM.module->getFunction("unsigned_shift");
+    assert(loweredShift);
+    bool sawLogicalRightShift = false;
+    for (const auto& block : *loweredShift) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawLogicalRightShift |= binary && binary->getOpcode() == llvm::Instruction::LShr;
+        }
+    }
+    assert(sawLogicalRightShift);
     auto* loweredCompare = fixedWidthLLVM.module->getFunction("unsigned_compare");
     assert(loweredCompare && loweredCompare->getReturnType()->isIntegerTy(1));
     bool sawUnsignedCompare = false;
