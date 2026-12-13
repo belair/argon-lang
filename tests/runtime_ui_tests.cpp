@@ -280,9 +280,15 @@ int main() {
     assert(swan_runtime_get_error(deniedUi, &runtimeError));
     assert(runtimeError.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
     swan_runtime_clear_error(deniedUi);
-    const auto preexistingUi = swan_ui_create();
-    assert(preexistingUi == 0);
     swan_runtime_set_current(nullptr);
+    const auto preexistingUi = swan_ui_create();
+    assert(preexistingUi != 0);
+    swan_runtime_set_current(deniedUi);
+    assert(swan_ui_view_create(preexistingUi, SWAN_UI_VIEW) == 0);
+    assert(swan_runtime_get_error(deniedUi, &runtimeError));
+    assert(runtimeError.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
+    swan_runtime_set_current(nullptr);
+    swan_ui_destroy(preexistingUi);
     swan_runtime_destroy(deniedUi);
 
     SwanRuntimeConfig uiConfig{};
