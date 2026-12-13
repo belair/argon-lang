@@ -1539,6 +1539,56 @@ int main() {
     aggregateHeapFunction.blocks.push_back(aggregateHeapEntry);
     aggregateHeapIR.functions.push_back(aggregateHeapFunction);
 
+    const auto addCollisionType = [&](ir::SymbolId variableSymbol,
+                                       ir::SymbolId typeSymbol,
+                                       const std::string& typeName,
+                                       const std::string& functionName) {
+        semantic::SymbolInfo variable;
+        variable.id = variableSymbol;
+        variable.kind = semantic::SymbolKind::Variable;
+        variable.name = "value";
+        variable.declaredType = typeName;
+        aggregateHeapIR.symbols.push_back(variable);
+
+        semantic::SymbolInfo typeInfo;
+        typeInfo.id = typeSymbol;
+        typeInfo.kind = semantic::SymbolKind::Type;
+        typeInfo.name = typeName;
+        typeInfo.declaredType = typeName;
+        aggregateHeapIR.symbols.push_back(typeInfo);
+
+        ir::TypeDeclaration declaration;
+        declaration.symbol = typeSymbol;
+        declaration.name = typeName;
+        declaration.kind = "struct";
+        ir::TypeMember member;
+        member.name = "name";
+        member.type = {ir::TypeKind::String, "String"};
+        declaration.members.push_back(member);
+        aggregateHeapIR.types.push_back(declaration);
+
+        ir::Function function;
+        function.name = functionName;
+        function.returnType = {ir::TypeKind::Pointer, "ptr"};
+        ir::BasicBlock entry;
+        entry.id = 1;
+        entry.name = "entry";
+        ir::Instruction allocate;
+        allocate.opcode = ir::Opcode::Allocate;
+        allocate.result = 1;
+        allocate.type = {ir::TypeKind::Pointer, "ptr"};
+        allocate.symbol = variableSymbol;
+        entry.instructions.push_back(allocate);
+        entry.terminator.kind = ir::Terminator::Kind::Return;
+        entry.terminator.value = 1;
+        function.blocks.push_back(entry);
+        aggregateHeapIR.functions.push_back(function);
+    };
+    // Both qualified and underscore spellings sanitize to A__B. Their drop
+    // functions must remain distinct without changing the first readable name.
+    addCollisionType(3, 4, "A::B", "return_qualified_a_b");
+    addCollisionType(5, 6, "A__B", "return_flat_a_b");
+
     auto aggregateHeapMIR = mir::Construction::run(aggregateHeapIR);
     assert(aggregateHeapMIR.ok());
     auto aggregateHeapPlan = cmm::Pipeline::run(aggregateHeapMIR.module);
@@ -1555,6 +1605,16 @@ int main() {
     assert(generatedDrop->blocks.front().instructions.size() == 2);
     assert(generatedDrop->blocks.front().instructions[0].opcode == ir::Opcode::Load);
     assert(generatedDrop->blocks.front().instructions[1].text == "__argon_release");
+    const auto readableCollisionDrop = std::find_if(aggregateHeapIR.functions.begin(),
+        aggregateHeapIR.functions.end(), [](const ir::Function& item) {
+            return item.name == "__argon_drop_A__B";
+        });
+    const auto hashedCollisionDrops = std::count_if(aggregateHeapIR.functions.begin(),
+        aggregateHeapIR.functions.end(), [](const ir::Function& item) {
+            return item.name.rfind("__argon_drop_A__B_", 0) == 0;
+        });
+    assert(readableCollisionDrop != aggregateHeapIR.functions.end());
+    assert(hashedCollisionDrops == 1);
     mir::Module borrowedEscapeModule;
     mir::Function borrowedEscapeFunction;
     borrowedEscapeFunction.name = "return_borrowed_pointer";
