@@ -204,13 +204,11 @@ int main() {
     // cannot keep the UI frame alive by continually re-enqueueing themselves.
     requeueContext = context;
     requeueCount = 0;
-    requeueEnabled = true;
     assert(swan_runtime_enqueue(context, requeueCallback, nullptr));
     assert(swan_runtime_drain(context, 0) == 1);
     assert(requeueCount == 1);
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.callbacks_pending == 1);
-    requeueEnabled = false;
     assert(swan_runtime_drain(context, 0) == 1);
     assert(requeueCount == 2);
     requeueContext = nullptr;
