@@ -144,8 +144,9 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
         setError(context, SWAN_RUNTIME_ERROR_CANCELLED, "Execution cancelled", 0, 0);
         return 0;
     }
-    if (context->config.timeout_ns &&
-        context->now() - context->startedAt >= context->config.timeout_ns) {
+    const uint64_t currentTime = context->now();
+    if (context->config.timeout_ns && currentTime >= context->startedAt &&
+        currentTime - context->startedAt >= context->config.timeout_ns) {
         context->cancelled.store(true, std::memory_order_release);
         setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
         return 0;
@@ -175,19 +176,27 @@ extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
     const char* functionName, const char* fileName, uint32_t line, uint32_t column) {
     if (!context || !swan_runtime_check(context)) return 0;
     try {
-        std::lock_guard<std::mutex> lock(context->mutex);
-        auto& stack = context->frames[std::this_thread::get_id()];
-        if (context->config.max_stack_depth && stack.size() >= context->config.max_stack_depth) {
-            setError(context, SWAN_RUNTIME_ERROR_STACK_LIMIT, "Maximum call depth exceeded", line, column);
+        bool exceeded = false;
+        {
+            std::lock_guard<std::mutex> lock(context->mutex);
+            auto& stack = context->frames[std::this_thread::get_id()];
+            exceeded = context->config.max_stack_depth &&
+                       stack.size() >= context->config.max_stack_depth;
+            if (!exceeded) {
+                SwanRuntimeFrame frame{};
+                copyText(frame.function_name, functionName);
+                copyText(frame.file_name, fileName);
+                frame.line = line;
+                frame.column = column;
+                stack.push_back(frame);
+            }
+        }
+        if (exceeded) {
+            setError(context, SWAN_RUNTIME_ERROR_STACK_LIMIT,
+                     "Maximum call depth exceeded", line, column);
             context->cancelled.store(true, std::memory_order_release);
             return 0;
         }
-        SwanRuntimeFrame frame{};
-        copyText(frame.function_name, functionName);
-        copyText(frame.file_name, fileName);
-        frame.line = line;
-        frame.column = column;
-        stack.push_back(frame);
         return 1;
     } catch (...) {
         setError(context, SWAN_RUNTIME_ERROR_HOST, "Unable to record call frame", line, column);
@@ -260,13 +269,17 @@ extern "C" int32_t swan_runtime_enqueue(SwanRuntimeContext* context,
     SwanRuntimeCallback callback, void* userData) {
     if (!context || !callback || context->destroying.load(std::memory_order_acquire)) return 0;
     try {
-        std::lock_guard<std::mutex> lock(context->mutex);
-        if (context->callbacks.size() >= context->config.max_pending_callbacks) {
+        bool full = false;
+        {
+            std::lock_guard<std::mutex> lock(context->mutex);
+            full = context->callbacks.size() >= context->config.max_pending_callbacks;
+            if (!full) context->callbacks.push_back({callback, userData});
+        }
+        if (full) {
             context->callbacksRejected.fetch_add(1, std::memory_order_relaxed);
             setError(context, SWAN_RUNTIME_ERROR_QUEUE_FULL, "Host callback queue is full", 0, 0);
             return 0;
         }
-        context->callbacks.push_back({callback, userData});
         return 1;
     } catch (...) {
         context->callbacksRejected.fetch_add(1, std::memory_order_relaxed);
