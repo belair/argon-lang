@@ -1205,6 +1205,23 @@ static void typedThirSignatureValidation() {
     source.functions[0].isGenericTemplate = true;
     const auto unresolvedGenericParameter = Generator::run(typed, source, generated);
     assert(unresolvedGenericParameter.ready());
+
+    // External declarations have no SIL body, but their typed signatures must
+    // still agree with THIR instead of bypassing the typed-input contract.
+    source.functions[0].isGenericTemplate = false;
+    source.functions[0].external = true;
+    source.functions[0].parameters[0].type =
+        {argonc::ir::TypeKind::Int, "Int"};
+    typed.nodes[1].parameterTypes[0] =
+        {"Bool", argonc::thir::TypeCategory::Boolean};
+    const auto externalMismatch = Generator::run(typed, source, generated);
+    assert(!externalMismatch.ready());
+    assert(!externalMismatch.diagnostics.empty());
+
+    typed.nodes[1].parameterTypes[0] =
+        {"Int", argonc::thir::TypeCategory::Integer};
+    assert(Generator::run(typed, source, generated).ready());
+    assert(generated.functions.empty());
 }
 
 static void builtInBooleanOperatorTypesAreVerified() {
