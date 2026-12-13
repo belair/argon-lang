@@ -47,3 +47,16 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 ## Current integration boundary
 
 This change provides the runtime primitives and their unit tests. Automatic compiler instrumentation (inserting safepoints, stack-frame entry/exit, and per-allocation quota charging), automatic capture of source spans from every generated call, and process-level sandboxing remain follow-up integration work. Do not treat an uninstrumented program as constrained merely because it has a context.
+
+
+## Generated-code context binding
+
+Host adapters can bind the active run on each execution thread with
+`swan_runtime_set_current(context)`. The function returns the previous
+thread-local binding, allowing nested execution to restore it afterward.
+Generated-code adapters can query it with `swan_runtime_current()`.
+Always restore the previous binding (or bind `nullptr`) before destroying
+the context. A binding on one thread is not inherited by worker threads;
+each worker must bind the context independently and unbind before leaving.
+Destroying a context clears the binding only on the thread performing
+destruction; hosts must coordinate and unbind other workers before teardown.
