@@ -56,6 +56,7 @@ int main() {
     void* received = nullptr;
     assert(swan_runtime_channel_receive(nullptr, channel, &received, 0));
     assert(received == &firstMessage);
+    assert(!swan_runtime_channel_receive(nullptr, channel, &received, 1000000));
 
     std::atomic<bool> senderStarted{false};
     std::atomic<bool> senderFinished{false};
