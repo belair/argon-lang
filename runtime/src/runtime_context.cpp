@@ -225,16 +225,23 @@ extern "C" int32_t swan_runtime_generated_consume_steps(
     return swan_runtime_consume_steps(context, steps);
 }
 
-extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter(void) {
+extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter_with_capabilities(
+    uint64_t capabilities) {
     if (currentRuntimeContext) return currentRuntimeContext;
     if (generatedMainOwnedContext) {
         currentRuntimeContext = generatedMainOwnedContext;
         return generatedMainOwnedContext;
     }
-    generatedMainOwnedContext = swan_runtime_create(nullptr);
+    SwanRuntimeConfig config{};
+    config.capabilities = capabilities;
+    generatedMainOwnedContext = swan_runtime_create(&config);
     if (generatedMainOwnedContext)
         currentRuntimeContext = generatedMainOwnedContext;
     return generatedMainOwnedContext;
+}
+
+extern "C" SwanRuntimeContext* swan_runtime_generated_main_enter(void) {
+    return swan_runtime_generated_main_enter_with_capabilities(0);
 }
 
 extern "C" void swan_runtime_generated_main_leave(SwanRuntimeContext* context) {
