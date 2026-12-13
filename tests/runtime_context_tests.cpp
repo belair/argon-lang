@@ -77,6 +77,24 @@ int main() {
     assert(!swan_runtime_channel_send(nullptr, channel, &firstMessage, 0));
     swan_runtime_channel_destroy(channel);
 
+    // Closing a full channel also wakes blocked producers without consuming
+    // the message already buffered.
+    SwanRuntimeChannel* fullChannel = swan_runtime_channel_create(1);
+    assert(fullChannel);
+    assert(swan_runtime_channel_send(nullptr, fullChannel, &firstMessage, 0));
+    std::atomic<bool> blockedProducerStopped{false};
+    std::thread blockedProducer([&] {
+        blockedProducerStopped.store(!swan_runtime_channel_send(
+            nullptr, fullChannel, &secondMessage, 0));
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    swan_runtime_channel_close(fullChannel);
+    blockedProducer.join();
+    assert(blockedProducerStopped.load());
+    assert(swan_runtime_channel_receive(nullptr, fullChannel, &received, 0));
+    assert(received == &firstMessage);
+    swan_runtime_channel_destroy(fullChannel);
+
     SwanRuntimeConfig config{};
     config.run_id = 42;
     config.trace_id = 11;
