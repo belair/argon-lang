@@ -19,9 +19,13 @@ else()
     find_package(LLVM CONFIG REQUIRED)
 endif()
 add_definitions(${LLVM_DEFINITIONS})
-# Link against LLVM's shared library so release archives can bundle one LLVM
-# runtime instead of requiring users to install the LLVM development package.
-set(LLVM_LINK_LLVM_DYLIB ON)
+# Prefer LLVM's monolithic shared runtime where supported so release archives
+# can bundle one runtime. LLVM's MSVC distribution uses static component libs.
+if(WIN32)
+    set(LLVM_LINK_LLVM_DYLIB OFF)
+else()
+    set(LLVM_LINK_LLVM_DYLIB ON)
+endif()
 llvm_map_components_to_libnames(ARGON_LLVM_LIBS Core Support Analysis Passes native)
 
 # The compiler implementation is C++17. Use the host toolchain to build argonc;
