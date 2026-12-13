@@ -5,6 +5,7 @@
 #include "argonc/pipeline/Stage.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
