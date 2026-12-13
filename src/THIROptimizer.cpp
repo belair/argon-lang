@@ -1270,6 +1270,11 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
         return result;
     }
 
+    // Typed branch/loop facts are authoritative for executable THIR flow.
+    // Rebuild after all dependent analyses so CFG consumers never observe
+    // stale branches from the pre-optimization source tree.
+    rebuildControlFlow(module);
+
     // Final invariant verification is deliberately not counted as an
     // optimization pass in the public statistics.
     result.diagnostics = verifyStructure(module);
