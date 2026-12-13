@@ -75,20 +75,23 @@ struct QuotaLease {
     std::mutex mutex;
 };
 
+struct QuotaRegistryCleanupData {
+    SwanRuntimeContext* context;
+    std::shared_ptr<QuotaLeaseRegistry> registry;
+};
+
 void detachQuotaRegistry(void* data) {
-    auto* holder = static_cast<std::shared_ptr<QuotaLeaseRegistry>*>(data);
+    auto* holder = static_cast<QuotaRegistryCleanupData*>(data);
     if (!holder) return;
-    auto registry = *holder;
+    SwanRuntimeContext* context = holder->context;
+    auto registry = std::move(holder->registry);
     delete holder;
     {
         auto& registries = quotaRegistryMap();
         std::lock_guard<std::mutex> lock(registries.mutex);
-        for (auto it = registries.entries.begin(); it != registries.entries.end();) {
-            if (it->second.expired() || it->second.lock() == registry)
-                it = registries.entries.erase(it);
-            else
-                ++it;
-        }
+        const auto found = registries.entries.find(context);
+        if (found != registries.entries.end() && found->second.lock() == registry)
+            registries.entries.erase(found);
     }
     // Holding the registry lock prevents a lease from being destroyed while
     // its raw pointer is visited. Lease release itself only takes its own
@@ -110,8 +113,9 @@ std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context
     }
 
     auto registry = std::make_shared<QuotaLeaseRegistry>();
-    auto* cleanupData =
-        new (std::nothrow) std::shared_ptr<QuotaLeaseRegistry>(registry);
+    auto* cleanupData = new (std::nothrow) QuotaRegistryCleanupData{
+        context, registry
+    };
     if (!cleanupData) return {};
     try {
         registries.entries.emplace(context, registry);
