@@ -24,8 +24,8 @@ jobs:
           - name: linux-x64
             os: ubuntu-22.04
             llvm_dir: ''
-            c_compiler: clang
-            cxx_compiler: clang++
+            c_compiler: clang-20
+            cxx_compiler: clang++-20
             archive: tar.gz
           - name: macos-arm64
             os: macos-15
@@ -53,7 +53,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes clang llvm-dev lld cmake ninja-build patchelf
+          sudo apt-get install --yes wget lsb-release software-properties-common cmake ninja-build patchelf
+          wget https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 20
+          sudo apt-get install --yes clang-20 llvm-20-dev lld-20
 
       - name: Install macOS LLVM
         if: runner.os == 'macOS'
@@ -61,9 +65,17 @@ jobs:
           brew install llvm@20 ninja
           echo "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
 
-      - name: Install Windows LLVM
+      - name: Install Windows LLVM 20
         if: runner.os == 'Windows'
-        run: choco install llvm cmake ninja -y
+        shell: pwsh
+        run: |
+          $installer = "LLVM-20.1.8-win64.exe"
+          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.8/$installer" -OutFile $installer
+          $process = Start-Process -FilePath (Resolve-Path $installer) -ArgumentList "/S" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "LLVM installer exited with $($process.ExitCode)" }
+          $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
+          $env:PATH = "$llvmBin;$env:PATH"
+          Add-Content $env:GITHUB_PATH $llvmBin
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
