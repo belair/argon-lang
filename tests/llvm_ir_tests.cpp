@@ -1,6 +1,6 @@
 #include "argonc/llvm/LLVMIR.hpp"
 #include "argonc/pipeline/Stages.hpp"
-#include <cassert>
+#include <algorithm>\n#include <cassert>
 #include <filesystem>
 #include <iostream>
 #include <utility>
@@ -1020,6 +1020,22 @@ int main() {
         }
     }
     assert(sawUnsignedDivide);
+
+    ir::Module outOfRangeUnsigned = fixedWidth;
+    outOfRangeUnsigned.functions.erase(
+        std::remove_if(outOfRangeUnsigned.functions.begin(), outOfRangeUnsigned.functions.end(),
+            [](const ir::Function& function) { return function.name != "unsigned_divide"; }),
+        outOfRangeUnsigned.functions.end());
+    outOfRangeUnsigned.functions.front().returnType = {ir::TypeKind::Int, "u8"};
+    outOfRangeUnsigned.functions.front().parameters.front().type =
+        {ir::TypeKind::Int, "u8"};
+    outOfRangeUnsigned.functions.front().blocks.front().instructions.front().type =
+        {ir::TypeKind::Int, "u8"};
+    outOfRangeUnsigned.functions.front().blocks.front().instructions.front().text = "256";
+    outOfRangeUnsigned.functions.front().blocks.front().instructions.back().type =
+        {ir::TypeKind::Int, "u8"};
+    assert(!llvm_backend::IRGenerator{}.generate(outOfRangeUnsigned).ok());
+
     auto* loweredCompare = fixedWidthLLVM.module->getFunction("unsigned_compare");
     assert(loweredCompare && loweredCompare->getReturnType()->isIntegerTy(1));
     bool sawUnsignedCompare = false;
