@@ -888,10 +888,28 @@ VerificationResult Verifier::verify(const Module&m){
      if (instruction.opcode == Opcode::IndirectCall && instruction.operands.empty())
          err("indirect call requires a callee operand",f,b.id,instruction.result);
      if (instruction.symbol == ir::InvalidSymbol &&
-         instruction.opcode == Opcode::Unary && instruction.operands.size() == 1 &&
-         (instruction.operation == "!" || instruction.operation == "not")) {
-         if (instruction.type.kind != TypeKind::Bool)
-             err("logical negation result type must be boolean",f,b.id,instruction.result);
+         instruction.opcode == Opcode::Unary && instruction.operands.size() == 1) {
+         const auto& operation = instruction.operation;
+         const auto operand = defs.find(instruction.operands.front());
+         if (operation == "!" || operation == "not") {
+             if (instruction.type.kind != TypeKind::Bool)
+                 err("logical negation result type must be boolean",f,b.id,instruction.result);
+             if (operand != defs.end() && operand->second.instruction->type.kind != TypeKind::Bool)
+                 err("logical negation operand type must be boolean",f,b.id,instruction.result);
+         } else if (operation == "+" || operation == "-") {
+             if (operand != defs.end()) {
+                 const Type& inputType = operand->second.instruction->type;
+                 if ((inputType.kind != TypeKind::Int && inputType.kind != TypeKind::Float) ||
+                     !sameType(inputType, instruction.type))
+                     err("numeric unary operand and result types must match",f,b.id,instruction.result);
+             }
+         } else if (operation == "~") {
+             if (operand != defs.end() &&
+                 (operand->second.instruction->type.kind != TypeKind::Int ||
+                  !sameType(operand->second.instruction->type, instruction.type)))
+                 err("bitwise negation requires matching integer operand and result types",
+                     f,b.id,instruction.result);
+         }
      }
      if (instruction.symbol == ir::InvalidSymbol &&
          instruction.opcode == Opcode::Binary && instruction.operands.size() == 2) {
@@ -900,11 +918,30 @@ VerificationResult Verifier::verify(const Module&m){
              operation == "||" || operation == "or" || operation == "^^";
          const bool comparison = operation == "==" || operation == "!=" ||
              operation == "<" || operation == "<=" || operation == ">" || operation == ">=";
+         const auto lhs = defs.find(instruction.operands[0]);
+         const auto rhs = defs.find(instruction.operands[1]);
          if (logical) {
              if (instruction.type.kind != TypeKind::Bool)
                  err("logical binary result type must be boolean",f,b.id,instruction.result);
-         } else if (comparison && instruction.type.kind != TypeKind::Bool) {
-             err("comparison result type must be boolean",f,b.id,instruction.result);
+             if ((lhs != defs.end() && lhs->second.instruction->type.kind != TypeKind::Bool) ||
+                 (rhs != defs.end() && rhs->second.instruction->type.kind != TypeKind::Bool))
+                 err("logical binary operands must be boolean",f,b.id,instruction.result);
+         } else if (comparison) {
+             if (instruction.type.kind != TypeKind::Bool)
+                 err("comparison result type must be boolean",f,b.id,instruction.result);
+             if (lhs != defs.end() && rhs != defs.end() &&
+                 !sameType(lhs->second.instruction->type, rhs->second.instruction->type))
+                 err("comparison operand types must match",f,b.id,instruction.result);
+         } else if (operation == "+" || operation == "-" || operation == "*" ||
+                    operation == "/" || operation == "%" || operation == "&" ||
+                    operation == "|" || operation == "^" || operation == "<<" ||
+                    operation == ">>" || operation == ">>>") {
+             if (lhs != defs.end() && rhs != defs.end() &&
+                 !sameType(lhs->second.instruction->type, rhs->second.instruction->type))
+                 err("binary operand types must match",f,b.id,instruction.result);
+             if (lhs != defs.end() &&
+                 !sameType(lhs->second.instruction->type, instruction.type))
+                 err("binary result type must match its operand type",f,b.id,instruction.result);
          }
      }
      for(auto value:instruction.operands)checkUse(value,b.id,n);
