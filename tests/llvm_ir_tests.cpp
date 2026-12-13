@@ -941,5 +941,65 @@ int main() {
     duplicateFunction.functions.push_back(duplicateFunction.functions.back());
     const auto rejectedDuplicate = llvm_backend::IRGenerator{}.generate(duplicateFunction);
     assert(!rejectedDuplicate.ok());
+
+    // Fixed-width signed/unsigned scalar types must survive LLVM lowering,
+    // including the signedness of integer division and right shifts.
+    ir::Module fixedWidth;
+    ir::Function unsignedDivide;
+    unsignedDivide.name = "unsigned_divide";
+    unsignedDivide.returnType = {ir::TypeKind::Int, "u32"};
+    unsignedDivide.parameters.push_back(
+        {1, ir::InvalidSymbol, "value", {ir::TypeKind::Int, "u32"}});
+    ir::BasicBlock unsignedBlock;
+    unsignedBlock.id = 1;
+    unsignedBlock.name = "entry";
+    ir::Instruction divisor;
+    divisor.opcode = ir::Opcode::Constant;
+    divisor.result = 2;
+    divisor.type = {ir::TypeKind::Int, "u32"};
+    divisor.text = "2";
+    unsignedBlock.instructions.push_back(divisor);
+    ir::Instruction quotient;
+    quotient.opcode = ir::Opcode::Binary;
+    quotient.result = 3;
+    quotient.type = {ir::TypeKind::Int, "u32"};
+    quotient.operands = {1, 2};
+    quotient.text = "/";
+    unsignedBlock.instructions.push_back(quotient);
+    unsignedBlock.terminator.kind = ir::Terminator::Kind::Return;
+    unsignedBlock.terminator.value = 3;
+    unsignedDivide.blocks.push_back(std::move(unsignedBlock));
+    fixedWidth.functions.push_back(std::move(unsignedDivide));
+
+    ir::Function singlePrecision;
+    singlePrecision.name = "single_precision";
+    singlePrecision.returnType = {ir::TypeKind::Float, "f32"};
+    singlePrecision.parameters.push_back(
+        {4, ir::InvalidSymbol, "value", {ir::TypeKind::Float, "f32"}});
+    ir::BasicBlock floatBlock;
+    floatBlock.id = 2;
+    floatBlock.name = "entry";
+    floatBlock.terminator.kind = ir::Terminator::Kind::Return;
+    floatBlock.terminator.value = 4;
+    singlePrecision.blocks.push_back(std::move(floatBlock));
+    fixedWidth.functions.push_back(std::move(singlePrecision));
+
+    const auto fixedWidthLLVM = llvm_backend::IRGenerator{}.generate(fixedWidth);
+    assert(fixedWidthLLVM.ok());
+    auto* loweredUnsigned = fixedWidthLLVM.module->getFunction("unsigned_divide");
+    assert(loweredUnsigned);
+    assert(loweredUnsigned->getReturnType()->isIntegerTy(32));
+    assert(loweredUnsigned->getArg(0)->getType()->isIntegerTy(32));
+    bool sawUnsignedDivide = false;
+    for (const auto& block : *loweredUnsigned) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawUnsignedDivide |= binary && binary->getOpcode() == llvm::Instruction::UDiv;
+        }
+    }
+    assert(sawUnsignedDivide);
+    auto* loweredFloat = fixedWidthLLVM.module->getFunction("single_precision");
+    assert(loweredFloat && loweredFloat->getReturnType()->isFloatTy());
+    assert(loweredFloat->getArg(0)->getType()->isFloatTy());
     return 0;
 }
