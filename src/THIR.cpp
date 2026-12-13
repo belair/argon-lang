@@ -201,8 +201,43 @@ std::vector<Diagnostic> Verifier::verify(
         const hir::NodeId expected = static_cast<hir::NodeId>(index + 1);
         if (node.id != expected || source.id != expected)
             errors.push_back({"THIR node ID does not match source HIR position", source.location});
-        if (node.hasSymbol && !semantics.find(node.symbol))
+        const semantic::SymbolInfo* nodeSymbol =
+            node.hasSymbol ? semantics.find(node.symbol) : nullptr;
+        if (node.hasSymbol && !nodeSymbol)
             errors.push_back({"THIR node references an unknown semantic symbol", source.location});
+
+        // Declaration annotations are copied from the semantic symbol table.
+        // Verify every copied fact here so later ownership, monomorphization,
+        // and lowering passes cannot consume stale or fabricated mutability.
+        if (nodeSymbol && source.kind != hir::NodeKind::Identifier &&
+            source.kind != hir::NodeKind::Integer &&
+            source.kind != hir::NodeKind::Float &&
+            source.kind != hir::NodeKind::String &&
+            source.kind != hir::NodeKind::Boolean &&
+            source.kind != hir::NodeKind::Null &&
+            source.kind != hir::NodeKind::Array &&
+            source.kind != hir::NodeKind::Tuple &&
+            source.kind != hir::NodeKind::Unary &&
+            source.kind != hir::NodeKind::Binary &&
+            source.kind != hir::NodeKind::Assignment &&
+            source.kind != hir::NodeKind::Call &&
+            source.kind != hir::NodeKind::Member &&
+            source.kind != hir::NodeKind::Index &&
+            source.kind != hir::NodeKind::Group &&
+            source.kind != hir::NodeKind::Lambda) {
+            if (node.isMutable != nodeSymbol->isMutable)
+                errors.push_back({"THIR declaration mutability disagrees with semantic symbol facts",
+                                  source.location});
+            if (node.isConstant != nodeSymbol->isConstant)
+                errors.push_back({"THIR declaration constness disagrees with semantic symbol facts",
+                                  source.location});
+            const std::string& expectedType = !nodeSymbol->declaredType.empty()
+                ? nodeSymbol->declaredType : nodeSymbol->returnType;
+            if (!expectedType.empty() &&
+                (!node.hasType || node.type.spelling != expectedType))
+                errors.push_back({"THIR declaration type disagrees with semantic symbol facts",
+                                  source.location});
+        }
         if (node.parameterTypes.size() != node.parameters.size())
             errors.push_back({"THIR function parameter types do not match parameter symbol count",
                               source.location});
