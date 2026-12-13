@@ -69,6 +69,29 @@ int main() {
     assert(sawConditionalFlow);
     assert(flowReturnCount == 3);
     assert(unreachableFlowCount == 1);
+    const auto optimizedFlowCompilation = compiler.compile(
+        "fn main() -> Int\n"
+        "    if true\n"
+        "        return 1\n"
+        "    else\n"
+        "        return 2\n"
+        "    while false\n"
+        "        return 3\n",
+        "thir-optimized-flow.argon");
+    assert(optimizedFlowCompilation.ok());
+    assert(optimizedFlowCompilation.thirModule.functions.size() == 1);
+    const auto& optimizedFlow = optimizedFlowCompilation.thirModule.functions.front();
+    std::size_t optimizedFlowReturns = 0;
+    std::size_t optimizedFlowConditionals = 0;
+    for (const auto& block : optimizedFlow.blocks) {
+        optimizedFlowReturns +=
+            block.terminator.kind == argonc::thir::FlowTerminatorKind::Return ? 1 : 0;
+        optimizedFlowConditionals +=
+            block.terminator.kind == argonc::thir::FlowTerminatorKind::Conditional ? 1 : 0;
+    }
+    assert(optimizedFlowReturns == 1);
+    assert(optimizedFlowConditionals == 0);
+    assert(optimizedFlowCompilation.statistics.functionCount > 0);
     assert(flowCompilation.statistics.functionCount > 0);
     assert(valid.statistics.hirOptimization.passesExecuted == 1);
     assert(valid.statistics.silDemandedValueCount > 0);
