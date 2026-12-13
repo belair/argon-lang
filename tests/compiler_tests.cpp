@@ -435,6 +435,55 @@ int main() {
             }));
     }
 
+    // Block-bodied lambdas are independent executable ownership domains,
+    // just like nested named functions.
+    {
+        const std::string lambdaOwnershipSource =
+            "fn outer() -> Int\n"
+            "    let callback = fn() -> Int\n"
+            "        let lambdaValue = 2\n"
+            "        return lambdaValue\n"
+            "    return 1\n"
+            "fn main() -> Int\n"
+            "    return outer()\n";
+        argonc::ast::Arena arena;
+        argonc::ast::ArenaScope arenaScope(arena);
+        argonc::Lexer lexer(lambdaOwnershipSource, "thir-lambda-ownership.argon");
+        auto lexed = lexer.tokenize();
+        assert(lexed.ok());
+        argonc::parser::Parser parser(std::move(lexed.tokens));
+        auto parsed = parser.parse();
+        assert(parsed.ok());
+        argonc::semantic::SemanticAnalyzer analyzer;
+        auto analyzed = analyzer.analyze(parsed);
+        assert(analyzed.ok());
+        auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
+        assert(typed.ok());
+        const auto lambdaLocal = std::find_if(
+            typed.module.source.nodes.begin(), typed.module.source.nodes.end(),
+            [](const auto& node) {
+                return node.kind == argonc::hir::NodeKind::Variable &&
+                       node.name == "lambdaValue";
+            });
+        assert(lambdaLocal != typed.module.source.nodes.end());
+        auto borrowedLambdaLocal = typed.module;
+        auto outerFunction = std::find_if(
+            borrowedLambdaLocal.functions.begin(), borrowedLambdaLocal.functions.end(),
+            [&](const auto& function) {
+                const auto* declaration =
+                    borrowedLambdaLocal.source.get(function.declaration);
+                return declaration && declaration->name == "outer";
+            });
+        assert(outerFunction != borrowedLambdaLocal.functions.end());
+        outerFunction->blocks.front().statements.push_back(lambdaLocal->id);
+        const auto lambdaOwnershipErrors =
+            argonc::thir::Verifier::verify(borrowedLambdaLocal, analyzed.model);
+        assert(std::any_of(lambdaOwnershipErrors.begin(), lambdaOwnershipErrors.end(),
+            [](const auto& error) {
+                return error.message.find("not owned by its function") != std::string::npos;
+            }));
+    }
+
     // Generic substitution metadata must be unique and complete in THIR.
     {
         const std::string genericTypedSource =
