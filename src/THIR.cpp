@@ -16,18 +16,19 @@ Type makeType(const std::string& spelling) {
     Type type;
     type.spelling = spelling;
     if (spelling == "void" || spelling == "Void") type.category = TypeCategory::Void;
-    else if (spelling == "bool" || spelling == "Bool") type.category = TypeCategory::Boolean;
-    else if (spelling == "int" || spelling == "Int" ||
+    else if (spelling == "bool" || spelling == "Bool" || spelling == "Boolean")
+        type.category = TypeCategory::Boolean;
+    else if (spelling == "int" || spelling == "Int" || spelling == "Integer" ||
              spelling == "i8" || spelling == "i16" || spelling == "i32" ||
              spelling == "i64" || spelling == "u8" || spelling == "u16" ||
              spelling == "u32" || spelling == "u64")
         type.category = TypeCategory::Integer;
     else if (spelling == "float" || spelling == "Float" || spelling == "f32" ||
-             spelling == "f64" || spelling == "double")
+             spelling == "f64" || spelling == "double" || spelling == "Double")
         type.category = TypeCategory::Floating;
     else if (spelling == "string" || spelling == "String" || spelling == "str" ||
              spelling == "Str") type.category = TypeCategory::String;
-    else if (spelling == "null") type.category = TypeCategory::Null;
+    else if (spelling == "null" || spelling == "Null") type.category = TypeCategory::Null;
     else if (spelling == "never") type.category = TypeCategory::Never;
     else if (spelling.find("Array<") == 0 || spelling.find("array<") == 0)
         type.category = TypeCategory::Array;
