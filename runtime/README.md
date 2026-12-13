@@ -40,6 +40,8 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 - Metrics expose run ID, elapsed time, steps, current/peak reserved memory, callback queue depth, rejected/executed callbacks, and error count.
 - Structured logging routes messages through a host callback with run, trace, and span IDs, source file/line/column, and severity. Use `swan_runtime_log_at` when a source span is available. `max_logs_per_run` optionally caps log volume; dropped messages are counted rather than blocking the execution loop.
+- `swan_runtime_set_debugger_hook` observes cooperative safepoints; hooks can implement breakpoints by calling `swan_runtime_request_pause`, and hosts resume with `swan_runtime_resume`. The same safepoints support stepping when generated code calls them at instruction boundaries.
+- Metrics include frame count and last/peak frame duration through `swan_runtime_record_frame`; global allocation/reference-count diagnostics remain available through `__swan_memory_stats`.
 - Hosts can inject a monotonic clock and fixed random seed for deterministic tests. The runtime API is headless and does not require UI initialization.
 
 ## Current integration boundary
