@@ -377,10 +377,10 @@ extern "C" uint64_t swan_runtime_drain(SwanRuntimeContext* context, uint64_t max
         }
         try {
             entry.callback(entry.data);
-            context->callbacksExecuted.fetch_add(1, std::memory_order_relaxed);
         } catch (...) {
             setError(context, SWAN_RUNTIME_ERROR_HOST, "Host callback threw an exception", 0, 0);
         }
+        context->callbacksExecuted.fetch_add(1, std::memory_order_relaxed);
         ++count;
     }
     return count;
