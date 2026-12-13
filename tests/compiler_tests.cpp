@@ -53,8 +53,8 @@ int main() {
     // THIR declaration facts must remain consistent with the semantic model.
     {
         const std::string typedSource =
-            "fn main()\\n"
-            "    let value int = 1\\n";
+            "fn main()\n"
+            "    let value int = 1\n";
         argonc::ast::Arena arena;
         argonc::ast::ArenaScope arenaScope(arena);
         argonc::Lexer lexer(typedSource, "thir-verifier.argon");
