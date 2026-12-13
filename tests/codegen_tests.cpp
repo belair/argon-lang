@@ -16,6 +16,7 @@ int main() {
     swanc::ir::Function function;
     function.symbol = 1;
     function.name = "main";
+    function.sourceFile = "generated-main.swan";
     function.returnType = {swanc::ir::TypeKind::Void, "void"};
 
     swanc::ir::BasicBlock entry;
@@ -538,6 +539,9 @@ int main() {
     assert(generated.source.find("v36 = (v34.tag == v35.tag)") != std::string::npos);
     assert(generated.source.find("struct swan_closure") != std::string::npos);
     assert(generated.source.find("swan_runtime_enter_frame") != std::string::npos);
+    assert(generated.source.find(
+        "swan_runtime_enter_frame(swan_context, \\"main\\", \\"generated-main.swan\\",") !=
+        std::string::npos);
     assert(generated.source.find("swan_runtime_safepoint") != std::string::npos);
     assert(generated.source.find("swan_runtime_consume_steps(swan_context, 1)") != std::string::npos);
     assert(generated.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
