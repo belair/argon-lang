@@ -565,6 +565,97 @@ int main() {
     std::remove(generatedPath.c_str());
     assert(compileStatus == 0);
 
+    // Execute generated C against a configured runtime context. A one-step
+    // budget must stop the second IR instruction and unwind the generated
+    // frame/task registrations before returning to the host.
+    swanc::ir::Module guardedModule;
+    swanc::ir::Function guardedMain;
+    guardedMain.symbol = 1;
+    guardedMain.name = "main";
+    guardedMain.returnType = {swanc::ir::TypeKind::Int, "i64"};
+    swanc::ir::BasicBlock guardedEntry;
+    guardedEntry.id = 1;
+    guardedEntry.name = "entry";
+    swanc::ir::Instruction guardedFirst;
+    guardedFirst.opcode = swanc::ir::Opcode::Constant;
+    guardedFirst.result = 1;
+    guardedFirst.type = {swanc::ir::TypeKind::Int, "i64"};
+    guardedFirst.text = "11";
+    guardedEntry.instructions.push_back(guardedFirst);
+    swanc::ir::Instruction guardedSecond;
+    guardedSecond.opcode = swanc::ir::Opcode::Constant;
+    guardedSecond.result = 2;
+    guardedSecond.type = {swanc::ir::TypeKind::Int, "i64"};
+    guardedSecond.text = "22";
+    guardedEntry.instructions.push_back(guardedSecond);
+    guardedEntry.terminator.kind = swanc::ir::Terminator::Kind::Return;
+    guardedEntry.terminator.value = 2;
+    guardedMain.blocks.push_back(guardedEntry);
+    guardedModule.functions.push_back(guardedMain);
+    const auto guardedGenerated = swanc::codegen::CBackend{}.generate(guardedModule);
+    assert(guardedGenerated.ok());
+
+    const std::string guardedSourcePath = "swanc_codegen_runtime_guard_test.c";
+    const std::string hostSourcePath = "swanc_codegen_runtime_guard_host.c";
+    const std::string generatedObjectPath = "swanc_codegen_runtime_guard_generated.o";
+    const std::string hostObjectPath = "swanc_codegen_runtime_guard_host.o";
+    const std::string executablePath = "swanc_codegen_runtime_guard_test";
+    {
+        std::ofstream generatedFile(guardedSourcePath);
+        assert(generatedFile.good());
+        generatedFile << guardedGenerated.source;
+    }
+    {
+        std::ofstream hostFile(hostSourcePath);
+        assert(hostFile.good());
+        hostFile << R"(
+#include "swan/runtime.h"
+extern int swan_generated_entry(void);
+int main(void) {
+    SwanRuntimeConfig config = {0};
+    config.max_steps = 1;
+    config.max_stack_depth = 1;
+    SwanRuntimeContext *context = swan_runtime_create(&config);
+    if (!context) return 90;
+    swan_runtime_set_current(context);
+    const int result = swan_generated_entry();
+    SwanRuntimeError error = {0};
+    const int sawStepLimit = swan_runtime_get_error(context, &error) &&
+        error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT;
+    SwanRuntimeMetrics metrics = {0};
+    swan_runtime_get_metrics(context, &metrics);
+    const int frameWasReleased =
+        swan_runtime_enter_frame(context, "host_probe", NULL, 1, 1);
+    if (frameWasReleased) swan_runtime_leave_frame(context);
+    swan_runtime_set_current(NULL);
+    swan_runtime_destroy(context);
+    return result == 0 && sawStepLimit && metrics.steps_consumed == 1 &&
+        frameWasReleased ? 0 : 91;
+}
+)";
+    }
+    const std::string compileGenerated =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -Dmain=swan_generated_entry -c " +
+        generatedPath + " -o " + generatedObjectPath;
+    const std::string compileHost =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -I\"" + SWAN_RUNTIME_INCLUDE_DIR + "\" -c " +
+        hostSourcePath + " -o " + hostObjectPath;
+    const std::string linkCommand =
+        std::string(SWAN_COMPILER_PATH) + " " + generatedObjectPath + " " +
+        hostObjectPath + " \"" + SWAN_RUNTIME_LIBRARY_PATH +
+        "\" -pthread -o " + executablePath;
+    assert(std::system(compileGenerated.c_str()) == 0);
+    assert(std::system(compileHost.c_str()) == 0);
+    assert(std::system(linkCommand.c_str()) == 0);
+    assert(std::system(("./" + executablePath).c_str()) == 0);
+    std::remove(guardedSourcePath.c_str());
+    std::remove(hostSourcePath.c_str());
+    std::remove(generatedObjectPath.c_str());
+    std::remove(hostObjectPath.c_str());
+    std::remove(executablePath.c_str());
+
     // An empty module cannot become an executable because it has no entry point.
     const swanc::ir::Module empty;
     const auto missingMain = swanc::codegen::CBackend{}.generate(empty);
