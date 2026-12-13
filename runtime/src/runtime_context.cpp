@@ -137,6 +137,7 @@ struct SwanRuntimeContext {
     uint64_t activeSafepoints{0};
     uint64_t activeTasks{0};
     std::unordered_map<std::thread::id, uint64_t> activeTaskThreads;
+    std::unordered_map<std::thread::id, uint64_t> activeSafepointThreads;
     bool paused{false};
     SwanRuntimeDebugHook debugHook{nullptr};
     void* debugUserData{nullptr};
@@ -236,17 +237,24 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         std::lock_guard<std::mutex> registryLock(registry.mutex);
         if (registry.live.find(context) == registry.live.end()) return;
         std::lock_guard<std::mutex> contextLock(context->mutex);
-        const auto currentTasks =
-            context->activeTaskThreads.find(std::this_thread::get_id());
-        if (currentTasks != context->activeTaskThreads.end() &&
-            currentTasks->second != 0) {
+        const auto currentThread = std::this_thread::get_id();
+        const auto currentTasks = context->activeTaskThreads.find(currentThread);
+        const auto currentSafepoints =
+            context->activeSafepointThreads.find(currentThread);
+        const bool insideTask = currentTasks != context->activeTaskThreads.end() &&
+                                currentTasks->second != 0;
+        const bool insideSafepoint =
+            currentSafepoints != context->activeSafepointThreads.end() &&
+            currentSafepoints->second != 0;
+        if (insideTask || insideSafepoint) {
             // Record under the lifetime lock: reporting after unlock could
             // race another thread completing teardown and freeing the context.
             if (context->error.kind == SWAN_RUNTIME_ERROR_NONE) {
                 context->error = {};
                 context->error.kind = SWAN_RUNTIME_ERROR_HOST;
-                copyText(context->error.message,
-                         "Runtime context cannot be destroyed from its active task");
+                copyText(context->error.message, insideTask
+                    ? "Runtime context cannot be destroyed from its active task"
+                    : "Runtime context cannot be destroyed from its active safepoint");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
                 context->failed.store(true, std::memory_order_release);
             }
@@ -483,18 +491,42 @@ extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
 
 extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
     if (!context || !swan_runtime_check(context)) return 0;
+    const auto currentThread = std::this_thread::get_id();
     {
         std::lock_guard<std::mutex> lock(context->mutex);
-        if (context->destroying.load(std::memory_order_acquire)) return 0;
-        ++context->activeSafepoints;
+        if (context->destroying.load(std::memory_order_acquire) ||
+            context->activeSafepoints == std::numeric_limits<uint64_t>::max()) return 0;
+        try {
+            auto& threadSafepoints = context->activeSafepointThreads[currentThread];
+            if (threadSafepoints == std::numeric_limits<uint64_t>::max()) return 0;
+            ++threadSafepoints;
+            ++context->activeSafepoints;
+        } catch (...) {
+            if (context->error.kind == SWAN_RUNTIME_ERROR_NONE) {
+                context->error = {};
+                context->error.kind = SWAN_RUNTIME_ERROR_HOST;
+                copyText(context->error.message,
+                         "Unable to register runtime safepoint lifetime");
+                context->errors.fetch_add(1, std::memory_order_relaxed);
+                context->failed.store(true, std::memory_order_release);
+            }
+            return 0;
+        }
     }
     struct SafepointGuard {
         SwanRuntimeContext* context;
+        std::thread::id thread;
         ~SafepointGuard() {
             std::lock_guard<std::mutex> lock(context->mutex);
-            if (--context->activeSafepoints == 0) context->safepointsDrained.notify_all();
+            const auto found = context->activeSafepointThreads.find(thread);
+            if (found != context->activeSafepointThreads.end()) {
+                if (--found->second == 0)
+                    context->activeSafepointThreads.erase(found);
+            }
+            if (context->activeSafepoints && --context->activeSafepoints == 0)
+                context->safepointsDrained.notify_all();
         }
-    } guard{context};
+    } guard{context, currentThread};
     SwanRuntimeDebugHook hook = nullptr;
     void* userData = nullptr;
     SwanRuntimeFrame frame{};
