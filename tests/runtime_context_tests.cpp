@@ -129,6 +129,24 @@ int main() {
     assert(error.kind == SWAN_RUNTIME_ERROR_TIMEOUT); // Cancellation polling preserves the root cause.
     swan_runtime_destroy(timed);
 
+    SwanRuntimeContext* cancelled = swan_runtime_create(&config);
+    assert(cancelled);
+    swan_runtime_request_pause(cancelled);
+    std::atomic<bool> cancellationWorkerStarted{false};
+    std::atomic<bool> cancellationObserved{false};
+    std::thread cancellationWorker([&] {
+        cancellationWorkerStarted.store(true);
+        cancellationObserved.store(!swan_runtime_safepoint(cancelled));
+    });
+    while (!cancellationWorkerStarted.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    swan_runtime_cancel(cancelled);
+    cancellationWorker.join();
+    assert(cancellationObserved.load());
+    assert(swan_runtime_get_error(cancelled, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
+    swan_runtime_destroy(cancelled);
+
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.run_id == 42);
     assert(metrics.steps_consumed == 7);
