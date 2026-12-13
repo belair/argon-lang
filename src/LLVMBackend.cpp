@@ -120,7 +120,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions, llvm::None,
-            llvm::CodeModel::Default, llvm::CodeGenOpt::Default
+            llvm::None, llvm::CodeGenOpt::Default
         )
     );
 #endif
@@ -282,7 +282,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel,
-            llvm::CodeModel::Default, llvm::CodeGenOpt::Default
+            llvm::None, llvm::CodeGenOpt::Default
         )
     );
 #endif
