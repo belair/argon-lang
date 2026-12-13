@@ -143,6 +143,14 @@ int main() {
     assert(generatedMain && swan_runtime_current() == generatedMain);
     swan_runtime_generated_main_leave(generatedMain);
     assert(swan_runtime_current() == nullptr);
+    SwanRuntimeContext* directlyDestroyedMain = swan_runtime_generated_main_enter();
+    assert(directlyDestroyedMain);
+    swan_runtime_destroy(directlyDestroyedMain);
+    assert(swan_runtime_current() == nullptr);
+    SwanRuntimeContext* recreatedMain = swan_runtime_generated_main_enter();
+    assert(recreatedMain && swan_runtime_current() == recreatedMain);
+    swan_runtime_generated_main_leave(recreatedMain);
+    assert(swan_runtime_current() == nullptr);
     assert(swan_runtime_set_current(context) == nullptr);
     assert(swan_runtime_generated_main_enter() == context);
     swan_runtime_generated_main_leave(context);
