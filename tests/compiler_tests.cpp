@@ -537,6 +537,50 @@ int main() {
         assert(calls[0].symbol != calls[1].symbol);
     }
 
+    // THIR may fold reflexive integer/boolean comparisons of the same
+    // stable variable, but must not fold floating-point self-comparisons.
+    {
+        const std::string reflexiveComparisonSource =
+            "fn floatSelf(value f64) -> bool\n"
+            "    return value == value\n"
+            "fn main() -> int\n"
+            "    let value int = 7\n"
+            "    if value == value\n"
+            "        return 1\n"
+            "    else\n"
+            "        return 0\n";
+        const auto comparisonResult =
+            compiler.compile(reflexiveComparisonSource, "thir-reflexive-comparison.argon");
+        if (!comparisonResult.ok()) {
+            for (const auto& diagnostic : comparisonResult.diagnostics)
+                std::cerr << diagnostic.message << "\n";
+        }
+        assert(comparisonResult.ok());
+        bool sawFoldedIntegerComparison = false;
+        bool sawConstantTrueBranch = false;
+        bool sawUnfoldedFloatingComparison = false;
+        for (std::size_t index = 0;
+             index < comparisonResult.thirModule.nodes.size(); ++index) {
+            const auto& source = comparisonResult.thirModule.source.nodes[index];
+            const auto& typed = comparisonResult.thirModule.nodes[index];
+            if (source.kind == argonc::hir::NodeKind::Binary &&
+                source.value == "==" && typed.hasType &&
+                typed.type.category == argonc::thir::TypeCategory::Boolean) {
+                if (typed.hasConstantValue && typed.constantValue == "true")
+                    sawFoldedIntegerComparison = true;
+                if (!typed.hasConstantValue &&
+                    source.location.line == 2)
+                    sawUnfoldedFloatingComparison = true;
+            }
+            if (source.kind == argonc::hir::NodeKind::If &&
+                typed.hasConstantBranch && typed.constantBranchTaken)
+                sawConstantTrueBranch = true;
+        }
+        assert(sawFoldedIntegerComparison);
+        assert(sawConstantTrueBranch);
+        assert(sawUnfoldedFloatingComparison);
+    }
+
     // Generic substitutions must retain every fixed-width scalar
     // category instead of degrading narrower integers or f32 into aggregates.
     {
