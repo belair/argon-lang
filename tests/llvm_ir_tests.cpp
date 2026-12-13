@@ -197,6 +197,52 @@ int main() {
     assert(generated.module->getFunction("point_x"));
     assert(generated.module->getFunction("point_x")->getEntryBlock().size() >= 4);
 
+    auto* loweredCalculate = generated.module->getFunction("calculate");
+    bool sawGeneratedEnter = false;
+    bool sawGeneratedLeave = false;
+    bool sawGeneratedSafepoint = false;
+    bool sawGeneratedStepCharge = false;
+    for (const auto& block : *loweredCalculate) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || !call->getCalledFunction()) continue;
+            const auto name = call->getCalledFunction()->getName();
+            sawGeneratedEnter |= name == "swan_runtime_generated_enter";
+            sawGeneratedLeave |= name == "swan_runtime_generated_leave";
+            sawGeneratedSafepoint |= name == "swan_runtime_generated_safepoint";
+            sawGeneratedStepCharge |= name == "swan_runtime_generated_consume_steps";
+        }
+    }
+    assert(sawGeneratedEnter && sawGeneratedLeave);
+    assert(sawGeneratedSafepoint && sawGeneratedStepCharge);
+
+    ir::Module entryModule;
+    ir::Function entryMain;
+    entryMain.name = "main";
+    entryMain.returnType = {ir::TypeKind::Void, "void"};
+    ir::BasicBlock entryMainBlock;
+    entryMainBlock.id = 1;
+    entryMainBlock.name = "entry";
+    entryMainBlock.terminator.kind = ir::Terminator::Kind::Return;
+    entryMain.blocks.push_back(entryMainBlock);
+    entryModule.functions.push_back(entryMain);
+    auto generatedEntry = llvm_backend::IRGenerator{}.generate(entryModule);
+    assert(generatedEntry.ok());
+    bool sawDefaultMainContext = false;
+    bool sawDefaultMainCleanup = false;
+    auto* loweredMain = generatedEntry.module->getFunction("main");
+    assert(loweredMain);
+    for (const auto& block : *loweredMain) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || !call->getCalledFunction()) continue;
+            const auto name = call->getCalledFunction()->getName();
+            sawDefaultMainContext |= name == "swan_runtime_generated_main_enter";
+            sawDefaultMainCleanup |= name == "swan_runtime_generated_main_leave";
+        }
+    }
+    assert(sawDefaultMainContext && sawDefaultMainCleanup);
+
     ir::Module builtinSource;
     builtinSource.name = "builtin.runtime.test";
     semantic::SymbolInfo printBuiltin;
