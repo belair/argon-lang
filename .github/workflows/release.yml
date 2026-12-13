@@ -3,6 +3,12 @@ name: Argon Binary Releases
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "tools/argonc.cpp"
+      - ".github/workflows/release.yml"
+      - "docs/binary-releases.md"
   workflow_dispatch:
 
 permissions:
