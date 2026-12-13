@@ -164,7 +164,6 @@ extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint6
     for (;;) {
         if (amount > context->config.max_steps - std::min(current, context->config.max_steps)) {
             setError(context, SWAN_RUNTIME_ERROR_STEP_LIMIT, "Instruction budget exhausted", 0, 0);
-            context->cancelled.store(true, std::memory_order_release);
             return 0;
         }
         if (context->steps.compare_exchange_weak(current, current + amount,
@@ -194,7 +193,6 @@ extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
         if (exceeded) {
             setError(context, SWAN_RUNTIME_ERROR_STACK_LIMIT,
                      "Maximum call depth exceeded", line, column);
-            context->cancelled.store(true, std::memory_order_release);
             return 0;
         }
         return 1;
