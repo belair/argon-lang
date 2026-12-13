@@ -541,6 +541,8 @@ int main() {
     assert(generated.source.find("swan_runtime_consume_steps(swan_context, 1)") != std::string::npos);
     assert(generated.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
     assert(generated.source.find("swan_runtime_create(NULL)") != std::string::npos);
+    assert(generated.source.find("swan_runtime_check(swan_execution_context)") != std::string::npos);
+    assert(generated.source.find("swan_exit_code = 70") != std::string::npos);
     assert(generated.source.find("struct swan_env_60") != std::string::npos);
     assert(generated.source.find("->capture_0") != std::string::npos);
     assert(generated.source.find(".environment = &(struct swan_env_60)") != std::string::npos);
