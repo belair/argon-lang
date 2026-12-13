@@ -11,7 +11,6 @@
 #include <vector>
 
 namespace {
-namespace {
 bool setRuntimeCapabilitiesEnvironment(const char* value) {
 #ifdef _WIN32
     return _putenv_s("SWAN_RUNTIME_CAPABILITIES", value ? value : "") == 0;
