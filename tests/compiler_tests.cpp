@@ -296,5 +296,37 @@ int main() {
     assert(unoptimized.ok());
     assert(unoptimized.statistics.optimization.instructionsRemoved == 0);
 
+    // With the legacy IR optimizer disabled, block-local CSE performed by SIL
+    // must still be reflected in the IR consumed by MIR construction.
+    const std::string repeatedExpressionSource =
+        "fn main(value int) -> int\n"
+        "    return (value + 1) + (value + 1)\n";
+    const auto silMaterialized =
+        noOptimizationCompiler.compile(repeatedExpressionSource, "sil-materialization.argon");
+    if (!silMaterialized.ok()) {
+        for (const auto& diagnostic : silMaterialized.diagnostics)
+            std::cerr << diagnostic.message << "\n";
+    }
+    assert(silMaterialized.ok());
+    std::size_t silAddCount = 0;
+    for (const auto& function : silMaterialized.silModule.functions) {
+        if (function.name != "main") continue;
+        for (const auto& block : function.blocks)
+            for (const auto& instruction : block.instructions)
+                if (instruction.opcode == argonc::sil::Opcode::Binary &&
+                    instruction.operation == "+") ++silAddCount;
+    }
+    std::size_t materializedIRAddCount = 0;
+    for (const auto& function : silMaterialized.module.functions) {
+        if (function.name != "main") continue;
+        for (const auto& block : function.blocks)
+            for (const auto& instruction : block.instructions)
+                if (instruction.opcode == argonc::ir::Opcode::Binary &&
+                    instruction.text == "+") ++materializedIRAddCount;
+    }
+    assert(silAddCount == 2);
+    assert(materializedIRAddCount == silAddCount);
+    assert(argonc::ir::Verifier{}.verify(silMaterialized.module).empty());
+
     return 0;
 }
