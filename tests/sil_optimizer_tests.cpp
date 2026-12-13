@@ -1206,6 +1206,14 @@ static void typedThirSignatureValidation() {
     const auto unresolvedGenericParameter = Generator::run(typed, source, generated);
     assert(unresolvedGenericParameter.ready());
 
+    // Runtime-provided external helpers may have no source-level THIR declaration.
+    // They remain legal; if a declaration exists, validate its signature below.
+    source.functions[0].external = true;
+    source.functions[0].symbol = 99;
+    assert(Generator::run(typed, source, generated).ready());
+    source.functions[0].external = false;
+    source.functions[0].symbol = typed.nodes[1].symbol;
+
     // External declarations have no SIL body, but their typed signatures must
     // still agree with THIR instead of bypassing the typed-input contract.
     source.functions[0].isGenericTemplate = false;
