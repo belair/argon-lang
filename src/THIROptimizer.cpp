@@ -1548,7 +1548,15 @@ MonomorphizationPlan Monomorphizer::collect(const Module& module) {
                 << value->second.size() << ':' << value->second;
         }
         if (specialization.typeArguments.size() != parameters.size()) continue;
-        specializations.insert(key.str());
+        constexpr std::size_t maxSpecializations = 4096;
+        const bool isNewSpecialization = specializations.insert(key.str()).second;
+        if (isNewSpecialization && specializations.size() > maxSpecializations) {
+            plan.diagnostics.push_back({
+                "THIR generic specialization limit (4096) exceeded; possible unbounded recursive type expansion",
+                call.location
+            });
+            break;
+        }
         plan.callSites.push_back(std::move(specialization));
     }
 
