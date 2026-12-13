@@ -239,6 +239,32 @@ std::vector<Diagnostic> Verifier::verify(
                 errors.push_back({"THIR declaration type disagrees with semantic symbol facts",
                                   source.location});
         }
+        if (!node.genericTypeArguments.empty()) {
+            if (source.kind != hir::NodeKind::Call || !nodeSymbol ||
+                nodeSymbol->genericParameters.empty()) {
+                errors.push_back({"THIR generic substitutions do not target a resolved generic call",
+                                  source.location});
+            } else {
+                std::unordered_set<std::string> declaredParameters(
+                    nodeSymbol->genericParameters.begin(),
+                    nodeSymbol->genericParameters.end());
+                std::unordered_set<std::string> suppliedParameters;
+                for (const auto& [name, value] : node.genericTypeArguments) {
+                    if (!declaredParameters.count(name))
+                        errors.push_back({"THIR generic substitution names an undeclared type parameter",
+                                          source.location});
+                    if (name.empty() || value.empty() || value == "unknown")
+                        errors.push_back({"THIR generic substitution has an unresolved name or type",
+                                          source.location});
+                    if (!suppliedParameters.insert(name).second)
+                        errors.push_back({"THIR generic substitution repeats a type parameter",
+                                          source.location});
+                }
+                if (suppliedParameters.size() != declaredParameters.size())
+                    errors.push_back({"THIR generic substitution count disagrees with its declaration",
+                                      source.location});
+            }
+        }
         if (node.parameterTypes.size() != node.parameters.size())
             errors.push_back({"THIR function parameter types do not match parameter symbol count",
                               source.location});
