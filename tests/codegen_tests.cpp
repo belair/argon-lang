@@ -637,7 +637,7 @@ int main(void) {
     const std::string compileGenerated =
         std::string(SWAN_COMPILER_PATH) +
         " -std=c11 -Werror -Dmain=swan_generated_entry -c " +
-        generatedPath + " -o " + generatedObjectPath;
+        guardedSourcePath + " -o " + generatedObjectPath;
     const std::string compileHost =
         std::string(SWAN_COMPILER_PATH) +
         " -std=c11 -Werror -I\"" + SWAN_RUNTIME_INCLUDE_DIR + "\" -c " +
