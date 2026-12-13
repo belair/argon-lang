@@ -81,9 +81,13 @@ Type symbolTypeFromName(const std::string& name) {
     if (name.size() > 6 && name.compare(0, 5, "Task<") == 0 &&
         name.back() == '>')
         return {TypeKind::Task, name.substr(5, name.size() - 6)};
-    if (name == "int" || name == "Int" || name == "Integer" ||
-        name == "i64" || name.empty())
+    if (name == "int" || name == "Int" || name == "Integer" || name.empty())
         return {TypeKind::Int, "i64"};
+    if (name == "i8" || name == "i16" || name == "i32" || name == "i64" ||
+        name == "u8" || name == "u16" || name == "u32" || name == "u64")
+        return {TypeKind::Int, name};
+    if (name == "f32")
+        return {TypeKind::Float, "f32"};
     return {TypeKind::Aggregate, name};
 }
 
@@ -96,8 +100,16 @@ std::string cType(const Type& type) {
     switch (type.kind) {
     case TypeKind::Void: return "void";
     case TypeKind::Bool: return "bool";
-    case TypeKind::Int: return "int64_t";
-    case TypeKind::Float: return "double";
+    case TypeKind::Int:
+        if (type.name == "i8") return "int8_t";
+        if (type.name == "i16") return "int16_t";
+        if (type.name == "i32") return "int32_t";
+        if (type.name == "u8") return "uint8_t";
+        if (type.name == "u16") return "uint16_t";
+        if (type.name == "u32") return "uint32_t";
+        if (type.name == "u64") return "uint64_t";
+        return "int64_t";
+    case TypeKind::Float: return type.name == "f32" ? "float" : "double";
     case TypeKind::String: return "const char *";
     case TypeKind::Array: return "struct argon_array";
     case TypeKind::Iterator: return "struct argon_iterator *";
