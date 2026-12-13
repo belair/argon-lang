@@ -311,23 +311,36 @@ int compileSource(const std::string& filename, const Options& options, const cha
     // Unix-like systems use their standard C++ driver; Windows packages carry
     // clang++ because MSVC's link.exe does not accept this driver's arguments.
 #ifdef _WIN32
+    bool useBundledWindowsDriver = false;
     request.driver = "clang++";
     if (executablePath && *executablePath) {
         std::error_code executableError;
         const auto executable = std::filesystem::absolute(executablePath, executableError);
         if (!executableError) {
             const auto bundledDriver = executable.parent_path() / "clang++.exe";
-            if (std::filesystem::is_regular_file(bundledDriver, executableError) && !executableError)
+            if (std::filesystem::is_regular_file(bundledDriver, executableError) && !executableError) {
                 request.driver = bundledDriver.string();
+                useBundledWindowsDriver = true;
+            }
         }
     }
 #else
     request.driver = "c++";
 #endif
     if (const char* configured = std::getenv("ARGON_CXX")) {
-        if (*configured) request.driver = configured;
+        if (*configured) {
+            request.driver = configured;
+#ifdef _WIN32
+            useBundledWindowsDriver = false;
+#endif
+        }
     } else if (const char* configured = std::getenv("CXX")) {
-        if (*configured) request.driver = configured;
+        if (*configured) {
+            request.driver = configured;
+#ifdef _WIN32
+            useBundledWindowsDriver = false;
+#endif
+        }
     }
     request.outputPath = outputPath;
     request.objectFiles.push_back(temporaryObject.string());
@@ -349,6 +362,13 @@ int compileSource(const std::string& filename, const Options& options, const cha
     // The Windows LLVM SDK and Argon runtime are built with the static MSVC
     // CRT (/MT); keep generated executables on the same CRT to avoid mixing
     // allocator/runtime ownership across static-library boundaries.
+    if (useBundledWindowsDriver) {
+        request.arguments.push_back("-fuse-ld=lld");
+        std::error_code executableError;
+        const auto executable = std::filesystem::absolute(executablePath, executableError);
+        if (!executableError)
+            request.arguments.push_back("-B" + executable.parent_path().string());
+    }
     request.arguments.push_back("-fms-runtime-lib=static");
 #endif
     if (!options.targetTriple.empty())
