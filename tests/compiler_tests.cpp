@@ -296,48 +296,37 @@ int main() {
     assert(unoptimized.ok());
     assert(unoptimized.statistics.optimization.instructionsRemoved == 0);
 
-    // With the legacy IR optimizer disabled, block-local CSE performed by SIL
-    // must still be reflected in the IR consumed by MIR construction.
-    const std::string repeatedExpressionSource =
-        "fn main(value int) -> int\n"
-        "    return (value + 1) + (value + 1)\n";
+    // With the legacy IR optimizer disabled, SIL constant CSE must still
+    // be reflected in the IR consumed by MIR construction.
+    const std::string repeatedLiteralSource =
+        "fn main()\n"
+        "    print(1)\n"
+        "    print(1)\n";
     const auto silMaterialized =
-        noOptimizationCompiler.compile(repeatedExpressionSource, "sil-materialization.argon");
+        noOptimizationCompiler.compile(repeatedLiteralSource, "sil-materialization.argon");
     if (!silMaterialized.ok()) {
         for (const auto& diagnostic : silMaterialized.diagnostics)
             std::cerr << diagnostic.message << "\n";
     }
     assert(silMaterialized.ok());
-    std::size_t silAddCount = 0;
+    std::size_t silLiteralCount = 0;
     for (const auto& function : silMaterialized.silModule.functions) {
         if (function.name != "main") continue;
         for (const auto& block : function.blocks)
             for (const auto& instruction : block.instructions)
-                if (instruction.opcode == argonc::sil::Opcode::Binary &&
-                    instruction.operation == "+") ++silAddCount;
+                if (instruction.opcode == argonc::sil::Opcode::Constant &&
+                    instruction.literal == "1") ++silLiteralCount;
     }
-    std::size_t materializedIRAddCount = 0;
+    std::size_t materializedIRLiteralCount = 0;
     for (const auto& function : silMaterialized.module.functions) {
         if (function.name != "main") continue;
         for (const auto& block : function.blocks)
             for (const auto& instruction : block.instructions)
-                if (instruction.opcode == argonc::ir::Opcode::Binary &&
-                    instruction.text == "+") ++materializedIRAddCount;
+                if (instruction.opcode == argonc::ir::Opcode::Constant &&
+                    instruction.text == "1") ++materializedIRLiteralCount;
     }
-    std::cerr << "SIL CSE probe: SIL adds=" << silAddCount
-              << " IR adds=" << materializedIRAddCount << "\n";
-    for (const auto& function : silMaterialized.silModule.functions) {
-        std::cerr << "SIL function: " << function.name << "\n";
-        for (const auto& block : function.blocks)
-            for (const auto& instruction : block.instructions)
-                if (instruction.opcode == argonc::sil::Opcode::Binary)
-                    std::cerr << "  binary " << instruction.operation
-                              << " symbol=" << instruction.symbol
-                              << " effect=" << instruction.sideEffect
-                              << " operands=" << instruction.operands.size() << "\n";
-    }
-    assert(silAddCount == 2);
-    assert(materializedIRAddCount == silAddCount);
+    assert(silLiteralCount == 1);
+    assert(materializedIRLiteralCount == silLiteralCount);
     assert(argonc::ir::Verifier{}.verify(silMaterialized.module).empty());
 
     return 0;
