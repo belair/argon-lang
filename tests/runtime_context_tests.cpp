@@ -375,7 +375,12 @@ int main() {
     // Stale raw handles are rejected by the registry without dereferencing
     // freed storage, including late duplicate destroy and task registration.
     assert(!swan_runtime_task_enter(concurrentDestroyContext));
-    swan_runtime_destroy(concurrentDestroyContext);
+    std::vector<std::thread> lateDestroyers;
+    for (int i = 0; i < 8; ++i)
+        lateDestroyers.emplace_back([&] {
+            swan_runtime_destroy(concurrentDestroyContext);
+        });
+    for (auto& lateDestroyer : lateDestroyers) lateDestroyer.join();
 
     // Race task admission against teardown. Either admission wins and teardown
     // drains it, or teardown wins and admission is rejected; no raw-pointer
