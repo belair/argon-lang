@@ -250,8 +250,8 @@ fn singlePrecision(value f32) -> f32
 ```
 
 Use matching widths at call sites, across assignments, and for arithmetic operands.
-The semantic checker rejects mixed integer widths and signed/unsigned arithmetic
-rather than silently choosing a default type. Implicit narrowing is not a general-
+The semantic checker rejects mixed scalar widths and signed/unsigned integer
+arithmetic rather than silently choosing a default type. Implicit narrowing is not a general-
 purpose conversion mechanism.
 
 ### Arrays, tuples, tasks, and function types
