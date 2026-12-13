@@ -56,11 +56,10 @@ struct ContextRegistry {
 };
 
 ContextRegistry& contextRegistry() {
-    // Intentionally process-lifetime: global destructors may release runtime
-    // handles after ordinary function-local statics have begun destruction.
-    // The OS reclaims this small registry when the process exits.
-    static ContextRegistry* registry = new ContextRegistry();
-    return *registry;
+    // Function-local initialization avoids cross-translation-unit static
+    // initialization order dependencies in statically linked executables.
+    static ContextRegistry registry;
+    return registry;
 }
 
 uint64_t generationFor(SwanRuntimeContext* context) {
