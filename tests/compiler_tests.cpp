@@ -31,6 +31,34 @@ int main() {
     assert(valid.thirModule.root == valid.hirModule.root);
     assert(valid.thirModule.nodes.size() == valid.hirModule.nodes.size());
     assert(valid.thirModule.functions.size() == 1);
+    // THIR carries explicit typed operand edges and literal/operator facts,
+    // rather than requiring later stages to reinterpret HIR node payloads.
+    const auto expressionGraphCompilation = compiler.compile(
+        "fn calculate(left Int, right Int) -> Int\n"
+        "    let total = left + right\n"
+        "    return total\n",
+        "thir-expression-graph.argon");
+    assert(expressionGraphCompilation.ok());
+    bool sawTypedBinary = false;
+    for (std::size_t index = 0;
+         index < expressionGraphCompilation.thirModule.nodes.size(); ++index) {
+        const auto& typedNode = expressionGraphCompilation.thirModule.nodes[index];
+        const auto& sourceNode = expressionGraphCompilation.thirModule.source.nodes[index];
+        if (sourceNode.kind == argonc::hir::NodeKind::Binary) {
+            assert(typedNode.hasType);
+            assert(typedNode.operation == "+");
+            assert(typedNode.operands.size() == 2);
+            assert(typedNode.operands[0] == sourceNode.left);
+            assert(typedNode.operands[1] == sourceNode.right);
+            sawTypedBinary = true;
+        }
+        if (sourceNode.kind == argonc::hir::NodeKind::Integer ||
+            sourceNode.kind == argonc::hir::NodeKind::String) {
+            assert(typedNode.hasLiteral);
+            assert(typedNode.literal == sourceNode.value);
+        }
+    }
+    assert(sawTypedBinary);
     assert(valid.thirModule.functions.front().entryBlock == 1);
     assert(valid.thirModule.functions.front().blocks.size() == 1);
     assert(valid.thirModule.functions.front().blocks.front().statements.size() == 1);
