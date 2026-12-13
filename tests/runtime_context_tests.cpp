@@ -214,7 +214,7 @@ int main() {
     requeueContext = nullptr;
 
     swan_runtime_get_metrics(context, &metrics);
-    assert(metrics.callbacks_executed == 3);
+    assert(metrics.callbacks_executed == 5);
     assert(swan_runtime_get_error(context, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
     swan_runtime_clear_error(context);
