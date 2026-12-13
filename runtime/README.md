@@ -44,17 +44,36 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 - Metrics include frame count and last/peak frame duration through `swan_runtime_record_frame`; global allocation/reference-count diagnostics remain available through `__swan_memory_stats`.
 - Hosts can inject a monotonic clock and fixed random seed for deterministic tests. The runtime API is headless and does not require UI initialization.
 
-## Current integration boundary
+## Compiler and host integration boundary
 
-This change provides the runtime primitives and their unit tests. Automatic compiler instrumentation (inserting safepoints, stack-frame entry/exit, and per-allocation quota charging), automatic capture of source spans from every generated call, and process-level sandboxing remain follow-up integration work. Do not treat an uninstrumented program as constrained merely because it has a context.
+The C backend now instruments every non-external generated function when a
+runtime context is bound:
 
+- Function entry registers a task and pushes a stack frame; every normal return
+  pops the frame and leaves the task.
+- Each basic-block entry is a cooperative safepoint, and each emitted IR
+  instruction consumes one step from the run budget.
+- If cancellation, timeout, stack depth, or the step budget fails, generated
+  functions stop at the next guard, release their frame/task registrations,
+  and return a zero-initialized value (or return normally for `void`).
+- The generated executable entry point creates a default, unlimited context
+  when the host has not already bound one. Embedded hosts can bind a configured
+  context before invoking generated functions.
+
+Generated frame locations currently include function name and the first
+instruction's line/column; source filenames and per-instruction source spans
+are not yet propagated to every runtime call. Compiler-generated allocations
+still use the legacy allocator and are not yet charged to context heap quotas.
+The existing `__swan_panic` path still aborts rather than unwinding through a
+structured runtime error. Process-level isolation remains an OS/container
+responsibility. Do not treat cooperative in-process controls as a sandbox.
 
 ## Generated-code context binding
 
-Host adapters can bind the active run on each execution thread with
+Host adapters bind a configured run on each execution thread with
 `swan_runtime_set_current(context)`. The function returns the previous
 thread-local binding, allowing nested execution to restore it afterward.
-Generated-code adapters can query it with `swan_runtime_current()`.
+Generated functions query the binding with `swan_runtime_current()`.
 Always restore the previous binding (or bind `nullptr`) before destroying
 the context. A binding on one thread is not inherited by worker threads;
 each worker must bind the context independently and unbind before leaving.
