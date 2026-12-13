@@ -97,7 +97,7 @@ typedef struct SwanRuntimeConfig {
     uint64_t trace_id;
     uint64_t span_id;
     uint64_t max_logs_per_run;    /* 0 means unlimited */
-    uint64_t max_heap_bytes;       /* 0 means unlimited */
+    uint64_t max_heap_bytes;       /* 0 unlimited; managed allocators charge fixed headers */
     uint64_t max_steps;            /* 0 means unlimited */
     uint64_t max_stack_depth;      /* 0 means unlimited */
     uint64_t timeout_ns;           /* 0 means no deadline */
