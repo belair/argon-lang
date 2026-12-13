@@ -92,6 +92,21 @@ jobs:
           Add-Content $env:GITHUB_PATH $llvmBin
           Add-Content $env:GITHUB_ENV "ARGON_LLVM_DIR=$($config.DirectoryName)"
           Add-Content $env:GITHUB_ENV "ARGON_LLVM_BIN=$llvmBin"
+          git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git vcpkg
+          Push-Location vcpkg
+          .\bootstrap-vcpkg.bat
+          .\vcpkg install "zlib:x64-windows-static-release"
+          .\vcpkg install "libxml2[core]:x64-windows-static-release"
+          $vcpkgRoot = "$PWD" -Replace '\\','/'
+          Pop-Location
+          $zlibRoot = "$vcpkgRoot/packages/zlib_x64-windows-static-release"
+          $xmlRoot = "$vcpkgRoot/packages/libxml2_x64-windows-static-release"
+          Add-Content $env:GITHUB_ENV "ARGON_ZLIB_INCLUDE=$zlibRoot/include"
+          Add-Content $env:GITHUB_ENV "ARGON_ZLIB_LIBRARY=$zlibRoot/lib/zlib.lib"
+          Add-Content $env:GITHUB_ENV "ARGON_XML2_INCLUDE=$xmlRoot/include/libxml2"
+          Add-Content $env:GITHUB_ENV "ARGON_XML2_LIBRARY=$xmlRoot/lib/libxml2.lib"
+          Add-Content $env:GITHUB_ENV "ARGON_XML2_DIR=$xmlRoot/share/libxml2"
+          Add-Content $env:GITHUB_ENV "ARGON_VCPKG_ROOT=$vcpkgRoot"
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
