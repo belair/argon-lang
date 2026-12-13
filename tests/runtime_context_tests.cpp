@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <thread>
+#include <string>
 #include <vector>
 
 namespace {
@@ -19,8 +20,12 @@ void throwingCallback(void*) { ++callbackThrows; throw 1; }
 uint64_t fakeTime = 100;
 uint64_t clock(void*) { return fakeTime; }
 uint64_t loggedRun = 0, loggedTrace = 0, loggedSpan = 0;
-void logHandler(void*, int32_t, const char*, uint64_t run, uint64_t trace, uint64_t span) {
+uint32_t loggedLine = 0, loggedColumn = 0;
+std::string loggedFile;
+void logHandler(void*, int32_t, const char*, uint64_t run, uint64_t trace, uint64_t span,
+                const char* file, uint32_t line, uint32_t column) {
     loggedRun = run; loggedTrace = trace; loggedSpan = span;
+    loggedFile = file ? file : ""; loggedLine = line; loggedColumn = column;
 }
 std::atomic<int> debugCalls{0};
 void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
@@ -149,9 +154,10 @@ int main() {
 
     swan_runtime_set_log_handler(context, logHandler, nullptr);
     swan_runtime_set_trace_context(context, 33, 44);
-    swan_runtime_log(context, 2, "test");
+    swan_runtime_log_at(context, 2, "test", "source.swan", 77, 9);
     swan_runtime_log(context, 2, "sampled out");
     assert(loggedRun == 42 && loggedTrace == 33 && loggedSpan == 44);
+    assert(loggedFile == "source.swan" && loggedLine == 77 && loggedColumn == 9);
 
     swan_runtime_set_debugger_hook(context, debugHook, nullptr);
     swan_runtime_request_pause(context);
