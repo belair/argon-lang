@@ -159,6 +159,25 @@ int main() {
     assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
     swan_runtime_destroy(cancelled);
 
+    // Destruction releases a paused safepoint and waits for it to leave
+    // before freeing context state, preventing a paused worker from waking
+    // into a destroyed context.
+    SwanRuntimeContext* shutdownContext = swan_runtime_create(nullptr);
+    assert(shutdownContext);
+    swan_runtime_request_pause(shutdownContext);
+    std::atomic<bool> shutdownWorkerStarted{false};
+    std::atomic<bool> shutdownSafepointReturned{false};
+    std::thread shutdownWorker([&] {
+        shutdownWorkerStarted.store(true);
+        assert(!swan_runtime_safepoint(shutdownContext));
+        shutdownSafepointReturned.store(true);
+    });
+    while (!shutdownWorkerStarted.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    swan_runtime_destroy(shutdownContext);
+    shutdownWorker.join();
+    assert(shutdownSafepointReturned.load());
+
     swan_runtime_get_metrics(context, &metrics);
     assert(metrics.run_id == 42);
     assert(metrics.steps_consumed == 7);
