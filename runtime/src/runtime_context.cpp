@@ -225,11 +225,15 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     if (!context) return;
     bool calledFromActiveTask = false;
     {
-        std::lock_guard<std::mutex> lock(context->mutex);
+        // Registry-before-context is the global lock order used by task
+        // registration too. This validates the raw pointer before dereference
+        // and serializes concurrent destroy calls, including delayed callers.
+        auto& registry = contextRegistry();
+        std::lock_guard<std::mutex> registryLock(registry.mutex);
+        if (registry.live.find(context) == registry.live.end()) return;
+        std::lock_guard<std::mutex> contextLock(context->mutex);
         const auto currentTasks =
             context->activeTaskThreads.find(std::this_thread::get_id());
-        // Refuse self-destruction rather than deadlocking while waiting for
-        // the caller's own task registration to drain.
         calledFromActiveTask =
             currentTasks != context->activeTaskThreads.end() &&
             currentTasks->second != 0;
@@ -390,10 +394,16 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
 }
 
 extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
-    if (!context || !swan_runtime_check(context)) return 0;
+    if (!context) return 0;
     bool registered = false;
     {
-        std::lock_guard<std::mutex> lock(context->mutex);
+        // Validate liveness while holding the registry lock, then acquire the
+        // context lock in the same order as destroy. A successful registration
+        // is visible before teardown can mark the context as destroying.
+        auto& registry = contextRegistry();
+        std::lock_guard<std::mutex> registryLock(registry.mutex);
+        if (registry.live.find(context) == registry.live.end()) return 0;
+        std::lock_guard<std::mutex> contextLock(context->mutex);
         if (context->destroying.load(std::memory_order_acquire) ||
             context->cancelled.load(std::memory_order_acquire) ||
             context->activeTasks == std::numeric_limits<uint64_t>::max()) return 0;
