@@ -23,21 +23,25 @@ jobs:
         include:
           - name: linux-x64
             os: ubuntu-22.04
+            llvm_dir: ''
             c_compiler: clang
             cxx_compiler: clang++
             archive: tar.gz
           - name: macos-arm64
             os: macos-15
+            llvm_dir: ''
             c_compiler: /usr/bin/clang
             cxx_compiler: /usr/bin/clang++
             archive: tar.gz
           - name: macos-x64
             os: macos-15-intel
+            llvm_dir: ''
             c_compiler: /usr/bin/clang
             cxx_compiler: /usr/bin/clang++
             archive: tar.gz
           - name: windows-x64
             os: windows-2022
+            llvm_dir: 'C:/Program Files/LLVM/lib/cmake/llvm'
             c_compiler: clang-cl
             cxx_compiler: clang-cl
             archive: zip
@@ -74,7 +78,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
             -DLLVM_LINK_LLVM_DYLIB=ON \
-            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}"
+            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" -DLLVM_DIR="${{ matrix.llvm_dir }}"
 
       - name: Build and test
         shell: bash
@@ -165,8 +169,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $llvmConfig = ((Select-String -Path build/CMakeCache.txt -Pattern '^LLVM_CONFIG_EXECUTABLE:FILEPATH=').Line -split '=', 2)[1]
-          $bindir = (& $llvmConfig --bindir).Trim()
+          $bindir = Join-Path $env:ProgramFiles 'LLVM\bin'
           $dlls = Get-ChildItem $bindir -File | Where-Object { $_.Name -match '^(LLVM.*|z3|libxml2|zlib.*|zstd|libzstd).*dll$' }
           if (-not ($dlls | Where-Object { $_.Name -like 'LLVM*.dll' })) { throw "No LLVM runtime DLL found in $bindir" }
           New-Item -ItemType Directory -Force stage/bin | Out-Null
