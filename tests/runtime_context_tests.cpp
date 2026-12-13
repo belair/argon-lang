@@ -5,11 +5,22 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <thread>
 #include <string>
 #include <vector>
 
 namespace {
+namespace {
+bool setRuntimeCapabilitiesEnvironment(const char* value) {
+#ifdef _WIN32
+    return _putenv_s("SWAN_RUNTIME_CAPABILITIES", value ? value : "") == 0;
+#else
+    return value ? setenv("SWAN_RUNTIME_CAPABILITIES", value, 1) == 0
+                 : unsetenv("SWAN_RUNTIME_CAPABILITIES") == 0;
+#endif
+}
+
 std::vector<int> cleanupOrder;
 void cleanup(void* value) { cleanupOrder.push_back(*static_cast<int*>(value)); }
 int callbackCount = 0;
@@ -60,6 +71,30 @@ void debugHook(void*, const SwanRuntimeFrame*) { debugCalls.fetch_add(1); }
 }
 
 int main() {
+    // Capability environment parsing trims all ASCII whitespace, accepts
+    // known comma-separated grants, and ignores unknown tokens by default.
+    const char* previousCapabilities = std::getenv("SWAN_RUNTIME_CAPABILITIES");
+    const bool hadPreviousCapabilities = previousCapabilities != nullptr;
+    const std::string savedCapabilities =
+        previousCapabilities ? previousCapabilities : "";
+    assert(setRuntimeCapabilitiesEnvironment("  filesystem,\t\nnetwork, ui ,unknown  "));
+    SwanRuntimeContext* environmentCapabilities =
+        swan_runtime_generated_main_enter_with_capabilities(0);
+    assert(environmentCapabilities);
+    assert(swan_runtime_has_capability(environmentCapabilities,
+                                       SWAN_CAPABILITY_FILESYSTEM));
+    assert(swan_runtime_has_capability(environmentCapabilities,
+                                       SWAN_CAPABILITY_NETWORK));
+    assert(swan_runtime_has_capability(environmentCapabilities,
+                                       SWAN_CAPABILITY_UI));
+    assert(!swan_runtime_has_capability(environmentCapabilities,
+                                        SWAN_CAPABILITY_ENVIRONMENT));
+    assert(!swan_runtime_has_capability(environmentCapabilities,
+                                        SWAN_CAPABILITY_PROCESS));
+    swan_runtime_generated_main_leave(environmentCapabilities);
+    assert(setRuntimeCapabilitiesEnvironment(
+        hadPreviousCapabilities ? savedCapabilities.c_str() : nullptr));
+
     // A context destroyed by another thread invalidates stale thread-local
     // bindings without dereferencing the freed context on the worker.
     SwanRuntimeContext* crossThreadContext = swan_runtime_create(nullptr);
