@@ -29,7 +29,7 @@ namespace argonc::llvm_backend {
 
 namespace {
 std::pair<std::string, std::string> detectedHostTarget() {
-#if LLVM_VERSION_MAJOR >= 21
+#if LLVM_VERSION_MAJOR >= 20
     const auto hostFeatures = llvm::sys::getHostCPUFeatures();
 #else
     llvm::StringMap<bool> hostFeatures;
