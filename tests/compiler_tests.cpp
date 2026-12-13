@@ -83,6 +83,17 @@ int main() {
         const auto mutabilityErrors =
             argonc::thir::Verifier::verify(inconsistentMutability, analyzed.model);
         assert(!mutabilityErrors.empty());
+
+        auto inconsistentType = typed.module;
+        for (auto& node : inconsistentType.nodes) {
+            if (node.hasType && node.type.spelling == "int") {
+                node.type.category = argonc::thir::TypeCategory::Floating;
+                break;
+            }
+        }
+        const auto typeErrors =
+            argonc::thir::Verifier::verify(inconsistentType, analyzed.model);
+        assert(!typeErrors.empty());
     }
 
     const std::string genericSource =
