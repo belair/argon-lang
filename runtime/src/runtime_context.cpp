@@ -76,6 +76,9 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
               uint32_t line, uint32_t column) {
     if (!context || kind == SWAN_RUNTIME_ERROR_NONE) return;
     std::lock_guard<std::mutex> lock(context->mutex);
+    // Preserve the first failure until the host explicitly clears it. In
+    // particular, a later cancellation poll must not hide the timeout cause.
+    if (context->error.kind != SWAN_RUNTIME_ERROR_NONE) return;
     context->error = {};
     context->error.kind = kind;
     context->error.line = line;
