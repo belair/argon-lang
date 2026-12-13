@@ -1369,15 +1369,24 @@ Result CBackend::generate(const ir::Module& module) const {
             << defaultCapabilities << "ULL);\n"
             << "        if (!swan_owned_context) return 70;\n"
             << "    }\n"
+            << "    SwanRuntimeContext *swan_execution_context = "
+            << "swan_previous_context ? swan_previous_context : swan_owned_context;\n"
+            << "    int swan_main_task_active = 0;\n"
+            << "    if (swan_execution_context) {\n"
+            << "        if (!swan_runtime_task_enter(swan_execution_context)) {\n"
+            << "            if (swan_owned_context) swan_runtime_generated_main_leave(swan_owned_context);\n"
+            << "            return 70;\n"
+            << "        }\n"
+            << "        swan_main_task_active = 1;\n"
+            << "    }\n"
             << "    int swan_exit_code = 0;\n";
         if (effectiveReturnType(*mainFunction).kind == ir::TypeKind::Void)
             out << "    " << fnName(mainFunction->symbol) << "(NULL);\n";
         else
             out << "    swan_exit_code = (int)" << fnName(mainFunction->symbol) << "(NULL);\n";
-        out << "    SwanRuntimeContext *swan_execution_context = "
-            << "swan_previous_context ? swan_previous_context : swan_owned_context;\n"
-            << "    if (swan_execution_context && !swan_runtime_check(swan_execution_context)) "
+        out << "    if (swan_execution_context && !swan_runtime_check(swan_execution_context)) "
             << "swan_exit_code = 70;\n"
+            << "    if (swan_main_task_active) swan_runtime_task_leave(swan_execution_context);\n"
             << "    if (swan_owned_context) {\n"
             << "        swan_runtime_generated_main_leave(swan_owned_context);\n"
             << "    }\n"
