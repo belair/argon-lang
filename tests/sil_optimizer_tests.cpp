@@ -636,6 +636,13 @@ static void irToSilGeneration() {
     auto optimized = Optimizer::run(generated);
     assert(optimized.ok() && optimized.statistics.constantsFolded == 1);
 
+    // Corrupt origin metadata must fail closed instead of attaching an
+    // optimized instruction to unrelated IR source metadata.
+    auto corruptedOrigins = generated;
+    corruptedOrigins.functions[0].blocks[0].instructions.back().sourceInstructionIndex = 0;
+    auto rejectedMaterialization = source;
+    assert(!Generator::applyToIR(corruptedOrigins, rejectedMaterialization).ready());
+
     // The optimized SIL result must become the downstream IR, not remain a
     // disconnected diagnostic side product.
     add.location.line = 9;
