@@ -303,7 +303,12 @@ int main() {
             "    return firstValue\n"
             "fn second() -> Int\n"
             "    let secondValue = 2\n"
-            "    return secondValue\n";
+            "    return secondValue\n"
+            "fn third(flag Bool) -> Int\n"
+            "    if flag\n"
+            "        return 3\n"
+            "    else\n"
+            "        return 4\n";
         argonc::ast::Arena arena;
         argonc::ast::ArenaScope arenaScope(arena);
         argonc::Lexer lexer(ownershipSource, "thir-function-ownership.argon");
@@ -317,7 +322,7 @@ int main() {
         assert(analyzed.ok());
         auto typed = argonc::thir::Lowering::run(parsed.program, analyzed.model);
         assert(typed.ok());
-        assert(typed.module.functions.size() == 2);
+        assert(typed.module.functions.size() == 3);
 
         auto borrowedStatement = typed.module;
         const auto& secondBlock = borrowedStatement.functions[1].blocks.front();
@@ -357,6 +362,27 @@ int main() {
                            returnOwnershipErrors.end(),
             [](const auto& error) {
                 return error.message.find("return value is not owned") != std::string::npos;
+            }));
+
+        // Conditional operands must obey the same function-local ownership
+        // rule as executable statements and return values.
+        auto borrowedCondition = typed.module;
+        const auto foreignCondition = std::find_if(
+            borrowedCondition.source.nodes.begin(), borrowedCondition.source.nodes.end(),
+            [](const auto& node) { return node.kind == argonc::hir::NodeKind::If; });
+        assert(foreignCondition != borrowedCondition.source.nodes.end());
+        auto& firstEntry = borrowedCondition.functions.front().blocks.front();
+        firstEntry.terminator.kind = argonc::thir::FlowTerminatorKind::Conditional;
+        firstEntry.terminator.condition = foreignCondition->condition;
+        firstEntry.terminator.returnValue = argonc::hir::InvalidNode;
+        firstEntry.terminator.first = firstEntry.id;
+        firstEntry.terminator.second = firstEntry.id;
+        const auto conditionOwnershipErrors =
+            argonc::thir::Verifier::verify(borrowedCondition, analyzed.model);
+        assert(std::any_of(conditionOwnershipErrors.begin(),
+                           conditionOwnershipErrors.end(),
+            [](const auto& error) {
+                return error.message.find("conditional value is not owned") != std::string::npos;
             }));
     }
 
