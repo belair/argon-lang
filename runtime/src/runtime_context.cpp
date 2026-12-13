@@ -409,24 +409,29 @@ extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes)
 
 extern "C" void swan_runtime_free(SwanRuntimeContext* context, void* allocation) {
     if (!context || !allocation || !swan_runtime_task_enter(context)) return;
+    auto* header = static_cast<RuntimeAllocationHeader*>(allocation) - 1;
     bool owned = false;
+    bool valid = false;
+    uint64_t bytes = 0;
     {
         std::lock_guard<std::mutex> lock(context->mutex);
-        owned = context->allocations.erase(allocation) != 0;
+        const auto found = context->allocations.find(allocation);
+        owned = found != context->allocations.end();
+        if (owned) {
+            valid = header->magic == RuntimeAllocationMagic && header->owner == context;
+            if (valid) {
+                bytes = header->size;
+                context->allocations.erase(found);
+            }
+        }
     }
-    if (!owned) {
+    if (!owned || !valid) {
         setError(context, SWAN_RUNTIME_ERROR_HOST,
-                 "Invalid or already freed runtime allocation", 0, 0);
+                 owned ? "Corrupt runtime allocation header"
+                       : "Invalid or already freed runtime allocation", 0, 0);
         swan_runtime_task_leave(context);
         return;
     }
-    auto* header = static_cast<RuntimeAllocationHeader*>(allocation) - 1;
-    if (header->magic != RuntimeAllocationMagic || header->owner != context) {
-        setError(context, SWAN_RUNTIME_ERROR_HOST, "Corrupt runtime allocation header", 0, 0);
-        swan_runtime_task_leave(context);
-        return;
-    }
-    const uint64_t bytes = header->size;
     header->magic = 0;
     swan_runtime_release_memory(context, bytes);
     std::free(header);
