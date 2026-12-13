@@ -1318,6 +1318,9 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
                                                    ir::Module& target) {
     pipeline::StageResult stage;
     stage.stage = "SIL-to-IR materialization";
+    // Materialization is transactional: a malformed function must not leave
+    // earlier functions partially rewritten in the caller's IR module.
+    ir::Module candidate = target;
     const auto lowerOpcode = [](Opcode opcode, ir::Opcode& lowered) {
         switch (opcode) {
         case Opcode::Constant: lowered = ir::Opcode::Constant; return true;
@@ -1347,13 +1350,13 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
     for (const auto& optimizedFunction : optimized.functions) {
         const bool hasStableSymbol = optimizedFunction.symbol != 0 &&
             optimizedFunction.symbol != ir::InvalidSymbol;
-        auto targetFunction = std::find_if(target.functions.begin(), target.functions.end(),
+        auto targetFunction = std::find_if(candidate.functions.begin(), candidate.functions.end(),
             [&](const ir::Function& function) {
                 return hasStableSymbol
                     ? function.symbol == optimizedFunction.symbol
                     : function.name == optimizedFunction.name;
             });
-        if (targetFunction == target.functions.end() || targetFunction->external) {
+        if (targetFunction == candidate.functions.end() || targetFunction->external) {
             stage.state = pipeline::StageState::Failed;
             stage.diagnostics.push_back("optimized SIL function has no matching defined IR function: " +
                                          optimizedFunction.name);
@@ -1474,7 +1477,7 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
         if (stage.state != pipeline::StageState::Failed)
             targetFunction->blocks = std::move(loweredBlocks);
     }
-    for (const auto& sourceFunction : target.functions) {
+    for (const auto& sourceFunction : candidate.functions) {
         if (sourceFunction.external) continue;
         const bool hasStableSymbol = sourceFunction.symbol != 0 &&
             sourceFunction.symbol != ir::InvalidSymbol;
@@ -1490,8 +1493,10 @@ pipeline::StageResult Generator::applyToIR(const Module& optimized,
                                          sourceFunction.name);
         }
     }
-    if (stage.state != pipeline::StageState::Failed)
+    if (stage.state != pipeline::StageState::Failed) {
+        target = std::move(candidate);
         stage.state = pipeline::StageState::Implemented;
+    }
     return stage;
 }
 
