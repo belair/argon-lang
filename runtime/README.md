@@ -26,7 +26,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 ## Worker channels
 
 - `swan_runtime_channel_create` creates a bounded multi-producer/multi-consumer channel for opaque message pointers.
-- Send and receive support nonblocking calls (`timeout_ns = 0`) and timed waits. Supplying a runtime context makes waits cooperatively observe cancellation/deadlines.
+- Send and receive wait indefinitely when `timeout_ns = 0`, or return after the supplied timeout. Supplying a runtime context makes waits cooperatively observe cancellation/deadlines.
 - Closing a channel wakes blocked senders and receivers. Buffered messages remain receivable after close; once drained, receives fail.
 - The channel does not own or free message payloads. Join all threads using a channel before destroying it; close first to wake waiters.
 
