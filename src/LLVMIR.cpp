@@ -203,13 +203,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  };
  auto* runtimeCurrentFunction = runtimeFunction(
   "swan_runtime_current", bytePointerType, {}, {});
- const bool requiresUiCapability =
-  std::find(src.imports.begin(), src.imports.end(), "swanui") != src.imports.end();
- const std::uint64_t defaultRuntimeCapabilities =
-  requiresUiCapability ? 16ULL : 0ULL;
  auto* runtimeGeneratedMainEnterFunction = runtimeFunction(
-  "swan_runtime_generated_main_enter_with_capabilities", bytePointerType,
-  {i64Type}, {});
+  "swan_runtime_generated_main_enter", bytePointerType, {}, {});
  auto* runtimeGeneratedMainLeaveFunction = runtimeFunction(
   "swan_runtime_generated_main_leave", llvm::Type::getVoidTy(c),
   {bytePointerType}, {});
@@ -428,9 +423,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   llvm::Value* runtimeContext = nullptr;
   b.SetInsertPoint(runtimeEntryBlock);
   if (f.name == "main") {
-   runtimeContext = b.CreateCall(runtimeGeneratedMainEnterFunction, {
-    llvm::ConstantInt::get(i64Type, defaultRuntimeCapabilities)
-   }, "swan.runtime.context");
+   runtimeContext = b.CreateCall(runtimeGeneratedMainEnterFunction, {},
+                                 "swan.runtime.context");
    runtimeContextReadyBlock = llvm::BasicBlock::Create(
     c, "swan.runtime.context.ready", fi);
    runtimeCreateFailureBlock = llvm::BasicBlock::Create(
