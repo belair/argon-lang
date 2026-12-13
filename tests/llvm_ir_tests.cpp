@@ -217,6 +217,7 @@ int main() {
     assert(sawGeneratedSafepoint && sawGeneratedStepCharge);
 
     ir::Module entryModule;
+    entryModule.imports.push_back("swanui");
     ir::Function entryMain;
     entryMain.name = "main";
     entryMain.returnType = {ir::TypeKind::Void, "void"};
@@ -237,7 +238,7 @@ int main() {
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction()) continue;
             const auto name = call->getCalledFunction()->getName();
-            sawDefaultMainContext |= name == "swan_runtime_generated_main_enter";
+            sawDefaultMainContext |= name == "swan_runtime_generated_main_enter_with_capabilities";
             sawDefaultMainCleanup |= name == "swan_runtime_generated_main_leave";
         }
     }
