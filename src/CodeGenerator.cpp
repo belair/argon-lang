@@ -521,9 +521,9 @@ private:
     }
 
     void emitRuntimeExit(std::ostringstream& out, const char* indent) const {
-        out << indent << "if (swan_frame_active) swan_runtime_leave_frame(swan_context);\\n"
-            << indent << "if (swan_task_active) swan_runtime_task_leave(swan_context);\\n"
-            << indent << zeroReturnStatement() << "\\n";
+        out << indent << "if (swan_frame_active) swan_runtime_leave_frame(swan_context);\n"
+            << indent << "if (swan_task_active) swan_runtime_task_leave(swan_context);\n"
+            << indent << zeroReturnStatement() << "\n";
     }
 
     void error(std::string message, SourceLocation location) {
@@ -1219,7 +1219,7 @@ Result CBackend::generate(const ir::Module& module) const {
         << "extern void swan_runtime_leave_frame(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_safepoint(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_consume_steps(SwanRuntimeContext *, uint64_t);\n"
-        << "struct swan_array { void *data; size_t length; size_t element_size; };
+        << "struct swan_array { void *data; size_t length; size_t element_size; };\n"
         << "struct swan_iterator { const char *string_data; struct swan_array array; "
         << "size_t index; bool is_string; char character[2]; };\n"
         << "struct swan_closure { void (*function)(void); void *environment; bool has_environment; };\n\n";
