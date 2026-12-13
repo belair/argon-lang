@@ -230,7 +230,9 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
         return nullptr;
     }
     if (context) {
-        if (!swan_runtime_reserve_memory(context, requestedSize)) {
+        const uint64_t allocationCharge =
+            requestedSize + static_cast<uint64_t>(sizeof(ObjectHeader));
+        if (!swan_runtime_reserve_memory(context, allocationCharge)) {
             swan_runtime_task_leave(context);
             allocationFailures.fetch_add(1, std::memory_order_relaxed);
             return nullptr;
@@ -239,7 +241,7 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
             auto registry = quotaRegistryFor(context);
             if (registry) {
                 quotaLease = std::make_shared<QuotaLease>(
-                    context, requestedSize, std::move(registry));
+                    context, allocationCharge, std::move(registry));
                 if (!quotaLease->registry->add(quotaLease.get()))
                     quotaLease.reset();
             }
@@ -247,7 +249,7 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
             quotaLease.reset();
         }
         if (!quotaLease) {
-            swan_runtime_release_memory(context, requestedSize);
+            swan_runtime_release_memory(context, allocationCharge);
             reportAllocationFailure(context,
                                     "Unable to register managed allocation quota lease");
             swan_runtime_task_leave(context);
