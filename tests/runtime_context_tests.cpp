@@ -431,6 +431,7 @@ int main() {
     assert(!swan_runtime_task_enter(concurrentDestroyContext));
     assert(!swan_runtime_add_cleanup(concurrentDestroyContext, cleanup, nullptr));
     assert(swan_runtime_drain(concurrentDestroyContext, 1) == 0);
+    assert(!swan_runtime_safepoint(concurrentDestroyContext));
     std::vector<std::thread> lateDestroyers;
     for (int i = 0; i < 8; ++i)
         lateDestroyers.emplace_back([&] {
