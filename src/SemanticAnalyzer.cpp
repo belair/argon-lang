@@ -1113,30 +1113,43 @@ std::string SemanticAnalyzer::inferExpressionType(const ast::Expr& expression) {
         } else {
             const bool bitwise = op == "&" || op == "|" || op == "^" ||
                                  op == "<<" || op == ">>" || op == ">>>";
+            const bool compatibleOperands = lhs.empty() || rhs.empty() ||
+                typesCompatible(lhs, rhs) || typesCompatible(rhs, lhs);
+            if (!compatibleOperands)
+                report("Arithmetic operands have incompatible numeric widths or signedness",
+                       expression.location);
             if (bitwise) {
                 if ((!lhs.empty() && !integer(lhs)) ||
                     (!rhs.empty() && !integer(rhs)))
                     report("Bitwise operators require int operands", expression.location);
-                result = "int";
+                result = !lhs.empty() ? canonicalType(lhs) : "int";
             } else if (op == "%" || op == "//") {
                 if ((!lhs.empty() && !integer(lhs)) ||
                     (!rhs.empty() && !integer(rhs)))
                     report("Remainder and integer division require int operands",
                            expression.location);
-                result = "int";
+                result = !lhs.empty() ? canonicalType(lhs) : "int";
             } else {
                 if ((!lhs.empty() && !numeric(lhs)) ||
                     (!rhs.empty() && !numeric(rhs))) {
                     report("Arithmetic operator '" + op +
                            "' requires numeric operands", expression.location);
                 }
+                const std::string leftType = canonicalType(lhs);
+                const std::string rightType = canonicalType(rhs);
                 if (lhs.empty()) result = rhs;
                 else if (rhs.empty()) result = lhs;
-                else if (floatingTypeName(canonicalType(lhs)) ||
-                         floatingTypeName(canonicalType(rhs)) || op == "/")
+                else if (floatingTypeName(leftType) && floatingTypeName(rightType) &&
+                         leftType == rightType)
+                    result = leftType;
+                else if (floatingTypeName(leftType))
+                    result = leftType;
+                else if (floatingTypeName(rightType))
+                    result = rightType;
+                else if (op == "/")
                     result = "float";
-                else if (canonicalType(lhs) == canonicalType(rhs))
-                    result = canonicalType(lhs);
+                else if (leftType == rightType)
+                    result = leftType;
                 else
                     result = "int";
             }
