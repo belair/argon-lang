@@ -347,6 +347,14 @@ extern "C" std::uint64_t __swan_string_length(const char* value) {
 }
 
 extern "C" void __swan_panic(const char* message) {
+    if (SwanRuntimeContext* context = swan_runtime_current()) {
+        swan_runtime_set_error(context, SWAN_RUNTIME_ERROR_PANIC,
+                               message ? message : "Swan panic", 0, 0);
+        return;
+    }
+    // Preserve fail-fast behavior for host calls that are not associated with
+    // a managed execution context. Generated code with a context records a
+    // structured error and unwinds at its next compiler-inserted guard.
     __swan_log(message ? message : "Swan panic");
     std::abort();
 }
