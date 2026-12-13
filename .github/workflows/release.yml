@@ -66,20 +66,28 @@ jobs:
           export PATH="$(brew --prefix llvm@20)/bin:$PATH"
           echo "ARGON_LLVM_DIR=$(llvm-config --cmakedir)" >> "$GITHUB_ENV"
 
-      - name: Install Windows LLVM 20
+      - name: Install Windows LLVM 20 development bundle
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $installer = "LLVM-20.1.8-win64.exe"
-          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.8/$installer" -OutFile $installer
-          $process = Start-Process -FilePath (Resolve-Path $installer) -ArgumentList "/S" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "LLVM installer exited with $($process.ExitCode)" }
-          $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
+          $archive = "clang+llvm-20.1.8-x86_64-windows.tar.xz"
+          $url = "https://github.com/awakecoding/llvm-prebuilt/releases/download/v2026.2.0/$archive"
+          Invoke-WebRequest $url -OutFile $archive
+          $expected = "aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902"
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "LLVM archive checksum mismatch" }
+          New-Item -ItemType Directory -Force llvm-sdk | Out-Null
+          tar -xf $archive -C llvm-sdk
+          $root = Get-ChildItem llvm-sdk -Directory | Select-Object -First 1
+          if (-not $root) { throw "LLVM SDK archive extracted no root directory" }
+          $config = Get-ChildItem $root.FullName -Recurse -Filter "LLVMConfig.cmake" -File | Select-Object -First 1
+          if (-not $config) { throw "LLVMConfig.cmake not found in the verified LLVM SDK" }
+          $llvmBin = Join-Path $root.FullName "bin"
+          if (-not (Test-Path (Join-Path $llvmBin "clang-cl.exe"))) { throw "clang-cl.exe missing from LLVM SDK" }
           $env:PATH = "$llvmBin;$env:PATH"
           Add-Content $env:GITHUB_PATH $llvmBin
-          $config = Get-ChildItem (Join-Path $env:ProgramFiles "LLVM") -Recurse -Filter "LLVMConfig.cmake" -File | Select-Object -First 1
-          if (-not $config) { throw "LLVMConfig.cmake was not installed with LLVM 20" }
           Add-Content $env:GITHUB_ENV "ARGON_LLVM_DIR=$($config.DirectoryName)"
+          Add-Content $env:GITHUB_ENV "ARGON_LLVM_BIN=$llvmBin"
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
