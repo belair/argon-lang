@@ -372,6 +372,10 @@ int main() {
     swan_runtime_destroy(concurrentDestroyContext);
     finishBlockingCleanup.store(true, std::memory_order_release);
     destroyOwner.join();
+    // Stale raw handles are rejected by the registry without dereferencing
+    // freed storage, including late duplicate destroy and task registration.
+    assert(!swan_runtime_task_enter(concurrentDestroyContext));
+    swan_runtime_destroy(concurrentDestroyContext);
 
     int first = 1, second = 2;
     assert(swan_runtime_add_cleanup(context, cleanup, &first));
