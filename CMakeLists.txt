@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(Argon VERSION 0.1.0 LANGUAGES C CXX)
 
+set(ARGON_VERSION "${ARGON_VERSION}" CACHE STRING "Argon compiler version")
+
 find_program(LLVM_CONFIG_EXECUTABLE NAMES llvm-config llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14)
 if(LLVM_CONFIG_EXECUTABLE)
     execute_process(
@@ -31,7 +33,7 @@ llvm_map_components_to_libnames(ARGON_LLVM_LIBS Core Support Analysis Passes nat
 # The compiler implementation is C++17. Use the host toolchain to build argonc;
 # Argon source compilation will use LLVM APIs directly, not a compiler driver.
 
-message(STATUS "Argon version: ${PROJECT_VERSION}")
+message(STATUS "Argon version: ${ARGON_VERSION}")
 message(STATUS "Argon host C compiler: ${CMAKE_C_COMPILER}")
 message(STATUS "Argon host C++ compiler: ${CMAKE_CXX_COMPILER}")
 
@@ -171,11 +173,11 @@ target_compile_definitions(argonc_compiler PRIVATE
 
 add_executable(argon-lex tools/argon-lex.cpp)
 target_link_libraries(argon-lex PRIVATE argonc_lexer)
-target_compile_definitions(argon-lex PRIVATE ARGON_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(argon-lex PRIVATE ARGON_VERSION="${ARGON_VERSION}")
 
 add_executable(argonc tools/argonc.cpp)
 target_link_libraries(argonc PRIVATE argonc_compiler)
-target_compile_definitions(argonc PRIVATE ARGON_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(argonc PRIVATE ARGON_VERSION="${ARGON_VERSION}")
 add_dependencies(argonc argon_runtime argon_ui_runtime)
 target_compile_definitions(argonc PRIVATE
     ARGON_RUNTIME_LIBRARY_PATH="$<TARGET_FILE:argon_runtime>"
@@ -256,11 +258,11 @@ add_test(NAME argonc_missing_file
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.cmake
 )
 add_test(NAME argonc_version COMMAND argonc --version)
-set_tests_properties(argonc_version PROPERTIES PASS_REGULAR_EXPRESSION "argonc ${PROJECT_VERSION}")
+set_tests_properties(argonc_version PROPERTIES PASS_REGULAR_EXPRESSION "argonc ${ARGON_VERSION}")
 add_test(NAME argonc_help COMMAND argonc --help)
 set_tests_properties(argonc_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: argonc")
 add_test(NAME argon_lex_version COMMAND argon-lex --version)
-set_tests_properties(argon_lex_version PROPERTIES PASS_REGULAR_EXPRESSION "argon-lex ${PROJECT_VERSION}")
+set_tests_properties(argon_lex_version PROPERTIES PASS_REGULAR_EXPRESSION "argon-lex ${ARGON_VERSION}")
 add_test(NAME argon_lex_help COMMAND argon-lex --help)
 set_tests_properties(argon_lex_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: argon-lex")
 add_test(NAME argon_lex_unknown_option

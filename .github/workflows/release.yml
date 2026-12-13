@@ -146,12 +146,16 @@ jobs:
               "-DLibXml2_DIR=$ARGON_XML2_DIR"
             )
           fi
+          version_args=()
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version_args+=("-DARGON_VERSION=${GITHUB_REF_NAME#v}")
+          fi
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
             -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" \
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
-            -DLLVM_DIR="$ARGON_LLVM_DIR" "${extra_args[@]}"
+            -DLLVM_DIR="$ARGON_LLVM_DIR" "${extra_args[@]}" "${version_args[@]}"
 
       - name: Build and test
         shell: bash
@@ -274,19 +278,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          stage_root="$(cd stage && pwd)"
-          test -d "$stage_root/share/argon/stdlib"
-          compgen -G "$stage_root/lib/*argon_runtime*" >/dev/null || {
+          repo_root="$PWD"
+          test -d stage/share/argon/stdlib
+          compgen -G "stage/lib/*argon_runtime*" >/dev/null || {
             echo "Argon runtime library missing from release package" >&2
             exit 1
           }
-          compgen -G "$stage_root/lib/*argon_ui_runtime*" >/dev/null || {
+          compgen -G "stage/lib/*argon_ui_runtime*" >/dev/null || {
             echo "ArgonUI runtime library missing from release package" >&2
             exit 1
           }
           smoke_dir="$(mktemp -d)"
-          trap 'rm -rf "$smoke_dir"' EXIT
-          cp examples/std_sort.argon "$smoke_dir/"
+          restore_smoke() {
+            if [[ -d "$smoke_dir/package" ]]; then mv "$smoke_dir/package" "$repo_root/stage"; fi
+            if [[ -d "$repo_root/stdlib.release-smoke-hidden" ]]; then mv "$repo_root/stdlib.release-smoke-hidden" "$repo_root/stdlib"; fi
+            rm -rf "$smoke_dir"
+          }
+          trap restore_smoke EXIT
+          # Remove build-tree fallbacks so only the extracted package can satisfy lookups.
+          mv "$repo_root/stage" "$smoke_dir/package"
+          mv "$repo_root/stdlib" "$repo_root/stdlib.release-smoke-hidden"
+          stage_root="$smoke_dir/package"
+          cp "$repo_root/examples/std_sort.argon" "$smoke_dir/"
           cd "$smoke_dir"
           if [[ "$RUNNER_OS" == "Linux" ]]; then export ARGON_CXX=clang++-20; fi
           if [[ "$RUNNER_OS" == "macOS" ]]; then export ARGON_CXX=/usr/bin/clang++; fi
@@ -296,7 +309,6 @@ jobs:
           ./std_sort-program
           argonc -c std_sort.argon -o std_sort.o
           test -s std_sort.o
-
       - name: Create Linux/macOS archive
         if: runner.os != 'Windows'
         shell: bash
@@ -342,5 +354,20 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          body: |
+            ## Argon compiler binaries
+
+            This release contains the `argonc` compiler and the Argon standard library for:
+
+            - Linux x86_64 (`.tar.gz`)
+            - Windows x86_64 (`.zip`)
+            - macOS Intel x86_64 (`.tar.gz`)
+            - macOS Apple Silicon arm64 (`.tar.gz`)
+
+            LLVM runtime libraries are bundled with the compiler packages; installing LLVM separately is not required. The archives also include the Argon runtime libraries, standard library, and third-party license notices.
+
+            **Platform requirements:** native executable linking still uses the host platform C++ toolchain and system SDK/libraries. On Windows this means the supported MSVC/Windows SDK environment; on macOS, Xcode Command Line Tools; on Linux, a compatible C++ linker driver and system development libraries.
+
+            Each archive includes a SHA-256 checksum file. `SHA256SUMS.txt` contains checksums for all platform archives.
           files: |
             release-assets/*
