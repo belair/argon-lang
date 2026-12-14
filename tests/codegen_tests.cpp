@@ -825,6 +825,7 @@ int main(void) {
         assert(hostFile.good());
         hostFile << R"(
 #include "swan/runtime.h"
+#include <string.h>
 extern int swan_panic_entry(void);
 int main(void) {
     SwanRuntimeContext *context = swan_runtime_create(NULL);
@@ -836,7 +837,7 @@ int main(void) {
         error.kind == SWAN_RUNTIME_ERROR_PANIC &&
         error.line == 42 && error.column == 7 &&
         error.frame_count == 1 &&
-        std::strcmp(error.frames[0].file_name, "panic.swan") == 0;
+        strcmp(error.frames[0].file_name, "panic.swan") == 0;
     swan_runtime_set_current(NULL);
     swan_runtime_destroy(context);
     return status == 70 && sawPanic ? 0 : 91;
