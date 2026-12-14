@@ -186,6 +186,7 @@ int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t steps);
 int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
                                  const char* function_name, const char* file_name,
                                  uint32_t line, uint32_t column);
+/* Update the top frame from generated code while its task is registered. */
 int32_t swan_runtime_update_frame_location(SwanRuntimeContext* context,
                                            const char* file_name,
                                            uint32_t line, uint32_t column);
