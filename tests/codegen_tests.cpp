@@ -779,6 +779,7 @@ int main(void) {
     swanc::ir::Function panicMain;
     panicMain.symbol = 1;
     panicMain.name = "main";
+    panicMain.sourceFile = "panic.swan";
     panicMain.returnType = {swanc::ir::TypeKind::Void, "void"};
     swanc::ir::BasicBlock panicEntry;
     panicEntry.id = 1;
@@ -804,7 +805,7 @@ int main(void) {
     assert(panicC.ok());
     assert(panicC.source.find("__swan_panic_at(v1, 42, 7);") != std::string::npos);
     assert(panicC.source.find(
-        "swan_runtime_update_frame_location(swan_context, NULL, 42, 7)") !=
+        "swan_runtime_update_frame_location(swan_context, \"panic.swan\", 42, 7)") !=
         std::string::npos);
     assert(panicC.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
 
@@ -832,7 +833,9 @@ int main(void) {
     SwanRuntimeError error = {0};
     const int sawPanic = swan_runtime_get_error(context, &error) &&
         error.kind == SWAN_RUNTIME_ERROR_PANIC &&
-        error.line == 42 && error.column == 7;
+        error.line == 42 && error.column == 7 &&
+        error.frame_count == 1 &&
+        std::strcmp(error.frames[0].file_name, "panic.swan") == 0;
     swan_runtime_set_current(NULL);
     swan_runtime_destroy(context);
     return status == 70 && sawPanic ? 0 : 91;
