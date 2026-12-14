@@ -504,6 +504,14 @@ public:
             emitRuntimeExit(out, "        ");
             out << "    }\n";
             for (const Instruction& instruction : block.instructions) {
+                out << "    if (swan_context && !swan_runtime_update_frame_location(swan_context, "
+                    << (function_.sourceFile.empty()
+                        ? "NULL" : "\"" + escapeCString(function_.sourceFile) + "\"")
+                    << ", " << static_cast<std::uint32_t>(instruction.location.line)
+                    << ", " << static_cast<std::uint32_t>(instruction.location.column)
+                    << ")) {\n";
+                emitRuntimeExit(out, "        ");
+                out << "    }\n";
                 out << "    if (swan_context && !swan_runtime_consume_steps(swan_context, 1)) {\n";
                 emitRuntimeExit(out, "        ");
                 out << "    }\n";
@@ -1241,6 +1249,7 @@ Result CBackend::generate(const ir::Module& module) const {
         << "extern int32_t swan_runtime_task_enter(SwanRuntimeContext *);\n"
         << "extern void swan_runtime_task_leave(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_enter_frame(SwanRuntimeContext *, const char *, const char *, uint32_t, uint32_t);\n"
+        << "extern int32_t swan_runtime_update_frame_location(SwanRuntimeContext *, const char *, uint32_t, uint32_t);\n"
         << "extern void swan_runtime_leave_frame(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_safepoint(SwanRuntimeContext *);\n"
         << "extern int32_t swan_runtime_consume_steps(SwanRuntimeContext *, uint64_t);\n"
