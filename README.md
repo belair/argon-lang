@@ -8,7 +8,7 @@ Swan is an indentation-based, statically typed programming language for building
 - **A typed foundation:** parsing, semantic analysis, typed intermediate representations, and verification are distinct compiler stages.
 - **Ownership-aware execution:** lifetime analysis, borrowing, and deterministic cleanup are built into the compiler architecture.
 - **Structured optimization:** transformations operate on explicit representations and are checked at stage boundaries.
-- **Native-code direction:** an LLVM-based backend targets native machine code and executable output.
+- **Native compilation:** `swanc` lowers Swan IR directly through LLVM to native object code and executables; it does not transpile Swan source into C.
 - **Application and systems scope:** Swan is designed to support application interfaces alongside performance-sensitive components.
 
 ## Compiler

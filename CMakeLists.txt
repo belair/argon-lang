@@ -145,25 +145,7 @@ target_include_directories(swanc_optimizer PUBLIC
 target_link_libraries(swanc_optimizer PUBLIC swanc_ir)
 target_compile_options(swanc_optimizer PRIVATE -Wall -Wextra -Wpedantic)
 
-add_library(swanc_codegen src/CodeGenerator.cpp)
-target_include_directories(swanc_codegen PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_link_libraries(swanc_codegen PUBLIC swanc_optimizer)
-target_compile_options(swanc_codegen PRIVATE -Wall -Wextra -Wpedantic)
-
-add_executable(swanc_codegen_tests tests/codegen_tests.cpp)
-target_link_libraries(swanc_codegen_tests PRIVATE swanc_codegen)
-target_compile_options(swanc_codegen_tests PRIVATE -UNDEBUG)
-target_compile_definitions(swanc_codegen_tests PRIVATE
-    SWAN_COMPILER_PATH="${CMAKE_C_COMPILER}"
-    SWAN_CXX_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
-    SWAN_RUNTIME_LIBRARY_PATH="$<TARGET_FILE:swan_runtime>"
-    SWAN_RUNTIME_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/runtime/include"
-)
-add_dependencies(swanc_codegen_tests swan_runtime)
-add_test(NAME swanc_codegen_tests COMMAND swanc_codegen_tests)
+# Native code generation is implemented exclusively by the LLVM backend.
 
 add_executable(swanc_ir_optimizer_tests tests/ir_optimizer_tests.cpp)
 target_link_libraries(swanc_ir_optimizer_tests PRIVATE swanc_optimizer)
@@ -324,7 +306,7 @@ if(SWAN_ENABLE_FUZZING)
     )
 endif()
 
-install(TARGETS swan_ui_runtime swanc_lexer swan_macro_expansion swanc_parser swanc_semantic swanc_ir swanc_optimizer swanc_codegen swanc_compiler swan_runtime swan-lex swanc
+install(TARGETS swan_ui_runtime swanc_lexer swan_macro_expansion swanc_parser swanc_semantic swanc_ir swanc_optimizer swanc_compiler swan_runtime swan-lex swanc
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
