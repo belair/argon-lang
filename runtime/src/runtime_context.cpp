@@ -654,6 +654,32 @@ extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
     }
 }
 
+extern "C" int32_t swan_runtime_update_frame_location(
+    SwanRuntimeContext* context, const char* fileName,
+    uint32_t line, uint32_t column) {
+    if (!context || !swan_runtime_check(context)) return 0;
+    bool updated = false;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        auto found = context->frames.find(std::this_thread::get_id());
+        if (found != context->frames.end() && !found->second.empty()) {
+            SwanRuntimeFrame& frame = found->second.back();
+            if (fileName && fileName[0] != '\0')
+                copyText(frame.file_name, fileName);
+            frame.line = line;
+            frame.column = column;
+            updated = true;
+        }
+    }
+    if (!updated) {
+        setError(context, SWAN_RUNTIME_ERROR_HOST,
+                 "Runtime source location update requires an active frame",
+                 line, column);
+        return 0;
+    }
+    return 1;
+}
+
 extern "C" void swan_runtime_leave_frame(SwanRuntimeContext* context) {
     if (!context) return;
     std::lock_guard<std::mutex> lock(context->mutex);
