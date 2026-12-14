@@ -128,7 +128,7 @@ jobs:
             $config = Get-ChildItem llvm-sdk -Recurse -Filter "LLVMConfig.cmake" -File | Select-Object -First 1
           }
           if (-not $config) { throw "LLVMConfig.cmake not found in the verified LLVM SDK" }
-          $root = Get-Item $config.Directory.Parent.Parent.FullName
+          $root = Get-Item (Split-Path (Split-Path (Split-Path $config.FullName -Parent) -Parent) -Parent)
           $llvmBin = Join-Path $root.FullName "bin"
           if (-not (Test-Path (Join-Path $llvmBin "clang-cl.exe"))) { throw "clang-cl.exe missing from LLVM SDK" }
           $env:PATH = "$llvmBin;$env:PATH"
