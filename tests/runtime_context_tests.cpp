@@ -535,6 +535,7 @@ int main() {
     swan_runtime_clear_error(context);
     assert(swan_runtime_update_frame_location(
         context, "nested-updated.swan", 9, 11));
+    assert(swan_runtime_update_frame_location(context, nullptr, 0, 0));
     swan_runtime_set_error(context, SWAN_RUNTIME_ERROR_HOST,
                            "source location snapshot", 0, 0);
     assert(swan_runtime_get_error(context, &error));
