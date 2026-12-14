@@ -524,6 +524,7 @@ int main() {
     assert(error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT);
     swan_runtime_clear_error(context);
 
+    assert(swan_runtime_task_enter(context));
     assert(swan_runtime_enter_frame(context, "main", "main.swan", 1, 1));
     assert(swan_runtime_enter_frame(context, "nested", "main.swan", 2, 3));
     assert(!swan_runtime_enter_frame(context, "too_deep", "main.swan", 3, 5));
@@ -542,6 +543,7 @@ int main() {
     assert(std::strcmp(error.frames[1].file_name, "nested-updated.swan") == 0);
     swan_runtime_leave_frame(context);
     swan_runtime_leave_frame(context);
+    swan_runtime_task_leave(context);
     swan_runtime_clear_error(context);
 
     assert(swan_runtime_has_capability(context, SWAN_CAPABILITY_UI));
