@@ -9,11 +9,11 @@ Version tags matching `v*` are published by `.github/workflows/release-external-
 | macOS Intel x64 | `bin/swanc` | `.tar.gz` |
 | macOS Apple Silicon arm64 | `bin/swanc` | `.tar.gz` |
 
-Each `swan-*` package contains the compiler, `swan-lex`, Swan runtime libraries, and the standard library in `share/swan/`. LLVM libraries and LLVM tools are **not bundled**. The Windows download is a ZIP containing `bin/swanc.exe`; Linux and macOS downloads are `.tar.gz` archives containing `bin/swanc`.
+Each `swan-*` package contains the compiler, `swan-lex`, Swan runtime libraries, and the standard library in `share/swan/`. No LLVM components are included: no LLVM SDK, headers, CMake files, tools, static or shared libraries, DLLs, import libraries, or debug symbols. LLVM is a mandatory external dependency and must be installed separately. The Windows download is a ZIP containing `bin/swanc.exe`; Linux and macOS downloads are `.tar.gz` archives containing `bin/swanc`.
 
 ## Required dependency: LLVM 20
 
-Install LLVM 20 separately on the target machine. The compiler dynamically links against LLVM, so the LLVM shared libraries must be discoverable by the operating system's dynamic loader.
+Install LLVM 20 separately on the target machine. The compiler dynamically links against LLVM, so the LLVM shared libraries must be discoverable by the operating system's dynamic loader. GitHub Actions installs LLVM only in its temporary build environment; that SDK is never copied into the staged package or release archive.
 
 - **Windows:** install the LLVM 20 x64 distribution and add its `bin` directory to `PATH`. This provides the required LLVM DLLs and `clang++` linker driver.
 - **Linux:** install the LLVM 20 runtime and Clang packages (for example, `llvm-20` and `clang-20`). Ensure the LLVM 20 library directory is visible to the dynamic loader; use the distribution's library configuration or `LD_LIBRARY_PATH` if needed.
