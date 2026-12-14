@@ -219,12 +219,15 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   "swan_runtime_generated_leave", llvm::Type::getVoidTy(c), {bytePointerType}, {});
  auto* runtimeGeneratedSafepointFunction = runtimeFunction(
   "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
+ auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
+  "swan_runtime_update_frame_location", i32RuntimeType,
+  {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
   "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
-     !runtimeGeneratedConsumeStepsFunction) {
+     !runtimeUpdateFrameLocationFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
   return r;
  }
@@ -763,6 +766,20 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    b.CreateCondBr(safepointSucceeded, sourceBodyBlock, runtimeFailureBlock);
    b.SetInsertPoint(sourceBodyBlock);
    for(const auto& i:bb.instructions){
+    llvm::Value* sourceFile = f.sourceFile.empty()
+     ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
+     : b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
+    auto* locationResult = b.CreateCall(runtimeUpdateFrameLocationFunction, {
+     runtimeContext, sourceFile,
+     llvm::ConstantInt::get(i32RuntimeType, i.location.line),
+     llvm::ConstantInt::get(i32RuntimeType, i.location.column)
+    }, "swan.runtime.source.location");
+    auto* locationSucceeded = b.CreateICmpNE(
+     locationResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+    auto* stepBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.step", fi);
+    b.CreateCondBr(locationSucceeded, stepBlock, runtimeFailureBlock);
+    b.SetInsertPoint(stepBlock);
     auto* stepResult = b.CreateCall(runtimeGeneratedConsumeStepsFunction, {
      runtimeContext, llvm::ConstantInt::get(i64Type, 1)
     }, "swan.runtime.step");
