@@ -393,7 +393,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    runtimeName = "__swan_array_length";
    returnType = llvm::Type::getInt64Ty(c);
   } else if (symbol.name == "abort") {
-   runtimeName = "__swan_panic";
+   runtimeName = "__swan_panic_at";
+   parameters.push_back(llvm::Type::getInt32Ty(c));
+   parameters.push_back(llvm::Type::getInt32Ty(c));
   } else {
    fail(r.diagnostics, "No LLVM runtime ABI is registered for builtin '" + symbol.name + "'");
    continue;
@@ -929,7 +931,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       if(!x)fail(r.diagnostics,"Undefined call argument",i.location);
       else as.push_back(x);
      }
-     if(as.size()==i.operands.size()){
+     if (i.text == "abort") {
+      as.push_back(llvm::ConstantInt::get(
+       llvm::Type::getInt32Ty(c), i.location.line));
+      as.push_back(llvm::ConstantInt::get(
+       llvm::Type::getInt32Ty(c), i.location.column));
+     }
+     if(as.size()==callee->getFunctionType()->getNumParams()){
       auto* signature=callee->getFunctionType();
       bool matches=as.size()==signature->getNumParams();
       for(std::size_t n=0;matches&&n<as.size();++n) {
