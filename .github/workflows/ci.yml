@@ -32,7 +32,6 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
-          -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Release
       - name: Build macro expansion tests
@@ -61,7 +60,6 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
-          -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Release
       - name: Build SwanUI runtime and compiler
@@ -71,7 +69,6 @@ jobs:
       - name: Configure SwanUI sanitizer build
         run: >-
           cmake -S . -B build-swanui-sanitized -G Ninja
-          -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Debug
           -DSWAN_ENABLE_RUNTIME_SANITIZERS=ON
@@ -101,7 +98,6 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
-          -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -131,7 +127,6 @@ jobs:
       - name: Configure runtime memory sanitizers
         run: >-
           cmake -S . -B build-runtime-sanitized -G Ninja
-          -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Debug
           -DSWAN_ENABLE_RUNTIME_SANITIZERS=ON
@@ -142,7 +137,6 @@ jobs:
       - name: Configure lexer and parser fuzz targets
         run: >-
           cmake -S . -B build-fuzz -G Ninja
-          -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Debug
           -DSWAN_ENABLE_FUZZING=ON
