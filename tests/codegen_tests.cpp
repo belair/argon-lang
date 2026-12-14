@@ -794,13 +794,15 @@ int main(void) {
     panicCall.type = {swanc::ir::TypeKind::Void, "void"};
     panicCall.operands = {1};
     panicCall.text = "abort";
+    panicCall.location.line = 42;
+    panicCall.location.column = 7;
     panicEntry.instructions.push_back(panicCall);
     panicEntry.terminator.kind = swanc::ir::Terminator::Kind::Return;
     panicMain.blocks.push_back(panicEntry);
     panicModule.functions.push_back(panicMain);
     const auto panicC = swanc::codegen::CBackend{}.generate(panicModule);
     assert(panicC.ok());
-    assert(panicC.source.find("__swan_panic(v1);") != std::string::npos);
+    assert(panicC.source.find("__swan_panic_at(v1, 42, 7);") != std::string::npos);
     assert(panicC.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
 
     const std::string panicGeneratedPath = "swanc_codegen_panic_test.c";
@@ -826,7 +828,8 @@ int main(void) {
     const int status = swan_panic_entry();
     SwanRuntimeError error = {0};
     const int sawPanic = swan_runtime_get_error(context, &error) &&
-        error.kind == SWAN_RUNTIME_ERROR_PANIC;
+        error.kind == SWAN_RUNTIME_ERROR_PANIC &&
+        error.line == 42 && error.column == 7;
     swan_runtime_set_current(NULL);
     swan_runtime_destroy(context);
     return status == 70 && sawPanic ? 0 : 91;
