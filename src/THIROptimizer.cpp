@@ -28,7 +28,8 @@ bool parseFloating(const std::string& text, double& value) {
     std::istringstream input(text);
     input.imbue(std::locale::classic());
     input >> std::noskipws >> value;
-    return input && input.peek() == std::char_traits<char>::eof() &&
+    return !input.fail() &&
+           input.rdbuf()->sgetc() == std::char_traits<char>::eof() &&
            std::isfinite(value);
 }
 
