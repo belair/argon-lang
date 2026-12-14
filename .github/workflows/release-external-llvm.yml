@@ -7,6 +7,10 @@ on:
     paths:
       - "CMakeLists.txt"
       - "tools/swanc.cpp"
+      - "src/**"
+      - "include/**"
+      - "runtime/**"
+      - "tests/**"
       - ".github/workflows/release-external-llvm.yml"
       - "docs/binary-releases.md"
   pull_request:
