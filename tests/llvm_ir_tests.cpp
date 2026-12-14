@@ -311,6 +311,15 @@ int main() {
     printCall.text = "print";
     printCall.symbol = 0;
     builtinEntry.instructions.push_back(printCall);
+    ir::Instruction panicCall;
+    panicCall.opcode = ir::Opcode::Call;
+    panicCall.type = {ir::TypeKind::Void, "void"};
+    panicCall.operands = {1};
+    panicCall.text = "abort";
+    panicCall.symbol = 1;
+    panicCall.location.line = 12;
+    panicCall.location.column = 8;
+    builtinEntry.instructions.push_back(panicCall);
     builtinEntry.terminator.kind = ir::Terminator::Kind::Return;
     builtinMain.blocks.push_back(builtinEntry);
     builtinSource.functions.push_back(builtinMain);
@@ -319,8 +328,23 @@ int main() {
     auto builtinGenerated = llvm_backend::IRGenerator{}.generate(builtinSource);
     assert(builtinGenerated.ok());
     assert(builtinGenerated.module->getFunction("__swan_print"));
-    assert(builtinGenerated.module->getFunction("__swan_panic"));
-    assert(!builtinGenerated.module->getFunction("__swan_panic")->hasFnAttribute(llvm::Attribute::NoReturn));
+    assert(!builtinGenerated.module->getFunction("__swan_panic"));
+    auto* panicFunction = builtinGenerated.module->getFunction("__swan_panic_at");
+    assert(panicFunction && !panicFunction->hasFnAttribute(llvm::Attribute::NoReturn));
+    assert(panicFunction->arg_size() == 3);
+    bool sawSourceAwarePanicCall = false;
+    for (const auto& block : *builtinGenerated.module->getFunction("main")) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || call->getCalledFunction() != panicFunction ||
+                call->arg_size() != 3) continue;
+            const auto* line = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(1));
+            const auto* column = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(2));
+            sawSourceAwarePanicCall = line && column &&
+                line->getZExtValue() == 12 && column->getZExtValue() == 8;
+        }
+    }
+    assert(sawSourceAwarePanicCall);
     assert(builtinGenerated.module->getFunction("main")->getReturnType()->isIntegerTy(32));
     auto* builtinLoweredMain = builtinGenerated.module->getFunction("main");
     assert(builtinLoweredMain->getEntryBlock().getName() == "swan.runtime.entry");
