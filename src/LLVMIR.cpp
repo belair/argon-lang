@@ -220,7 +220,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  auto* runtimeGeneratedSafepointFunction = runtimeFunction(
   "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
  auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
-  "swan_runtime_update_frame_location", i32RuntimeType,
+  "swan_runtime_generated_update_frame_location", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
   "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
