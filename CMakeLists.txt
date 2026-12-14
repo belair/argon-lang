@@ -268,6 +268,13 @@ add_test(NAME swanc_missing_file
         -DEXPECTED_EXIT=2
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.cmake
 )
+add_test(NAME swanc_rejects_c_emission
+    COMMAND ${CMAKE_COMMAND}
+        -DPROGRAM=$<TARGET_FILE:swanc>
+        -DSOURCE=--emit-c
+        -DEXPECTED_EXIT=2
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.cmake
+)
 add_test(NAME swanc_version COMMAND swanc --version)
 set_tests_properties(swanc_version PROPERTIES PASS_REGULAR_EXPRESSION "swanc ${SWAN_VERSION}")
 add_test(NAME swanc_help COMMAND swanc --help)
