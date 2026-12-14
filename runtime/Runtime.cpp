@@ -326,10 +326,12 @@ extern "C" std::uint64_t __swan_string_length(const char* value) {
     return value ? static_cast<std::uint64_t>(std::strlen(value)) : 0;
 }
 
-extern "C" void __swan_panic(const char* message) {
+extern "C" void __swan_panic_at(const char* message,
+                                     std::uint32_t line,
+                                     std::uint32_t column) {
     if (SwanRuntimeContext* context = swan_runtime_current()) {
         swan_runtime_set_error(context, SWAN_RUNTIME_ERROR_PANIC,
-                               message ? message : "Swan panic", 0, 0);
+                               message ? message : "Swan panic", line, column);
         return;
     }
     // Preserve fail-fast behavior for host calls that are not associated with
@@ -337,4 +339,8 @@ extern "C" void __swan_panic(const char* message) {
     // structured error and unwinds at its next compiler-inserted guard.
     __swan_log(message ? message : "Swan panic");
     std::abort();
+}
+
+extern "C" void __swan_panic(const char* message) {
+    __swan_panic_at(message, 0, 0);
 }
