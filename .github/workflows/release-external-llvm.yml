@@ -199,7 +199,7 @@ jobs:
           # Reject SDKs, headers, CMake metadata, tools, static/shared libraries,
           # import libraries, DLLs, and debug symbols from every platform package.
           # Do not mistake Swan's own include/swanc/llvm wrapper headers for an LLVM SDK.
-          forbidden='^stage/(llvm[^/]*/|clang[^/]*/|include/(llvm|clang)/|lib/(llvm[^/]*/|cmake/(llvm|clang)/)|bin/(llvm|clang)[^/]*/)|(^|/)(lib)?LLVM[^/]*[.](dll|lib|a|so([.][^/]*)?|dylib|pdb|exp|ilk)
+          forbidden='^stage/(llvm[^/]*/|clang[^/]*/|include/(llvm|clang)/|lib/(llvm[^/]*/|cmake/(llvm|clang)/)|bin/(llvm|clang)[^/]*/)|(^|/)(lib)?LLVM[^/]*[.](dll|lib|a|so([.][^/]*)?|dylib|pdb|exp|ilk)$'
           if find stage -print | grep -Eiq "$forbidden"; then
             echo "LLVM/Clang component unexpectedly present in release package:" >&2
             find stage -print | grep -Ei "$forbidden" >&2 || true
