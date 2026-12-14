@@ -666,8 +666,12 @@ extern "C" int32_t swan_runtime_update_frame_location(
             SwanRuntimeFrame& frame = found->second.back();
             if (fileName && fileName[0] != '\0')
                 copyText(frame.file_name, fileName);
-            frame.line = line;
-            frame.column = column;
+            // Compiler-generated synthetic instructions may have no source
+            // span. Preserve the last known location rather than erasing it.
+            if (line != 0 || column != 0) {
+                frame.line = line;
+                frame.column = column;
+            }
             updated = true;
         }
     }
