@@ -103,9 +103,11 @@ jobs:
           path: |
             .cache/llvm-sdk.tar.xz
             llvm-sdk
+            vcpkg/installed
             vcpkg-binary-cache
-          key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v2
+          key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v3
           restore-keys: |
+            swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v2
             swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v1
 
       - name: Install Windows LLVM 20 development bundle
@@ -135,14 +137,22 @@ jobs:
           Add-Content $env:GITHUB_PATH $llvmBin
           Add-Content $env:GITHUB_ENV "SWAN_LLVM_DIR=$($config.DirectoryName)"
           Add-Content $env:GITHUB_ENV "SWAN_LLVM_BIN=$llvmBin"
-          git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git vcpkg
+          if (-not (Test-Path "vcpkg/vcpkg.exe")) {
+            git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git vcpkg
+            Push-Location vcpkg
+            .\bootstrap-vcpkg.bat
+            Pop-Location
+          }
           $env:VCPKG_DEFAULT_BINARY_CACHE = "$PWD/vcpkg-binary-cache"
           Add-Content $env:GITHUB_ENV "VCPKG_DEFAULT_BINARY_CACHE=$env:VCPKG_DEFAULT_BINARY_CACHE"
-          Push-Location vcpkg
-          .\bootstrap-vcpkg.bat
-          .\vcpkg install "zlib:x64-windows-static-release" "libxml2[core]:x64-windows-static-release"
-          $vcpkgRoot = "$PWD" -Replace '\\','/'
-          Pop-Location
+          $vcpkgRoot = (Resolve-Path "vcpkg").Path -Replace '\\','/'
+          $zlibInstalled = Test-Path "vcpkg/installed/x64-windows-static-release/include/zlib.h"
+          $xmlInstalled = Test-Path "vcpkg/installed/x64-windows-static-release/include/libxml2/libxml/parser.h"
+          if (-not ($zlibInstalled -and $xmlInstalled)) {
+            Push-Location vcpkg
+            .\vcpkg.exe install "zlib:x64-windows-static-release" "libxml2[core]:x64-windows-static-release"
+            Pop-Location
+          }
           $zlibRoot = "$vcpkgRoot/packages/zlib_x64-windows-static-release"
           $xmlRoot = "$vcpkgRoot/packages/libxml2_x64-windows-static-release"
           Add-Content $env:GITHUB_ENV "SWAN_ZLIB_INCLUDE=$zlibRoot/include"
