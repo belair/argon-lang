@@ -90,7 +90,7 @@ int swan_event_iterator_next(SwanEventIterator *it, SwanEventView *event) {
     case SWAN_EVENT_EMPTY:
     case SWAN_EVENT_QUIT: need = 0; break;
     case SWAN_EVENT_WORD:
-        if (it->size - it->offset < 5) return -1;
+        if (it->size - it->offset < 5) { it->offset = start; return -1; }
         event->id = readU32(it->data + it->offset); it->offset += 4;
         event->text_length = it->data[it->offset++];
         need = event->text_length;
