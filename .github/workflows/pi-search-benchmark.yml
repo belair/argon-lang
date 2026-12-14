@@ -94,7 +94,7 @@ jobs:
             local timings="build/comparison-results/$name.runtime_seconds"
             : > "$timings"
 
-            for run in 1 2 3 4 5; do
+            for _ in 1 2 3 4 5; do
               local start finish
               start=$(date +%s%N)
               timeout 60s "$executable" < build/pi_digits.txt > "$output"
