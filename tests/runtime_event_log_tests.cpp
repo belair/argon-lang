@@ -40,6 +40,11 @@ int main() {
     assert(swan_event_iterator_next(&truncated, &event) == -1);
     assert(truncated.offset == 0);
 
+    const uint8_t truncatedWordHeader[] = {SWAN_EVENT_WORD, 1, 2};
+    swan_event_iterator_init(&truncated, truncatedWordHeader, sizeof(truncatedWordHeader));
+    assert(swan_event_iterator_next(&truncated, &event) == -1);
+    assert(truncated.offset == 0);
+
     const uint8_t malformedMove[] = {SWAN_EVENT_MOVE, 1, 2};
     swan_event_iterator_init(&truncated, malformedMove, sizeof(malformedMove));
     assert(swan_event_iterator_next(&truncated, &event) == -1);
