@@ -346,7 +346,7 @@ int main() {
     }
     assert(sawSourceAwarePanicCall);
     auto* updateLocationFunction =
-        builtinGenerated.module->getFunction("swan_runtime_update_frame_location");
+        builtinGenerated.module->getFunction("swan_runtime_generated_update_frame_location");
     assert(updateLocationFunction && updateLocationFunction->arg_size() == 4);
     bool sawInstructionSourceLocation = false;
     for (const auto& block : *builtinGenerated.module->getFunction("main")) {
