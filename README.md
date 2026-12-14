@@ -23,7 +23,7 @@ The lexer utility is `swan-lex`.
 
 ## Binary releases
 
-Version tags will publish [GitHub Releases](https://github.com/lukasbia/swan-lang/releases) provide prebuilt archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. The archives include Swan's runtime, standard library, and the LLVM runtime, so **users do not need to install LLVM**. Creating native executables still requires a compatible platform C++ linker driver and the platform SDK. See [binary release details](docs/binary-releases.md).
+Version tags will publish [GitHub Releases](https://github.com/lukasbia/swan-lang/releases) provide prebuilt archives for Linux x64, macOS Intel, macOS Apple Silicon, and Windows x64. The archives include only the Swan compiler, Swan runtime libraries, and standard library. **LLVM 20 is a separate prerequisite and must be installed by the user**; LLVM shared libraries and tools are not bundled. Creating native executables also requires a compatible platform C++ linker driver and the platform SDK. See [binary release details](docs/binary-releases.md).
 
 ## Development status
 
