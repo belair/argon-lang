@@ -345,6 +345,23 @@ int main() {
         }
     }
     assert(sawSourceAwarePanicCall);
+    auto* updateLocationFunction =
+        builtinGenerated.module->getFunction("swan_runtime_update_frame_location");
+    assert(updateLocationFunction && updateLocationFunction->arg_size() == 4);
+    bool sawInstructionSourceLocation = false;
+    for (const auto& block : *builtinGenerated.module->getFunction("main")) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || call->getCalledFunction() != updateLocationFunction ||
+                call->arg_size() != 4) continue;
+            const auto* line = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(2));
+            const auto* column = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(3));
+            if (line && column && line->getZExtValue() == 12 &&
+                column->getZExtValue() == 8)
+                sawInstructionSourceLocation = true;
+        }
+    }
+    assert(sawInstructionSourceLocation);
     assert(builtinGenerated.module->getFunction("main")->getReturnType()->isIntegerTy(32));
     auto* builtinLoweredMain = builtinGenerated.module->getFunction("main");
     assert(builtinLoweredMain->getEntryBlock().getName() == "swan.runtime.entry");
