@@ -18,6 +18,10 @@ on:
       - "CMakeLists.txt"
       - "tools/swanc.cpp"
       - ".github/workflows/release.yml"
+      - "src/**"
+      - "include/**"
+      - "runtime/**"
+      - "tests/**"
       - ".github/workflows/release-external-llvm.yml"
       - "docs/binary-releases.md"
   workflow_dispatch:
