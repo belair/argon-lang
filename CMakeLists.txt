@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(Swan VERSION 1.0.0 LANGUAGES C CXX)
+project(Swan VERSION 1.0.0 LANGUAGES CXX)
 
 set(SWAN_VERSION "${PROJECT_VERSION}" CACHE STRING "Swan compiler version")
 
@@ -29,7 +29,6 @@ llvm_map_components_to_libnames(SWAN_LLVM_LIBS Core Support Analysis Passes nati
 # Swan source compilation will use LLVM APIs directly, not a compiler driver.
 
 message(STATUS "Swan version: ${SWAN_VERSION}")
-message(STATUS "Swan host C compiler: ${CMAKE_C_COMPILER}")
 message(STATUS "Swan host C++ compiler: ${CMAKE_CXX_COMPILER}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -133,23 +132,7 @@ target_include_directories(swanc_optimizer PUBLIC
 target_link_libraries(swanc_optimizer PUBLIC swanc_ir)
 target_compile_options(swanc_optimizer PRIVATE -Wall -Wextra -Wpedantic)
 
-add_library(swanc_codegen src/CodeGenerator.cpp)
-target_include_directories(swanc_codegen PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
-target_link_libraries(swanc_codegen PUBLIC swanc_optimizer)
-target_compile_options(swanc_codegen PRIVATE -Wall -Wextra -Wpedantic)
-
-add_executable(swanc_codegen_tests tests/codegen_tests.cpp)
-target_link_libraries(swanc_codegen_tests PRIVATE swanc_codegen)
-target_compile_options(swanc_codegen_tests PRIVATE -UNDEBUG)
-target_compile_definitions(swanc_codegen_tests PRIVATE
-    SWAN_COMPILER_PATH="${CMAKE_C_COMPILER}"
-)
-add_test(NAME swanc_codegen_tests COMMAND swanc_codegen_tests)
-
-add_executable(swanc_ir_optimizer_tests tests/ir_optimizer_tests.cpp)
+# Native code generation is implemented exclusively by the LLVM backend.\nadd_executable(swanc_ir_optimizer_tests tests/ir_optimizer_tests.cpp)
 target_link_libraries(swanc_ir_optimizer_tests PRIVATE swanc_optimizer)
 target_compile_options(swanc_ir_optimizer_tests PRIVATE -UNDEBUG)
 add_test(NAME swanc_ir_optimizer_tests COMMAND swanc_ir_optimizer_tests)
@@ -301,7 +284,7 @@ if(SWAN_ENABLE_FUZZING)
     )
 endif()
 
-install(TARGETS swan_ui_runtime swanc_lexer swan_macro_expansion swanc_parser swanc_semantic swanc_ir swanc_optimizer swanc_codegen swanc_compiler swan_runtime swan-lex swanc
+install(TARGETS swan_ui_runtime swanc_lexer swan_macro_expansion swanc_parser swanc_semantic swanc_ir swanc_optimizer swanc_compiler swan_runtime swan-lex swanc
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
