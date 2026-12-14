@@ -32,7 +32,8 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
-          -DCMAKE_C_COMPILER=clang\n          -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Release
       - name: Build macro expansion tests
         run: cmake --build build --target swan_macro_expansion_tests --parallel 2
@@ -60,7 +61,8 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
-          -DCMAKE_C_COMPILER=clang\n          -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Release
       - name: Build SwanUI runtime and compiler
         run: cmake --build build --target swanc swan_ui_runtime_tests swan_ui_animation_tests --parallel 2
@@ -69,7 +71,8 @@ jobs:
       - name: Configure SwanUI sanitizer build
         run: >-
           cmake -S . -B build-swanui-sanitized -G Ninja
-          -DCMAKE_C_COMPILER=clang\n          -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Debug
           -DSWAN_ENABLE_RUNTIME_SANITIZERS=ON
       - name: Build sanitized SwanUI runtime tests
@@ -98,7 +101,8 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja
-          -DCMAKE_C_COMPILER=clang\n          -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --parallel 2
@@ -127,7 +131,8 @@ jobs:
       - name: Configure runtime memory sanitizers
         run: >-
           cmake -S . -B build-runtime-sanitized -G Ninja
-          -DCMAKE_C_COMPILER=clang\n          -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Debug
           -DSWAN_ENABLE_RUNTIME_SANITIZERS=ON
       - name: Build sanitized runtime stress tests
@@ -137,7 +142,8 @@ jobs:
       - name: Configure lexer and parser fuzz targets
         run: >-
           cmake -S . -B build-fuzz -G Ninja
-          -DCMAKE_C_COMPILER=clang\n          -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_COMPILER=clang
+          -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Debug
           -DSWAN_ENABLE_FUZZING=ON
       - name: Build lexer fuzz target
