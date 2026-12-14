@@ -64,9 +64,10 @@ functions when a runtime context is bound:
   the host has not already bound one. Embedded hosts can bind a configured
   context before invoking generated functions.
 
-Generated frame locations currently include function name and the first
-instruction's line/column; source filenames and per-instruction source spans
-are not yet propagated to every runtime call. Compiler-generated
+Generated frames retain function names and update their source filename,
+line, and column before every emitted IR instruction in both C and LLVM
+backends. Structured errors snapshot those current frames, while panic errors
+also record the exact panic instruction coordinates. Compiler-generated
 reference-counted objects allocated through __swan_allocate are charged to
 the currently bound context heap quota, including inline array element
 buffers, enum payloads, and task result storage. Quota leases release when
