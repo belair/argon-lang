@@ -73,12 +73,13 @@ buffers, enum payloads, and task result storage. Quota leases release when
 objects are freed or detach safely during context teardown. Stack-backed C locals and
 compiler-generated temporary storage are not charged.
 
-A __swan_panic raised inside a bound runtime context becomes a structured
-SWAN_RUNTIME_ERROR_PANIC; generated code observes it at the next guard and
-unwinds its runtime frame/task registrations. A panic without a bound context
-retains fail-fast process-abort behavior. Process-level isolation remains an
-OS/container responsibility. Do not treat cooperative in-process controls as
-a sandbox.
+A compiler-generated panic uses __swan_panic_at and records the exact
+instruction line/column in SWAN_RUNTIME_ERROR_PANIC; the legacy __swan_panic
+entry point remains available and records zero coordinates. Generated code
+observes the sticky error at the next guard and unwinds its runtime frame/task
+registrations. A panic without a bound context retains fail-fast process-abort
+behavior. Process-level isolation remains an OS/container responsibility. Do
+not treat cooperative in-process controls as a sandbox.
 
 ## Generated-code context binding
 
