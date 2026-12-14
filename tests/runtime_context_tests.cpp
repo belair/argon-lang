@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <cstdlib>
 #include <thread>
 #include <string>
@@ -530,6 +531,15 @@ int main() {
     assert(error.kind == SWAN_RUNTIME_ERROR_STACK_LIMIT);
     assert(error.frame_count == 2);
     assert(error.frames[0].line == 1 && error.frames[1].line == 2);
+    swan_runtime_clear_error(context);
+    assert(swan_runtime_update_frame_location(
+        context, "nested-updated.swan", 9, 11));
+    swan_runtime_set_error(context, SWAN_RUNTIME_ERROR_HOST,
+                           "source location snapshot", 0, 0);
+    assert(swan_runtime_get_error(context, &error));
+    assert(error.frame_count == 2);
+    assert(error.frames[1].line == 9 && error.frames[1].column == 11);
+    assert(std::strcmp(error.frames[1].file_name, "nested-updated.swan") == 0);
     swan_runtime_leave_frame(context);
     swan_runtime_leave_frame(context);
     swan_runtime_clear_error(context);
