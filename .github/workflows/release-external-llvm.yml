@@ -159,6 +159,7 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
+            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" \
             -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" \
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
             -DLLVM_DIR="$SWAN_LLVM_DIR" "${extra_args[@]}" "${version_args[@]}"
