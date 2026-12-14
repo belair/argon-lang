@@ -103,7 +103,7 @@ jobs:
           path: |
             .cache/llvm-sdk.tar.xz
             llvm-sdk
-            vcpkg
+            vcpkg/installed
             vcpkg-binary-cache
           key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v3
           restore-keys: |
@@ -137,12 +137,10 @@ jobs:
           Add-Content $env:GITHUB_PATH $llvmBin
           Add-Content $env:GITHUB_ENV "SWAN_LLVM_DIR=$($config.DirectoryName)"
           Add-Content $env:GITHUB_ENV "SWAN_LLVM_BIN=$llvmBin"
-          if (-not (Test-Path "vcpkg/vcpkg.exe")) {
-            git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git vcpkg
-            Push-Location vcpkg
-            .\bootstrap-vcpkg.bat
-            Pop-Location
-          }
+          git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git vcpkg
+          Push-Location vcpkg
+          .\bootstrap-vcpkg.bat
+          Pop-Location
           $env:VCPKG_DEFAULT_BINARY_CACHE = "$PWD/vcpkg-binary-cache"
           Add-Content $env:GITHUB_ENV "VCPKG_DEFAULT_BINARY_CACHE=$env:VCPKG_DEFAULT_BINARY_CACHE"
           $vcpkgRoot = (Resolve-Path "vcpkg").Path -Replace '\\','/'
