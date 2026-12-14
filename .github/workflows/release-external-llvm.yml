@@ -34,24 +34,20 @@ jobs:
         include:
           - name: linux-x64
             os: ubuntu-22.04
-            c_compiler: clang-20
             cxx_compiler: clang++-20
             archive: tar.gz
           - name: macos-arm64
             os: macos-15
             llvm_dir: ''
-            c_compiler: /usr/bin/clang
             cxx_compiler: /usr/bin/clang++
             archive: tar.gz
           - name: macos-x64
             os: macos-15-intel
             llvm_dir: ''
-            c_compiler: /usr/bin/clang
             cxx_compiler: /usr/bin/clang++
             archive: tar.gz
           - name: windows-x64
             os: windows-2022
-            c_compiler: clang-cl
             cxx_compiler: clang-cl
             archive: zip
     runs-on: ${{ matrix.os }}
@@ -160,7 +156,7 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
-            -DCMAKE_C_COMPILER="${{ matrix.c_compiler }}" -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" \
+            -DCMAKE_CXX_COMPILER="${{ matrix.cxx_compiler }}" \
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
             -DLLVM_DIR="$SWAN_LLVM_DIR" "${extra_args[@]}" "${version_args[@]}"
 
