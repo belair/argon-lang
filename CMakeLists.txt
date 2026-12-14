@@ -41,7 +41,7 @@ find_package(Threads REQUIRED)
 
 enable_testing()
 
-add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/Runtime.cpp)
+add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/src/event_log.cpp runtime/src/runtime_context.cpp runtime/src/channel.cpp runtime/Runtime.cpp)
 target_include_directories(swan_runtime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtime/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -58,6 +58,7 @@ target_include_directories(swan_ui_runtime PUBLIC
 )
 target_compile_options(swan_ui_runtime PRIVATE -Wall -Wextra -Wpedantic)
 set_target_properties(swan_ui_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(swan_ui_runtime PUBLIC swan_runtime)
 
 add_executable(swan_ui_runtime_tests tests/runtime_ui_tests.cpp)
 target_link_libraries(swan_ui_runtime_tests PRIVATE swan_ui_runtime)
@@ -78,6 +79,17 @@ add_executable(swan_runtime_api_tests tests/runtime_api_tests.cpp)
 target_link_libraries(swan_runtime_api_tests PRIVATE swan_runtime)
 target_compile_options(swan_runtime_api_tests PRIVATE -UNDEBUG)
 add_test(NAME swan_runtime_api_tests COMMAND swan_runtime_api_tests)
+
+add_executable(swan_runtime_event_log_tests tests/runtime_event_log_tests.cpp)
+target_link_libraries(swan_runtime_event_log_tests PRIVATE swan_runtime)
+target_compile_options(swan_runtime_event_log_tests PRIVATE -UNDEBUG)
+add_test(NAME swan_runtime_event_log_tests COMMAND swan_runtime_event_log_tests)
+
+add_executable(swan_runtime_context_tests tests/runtime_context_tests.cpp)
+target_link_libraries(swan_runtime_context_tests PRIVATE swan_runtime)
+target_compile_options(swan_runtime_context_tests PRIVATE -UNDEBUG)
+add_test(NAME swan_runtime_context_tests COMMAND swan_runtime_context_tests)
+set_tests_properties(swan_runtime_context_tests PROPERTIES TIMEOUT 30)
 
 add_library(swanc_lexer
     src/Lexer.cpp
@@ -146,7 +158,11 @@ target_link_libraries(swanc_codegen_tests PRIVATE swanc_codegen)
 target_compile_options(swanc_codegen_tests PRIVATE -UNDEBUG)
 target_compile_definitions(swanc_codegen_tests PRIVATE
     SWAN_COMPILER_PATH="${CMAKE_C_COMPILER}"
+    SWAN_CXX_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
+    SWAN_RUNTIME_LIBRARY_PATH="$<TARGET_FILE:swan_runtime>"
+    SWAN_RUNTIME_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/runtime/include"
 )
+add_dependencies(swanc_codegen_tests swan_runtime)
 add_test(NAME swanc_codegen_tests COMMAND swanc_codegen_tests)
 
 add_executable(swanc_ir_optimizer_tests tests/ir_optimizer_tests.cpp)
@@ -252,6 +268,13 @@ add_test(NAME swanc_missing_file
         -DEXPECTED_EXIT=2
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.cmake
 )
+add_test(NAME swanc_rejects_c_emission
+    COMMAND ${CMAKE_COMMAND}
+        -DPROGRAM=$<TARGET_FILE:swanc>
+        -DSOURCE=--emit-c
+        -DEXPECTED_EXIT=2
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_test.cmake
+)
 add_test(NAME swanc_version COMMAND swanc --version)
 set_tests_properties(swanc_version PROPERTIES PASS_REGULAR_EXPRESSION "swanc ${SWAN_VERSION}")
 add_test(NAME swanc_help COMMAND swanc --help)
@@ -310,7 +333,7 @@ install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY runtime/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY stdlib/ DESTINATION ${CMAKE_INSTALL_DATADIR}/swan/stdlib)
 install(FILES LICENSE licenses/LLVM-LICENSE.txt DESTINATION .)
-install(FILES README.md LEARNING_GUIDE.md docs/binary-releases.md
+install(FILES README.md LEARNING_GUIDE.md docs/binary-releases.md runtime/README.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/swan
 )
 
@@ -417,7 +440,7 @@ if(SWAN_ENABLE_RUNTIME_SANITIZERS)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         message(FATAL_ERROR "Runtime sanitizers require Clang or GCC.")
     endif()
-    foreach(target swan_runtime swan_runtime_memory_tests swan_runtime_api_tests swan_ui_runtime swan_ui_runtime_tests swan_ui_animation_tests)
+    foreach(target swan_runtime swan_runtime_memory_tests swan_runtime_api_tests swan_runtime_event_log_tests swan_runtime_context_tests swan_ui_runtime swan_ui_runtime_tests swan_ui_animation_tests)
         target_compile_options(${target} PRIVATE
             -fsanitize=address,undefined
             -fno-omit-frame-pointer

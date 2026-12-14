@@ -1,7 +1,9 @@
 #include "swan/ui_animation.h"
+#include "swan/runtime.h"
 
 #include <algorithm>
 #include <cmath>
+#include <new>
 #include <unordered_map>
 
 namespace {
@@ -16,6 +18,19 @@ struct Animation {
 };
 std::unordered_map<swan_ui_animation_handle, Animation> animations;
 swan_ui_animation_handle nextAnimation{1};
+
+bool uiAnimationCapabilityAllowed() {
+    SwanRuntimeContext* runtimeContext = swan_runtime_current();
+    return !runtimeContext ||
+        swan_runtime_require_capability(runtimeContext, SWAN_CAPABILITY_UI);
+}
+
+void destroyAnimation(void* userData) {
+    auto* id = static_cast<swan_ui_animation_handle*>(userData);
+    if (!id) return;
+    animations.erase(*id);
+    delete id;
+}
 
 bool validEasing(int32_t easing) {
     return easing >= SWAN_UI_EASE_LINEAR && easing <= SWAN_UI_EASE_IN_OUT;
@@ -47,6 +62,7 @@ void sample(Animation &a) {
 extern "C" {
 swan_ui_animation_handle swan_ui_animation_create(double from, double to,
                                                     double duration_ms, int32_t easing) {
+    if (!uiAnimationCapabilityAllowed()) return 0;
     if (!std::isfinite(from) || !std::isfinite(to) ||
         !std::isfinite(duration_ms) || duration_ms < 0.0 || !validEasing(easing))
         return 0;
@@ -60,11 +76,21 @@ swan_ui_animation_handle swan_ui_animation_create(double from, double to,
     a.running = duration_ms > 0.0 && from != to;
     if (!a.running) a.value = to;
     animations.emplace(id, a);
+    if (SwanRuntimeContext* runtimeContext = swan_runtime_current()) {
+        auto* cleanupId = new (std::nothrow) swan_ui_animation_handle(id);
+        if (!cleanupId ||
+            !swan_runtime_add_cleanup(runtimeContext, destroyAnimation, cleanupId)) {
+            delete cleanupId;
+            animations.erase(id);
+            return 0;
+        }
+    }
     return id;
 }
 
 int64_t swan_ui_animation_retarget(swan_ui_animation_handle id, double to,
                                    double duration_ms, int32_t easing) {
+    if (!uiAnimationCapabilityAllowed()) return 0;
     auto it = animations.find(id);
     if (it == animations.end() || !std::isfinite(to) ||
         !std::isfinite(duration_ms) || duration_ms < 0.0 || !validEasing(easing))
@@ -81,16 +107,19 @@ int64_t swan_ui_animation_retarget(swan_ui_animation_handle id, double to,
 }
 
 double swan_ui_animation_value(swan_ui_animation_handle id) {
+    if (!uiAnimationCapabilityAllowed()) return 0.0;
     auto it = animations.find(id);
     return it == animations.end() ? 0.0 : it->second.value;
 }
 
 int64_t swan_ui_animation_running(swan_ui_animation_handle id) {
+    if (!uiAnimationCapabilityAllowed()) return 0;
     auto it = animations.find(id);
     return it != animations.end() && it->second.running ? 1 : 0;
 }
 
 int64_t swan_ui_animation_advance(double delta_ms) {
+    if (!uiAnimationCapabilityAllowed()) return 0;
     if (!std::isfinite(delta_ms) || delta_ms < 0.0) return 0;
     for (auto &entry : animations) {
         Animation &a = entry.second;
@@ -102,6 +131,7 @@ int64_t swan_ui_animation_advance(double delta_ms) {
 }
 
 int64_t swan_ui_animation_cancel(swan_ui_animation_handle id) {
+    if (!uiAnimationCapabilityAllowed()) return 0;
     auto it = animations.find(id);
     if (it == animations.end()) return 0;
     it->second.running = false;
@@ -111,6 +141,7 @@ int64_t swan_ui_animation_cancel(swan_ui_animation_handle id) {
 }
 
 int64_t swan_ui_animation_destroy(swan_ui_animation_handle id) {
+    if (!uiAnimationCapabilityAllowed()) return 0;
     return animations.erase(id) == 1 ? 1 : 0;
 }
 }

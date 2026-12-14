@@ -24,6 +24,11 @@ int main() {
         compiler.compile(validSource, "valid.swan");
 
     assert(valid.ok());
+    bool sawEntrySourceFile = false;
+    for (const auto& function : valid.module.functions)
+        sawEntrySourceFile |= function.name == "main" &&
+            function.sourceFile == "valid.swan";
+    assert(sawEntrySourceFile);
     assert(valid.statistics.tokenCount > 0);
     assert(valid.statistics.topLevelStatementCount == 1);
     assert(valid.statistics.hirNodeCount == valid.hirModule.nodes.size());
@@ -597,6 +602,15 @@ int main() {
     }
     assert(importedModule.ok());
     assert(importedModule.statistics.functionCount >= 2);
+    bool sawImportedSourceFile = false;
+    bool sawImportedEntryFile = false;
+    for (const auto& function : importedModule.module.functions) {
+        sawImportedSourceFile |=
+            std::filesystem::path(function.sourceFile).filename() == "helper.swan";
+        sawImportedEntryFile |= function.name == "main" &&
+            function.sourceFile == "module-entry.swan";
+    }
+    assert(sawImportedSourceFile && sawImportedEntryFile);
     std::filesystem::remove_all(moduleRoot);
 
 #ifdef SWAN_TEST_STDLIB_DIR

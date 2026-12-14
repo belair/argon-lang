@@ -44,9 +44,8 @@ void destroyArray(void* object) {
         for (std::size_t index = 0; index < array->length; ++index)
             if (values[index]) array->release(values[index]);
     }
-    // Primitive arrays store their element buffer immediately after the
-    // header in the same managed allocation. Managed-element arrays retain a
-    // separate buffer because their destructor must visit each pointer slot.
+    // Every array stores its element buffer inline after the object header;
+    // managed-pointer arrays still visit each slot before the block is freed.
     if (array->elements && array->elements != static_cast<void*>(array + 1))
         std::free(array->elements);
     array->elements = nullptr;
@@ -54,8 +53,8 @@ void destroyArray(void* object) {
 
 void destroyEnum(void* object) {
     auto* value = static_cast<SwanEnum*>(object);
-    // Either allocation may succeed independently. Always free both buffers,
-    // including the partial-construction path when the other allocation fails.
+    // Payload and managed flags live inline after SwanEnum in the same
+    // quota-accounted allocation; only referenced managed values are released.
     if (value->payload && value->managed) {
         for (std::size_t index = 0; index < value->payloadCount; ++index) {
             if (!value->managed[index]) continue;
@@ -63,8 +62,6 @@ void destroyEnum(void* object) {
             if (payload) __swan_release(payload);
         }
     }
-    std::free(value->payload);
-    std::free(value->managed);
     value->payload = nullptr;
     value->managed = nullptr;
 }
@@ -76,7 +73,6 @@ void destroyTask(void* object) {
         std::memcpy(&value, task->result, sizeof(void*));
         if (value) task->release(value);
     }
-    std::free(task->result);
     task->result = nullptr;
 }
 
@@ -105,19 +101,20 @@ extern "C" void* __swan_enum_new(std::uint64_t tag, std::uint64_t payloadCount,
         (payloadCount && (!payload || !managed)) ||
         payloadCount > std::numeric_limits<std::size_t>::max() / sizeof(std::uint64_t))
         return nullptr;
-    auto* value = static_cast<SwanEnum*>(__swan_allocate(sizeof(SwanEnum), destroyEnum));
+    const auto count = static_cast<std::size_t>(payloadCount);
+    const std::size_t payloadBytes = count * sizeof(std::uint64_t);
+    if (payloadBytes > std::numeric_limits<std::size_t>::max() - sizeof(SwanEnum) ||
+        count > std::numeric_limits<std::size_t>::max() - sizeof(SwanEnum) - payloadBytes)
+        return nullptr;
+    auto* value = static_cast<SwanEnum*>(
+        __swan_allocate(sizeof(SwanEnum) + payloadBytes + count, destroyEnum));
     if (!value) return nullptr;
     value->tag = static_cast<std::uint32_t>(tag);
-    value->payloadCount = static_cast<std::size_t>(payloadCount);
-    if (!value->payloadCount) return value;
-    value->payload = static_cast<std::uint64_t*>(
-        std::malloc(value->payloadCount * sizeof(std::uint64_t))
-    );
-    value->managed = static_cast<std::uint8_t*>(std::malloc(value->payloadCount));
-    if (!value->payload || !value->managed) {
-        __swan_release(value);
-        return nullptr;
-    }
+    value->payloadCount = count;
+    if (!count) return value;
+    auto* inlinePayload = reinterpret_cast<std::uint8_t*>(value + 1);
+    value->payload = reinterpret_cast<std::uint64_t*>(inlinePayload);
+    value->managed = inlinePayload + payloadBytes;
     std::memcpy(value->payload, payload, value->payloadCount * sizeof(std::uint64_t));
     std::memcpy(value->managed, managed, value->payloadCount);
     for (std::size_t index = 0; index < value->payloadCount; ++index) {
@@ -151,16 +148,17 @@ extern "C" void* __swan_task_new(const void* result, std::uint64_t resultSize,
                                       void (*retain)(void*), void (*release)(void*)) {
     if (resultSize > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()) ||
         (resultSize && !result)) return nullptr;
-    auto* task = static_cast<SwanTask*>(__swan_allocate(sizeof(SwanTask), destroyTask));
+    const auto size = static_cast<std::size_t>(resultSize);
+    const std::size_t resultBytes = size ? size : 1;
+    if (resultBytes > std::numeric_limits<std::size_t>::max() - sizeof(SwanTask))
+        return nullptr;
+    auto* task = static_cast<SwanTask*>(
+        __swan_allocate(sizeof(SwanTask) + resultBytes, destroyTask));
     if (!task) return nullptr;
-    task->resultSize = static_cast<std::size_t>(resultSize);
-    task->result = std::malloc(task->resultSize ? task->resultSize : 1);
+    task->resultSize = size;
+    task->result = static_cast<void*>(task + 1);
     task->retain = retain;
     task->release = release;
-    if (!task->result) {
-        __swan_release(task);
-        return nullptr;
-    }
     if (task->resultSize) std::memcpy(task->result, result, task->resultSize);
     if (task->retain && task->resultSize == sizeof(void*)) {
         void* value = nullptr;
@@ -213,38 +211,20 @@ extern "C" void* __swan_array_new(std::uint64_t count, std::uint64_t elementSize
     if (stride && length > std::numeric_limits<std::size_t>::max() / stride)
         return nullptr;
 
-    const bool hasManagedElements = retain || release;
-    if (!hasManagedElements) {
-        const std::size_t dataBytes = length * stride;
-        if (dataBytes > std::numeric_limits<std::size_t>::max() - sizeof(SwanArray))
-            return nullptr;
-        // One managed allocation, one zero-fill, and one registry insertion.
-        // This is the common path for numeric/bool arrays used by tight loops.
-        auto* array = static_cast<SwanArray*>(
-            __swan_allocate(sizeof(SwanArray) + dataBytes, destroyArray)
-        );
-        if (!array) return nullptr;
-        array->length = length;
-        array->elementSize = stride;
-        array->elements = static_cast<void*>(array + 1);
-        array->retain = nullptr;
-        array->release = nullptr;
-        return array;
-    }
-
+    const std::size_t dataBytes = length * stride;
+    if (dataBytes > std::numeric_limits<std::size_t>::max() - sizeof(SwanArray))
+        return nullptr;
+    // All element buffers, including managed-pointer arrays, are stored inline
+    // so the context quota covers the complete array payload.
     auto* array = static_cast<SwanArray*>(
-        __swan_allocate(sizeof(SwanArray), destroyArray)
+        __swan_allocate(sizeof(SwanArray) + dataBytes, destroyArray)
     );
     if (!array) return nullptr;
     array->length = length;
     array->elementSize = stride;
+    array->elements = static_cast<void*>(array + 1);
     array->retain = retain;
     array->release = release;
-    array->elements = std::calloc(length ? length : 1, stride ? stride : 1);
-    if (!array->elements) {
-        __swan_release(array);
-        return nullptr;
-    }
     return array;
 }
 
@@ -346,7 +326,21 @@ extern "C" std::uint64_t __swan_string_length(const char* value) {
     return value ? static_cast<std::uint64_t>(std::strlen(value)) : 0;
 }
 
-extern "C" void __swan_panic(const char* message) {
+extern "C" void __swan_panic_at(const char* message,
+                                     std::uint32_t line,
+                                     std::uint32_t column) {
+    if (SwanRuntimeContext* context = swan_runtime_current()) {
+        swan_runtime_set_error(context, SWAN_RUNTIME_ERROR_PANIC,
+                               message ? message : "Swan panic", line, column);
+        return;
+    }
+    // Preserve fail-fast behavior for host calls that are not associated with
+    // a managed execution context. Generated code with a context records a
+    // structured error and unwinds at its next compiler-inserted guard.
     __swan_log(message ? message : "Swan panic");
     std::abort();
+}
+
+extern "C" void __swan_panic(const char* message) {
+    __swan_panic_at(message, 0, 0);
 }

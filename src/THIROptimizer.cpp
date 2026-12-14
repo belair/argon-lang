@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -21,11 +22,14 @@ bool parseInteger(const std::string& text, std::int64_t& value) {
 
 bool parseFloating(const std::string& text, double& value) {
     if (text.empty()) return false;
-    const auto parsed = std::from_chars(
-        text.data(), text.data() + text.size(), value,
-        std::chars_format::general);
-    return parsed.ec == std::errc{} &&
-           parsed.ptr == text.data() + text.size() &&
+    // Floating-point std::from_chars is not implemented by every supported
+    // C++17 standard library (notably older Apple libc++ deployments).
+    // A classic-locale stream keeps decimal parsing portable and deterministic.
+    std::istringstream input(text);
+    input.imbue(std::locale::classic());
+    input >> std::noskipws >> value;
+    return !input.fail() &&
+           input.rdbuf()->sgetc() == std::char_traits<char>::eof() &&
            std::isfinite(value);
 }
 

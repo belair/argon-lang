@@ -194,6 +194,43 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  // call, registry lookup, lock, or temporary copy buffer on the hot path.
  auto* i64Type = llvm::Type::getInt64Ty(c);
  auto* bytePointerType = llvm::PointerType::getUnqual(c);
+ auto* i32RuntimeType = llvm::Type::getInt32Ty(c);
+ llvm::SmallVector<llvm::Type*, 5> generatedEnterParameters{
+  bytePointerType, bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType
+ };
+ llvm::SmallVector<llvm::Type*, 2> generatedStepParameters{
+  bytePointerType, i64Type
+ };
+ auto* runtimeCurrentFunction = runtimeFunction(
+  "swan_runtime_current", bytePointerType, {}, {});
+ const bool requiresUiCapability =
+  std::find(src.imports.begin(), src.imports.end(), "swanui") != src.imports.end();
+ const std::uint64_t defaultRuntimeCapabilities =
+  requiresUiCapability ? 16ULL : 0ULL;
+ auto* runtimeGeneratedMainEnterFunction = runtimeFunction(
+  "swan_runtime_generated_main_enter_with_capabilities", bytePointerType,
+  {i64Type}, {});
+ auto* runtimeGeneratedMainLeaveFunction = runtimeFunction(
+  "swan_runtime_generated_main_leave", llvm::Type::getVoidTy(c),
+  {bytePointerType}, {});
+ auto* runtimeGeneratedEnterFunction = runtimeFunction(
+  "swan_runtime_generated_enter", i32RuntimeType, generatedEnterParameters, {});
+ auto* runtimeGeneratedLeaveFunction = runtimeFunction(
+  "swan_runtime_generated_leave", llvm::Type::getVoidTy(c), {bytePointerType}, {});
+ auto* runtimeGeneratedSafepointFunction = runtimeFunction(
+  "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
+ auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
+  "swan_runtime_generated_update_frame_location", i32RuntimeType,
+  {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
+ auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
+  "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
+ if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
+     !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
+     !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
+     !runtimeUpdateFrameLocationFunction || !runtimeGeneratedConsumeStepsFunction) {
+  r.module.reset();
+  return r;
+ }
  auto* arrayLayout = llvm::StructType::create(
   c, {i64Type, i64Type, bytePointerType, bytePointerType, bytePointerType},
   "swan.runtime.array"
@@ -359,14 +396,15 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    runtimeName = "__swan_array_length";
    returnType = llvm::Type::getInt64Ty(c);
   } else if (symbol.name == "abort") {
-   runtimeName = "__swan_panic";
+   runtimeName = "__swan_panic_at";
+   parameters.push_back(llvm::Type::getInt32Ty(c));
+   parameters.push_back(llvm::Type::getInt32Ty(c));
   } else {
    fail(r.diagnostics, "No LLVM runtime ABI is registered for builtin '" + symbol.name + "'");
    continue;
   }
   auto* function = runtimeFunction(runtimeName, returnType, parameters, {});
   if (function) {
-   if (symbol.name == "abort") function->addFnAttr(llvm::Attribute::NoReturn);
    fs[symbol.id] = function;
   }
  }
@@ -383,6 +421,77 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   std::unordered_map<ir::SymbolId,llvm::FunctionType*> storageCallableTypes;for(const auto& block:f.blocks)blocks[block.id]=llvm::BasicBlock::Create(c,block.name,fi);
   auto a=fi->arg_begin();for(const auto& p:f.parameters){if(a==fi->arg_end())break;if(p.value)vals[p.value]=&*a;++a;}
   llvm::IRBuilder<> b(c);
+  auto* sourceEntryBlock = blocks[f.blocks.front().id];
+  auto* runtimeEntryBlock = llvm::BasicBlock::Create(
+   c, "swan.runtime.entry", fi, sourceEntryBlock);
+  auto* runtimeFailureBlock = llvm::BasicBlock::Create(
+   c, "swan.runtime.failure", fi);
+  auto* runtimeEntryFailureBlock = llvm::BasicBlock::Create(
+   c, "swan.runtime.entry.failure", fi);
+  llvm::BasicBlock* runtimeContextReadyBlock = nullptr;
+  llvm::BasicBlock* runtimeCreateFailureBlock = nullptr;
+  llvm::Value* runtimeContext = nullptr;
+  b.SetInsertPoint(runtimeEntryBlock);
+  if (f.name == "main") {
+   runtimeContext = b.CreateCall(runtimeGeneratedMainEnterFunction, {
+    llvm::ConstantInt::get(i64Type, defaultRuntimeCapabilities)
+   }, "swan.runtime.context");
+   runtimeContextReadyBlock = llvm::BasicBlock::Create(
+    c, "swan.runtime.context.ready", fi);
+   runtimeCreateFailureBlock = llvm::BasicBlock::Create(
+    c, "swan.runtime.context.failure", fi);
+   auto* contextCreated = b.CreateICmpNE(
+    runtimeContext, llvm::ConstantPointerNull::get(bytePointerType));
+   b.CreateCondBr(contextCreated, runtimeContextReadyBlock,
+                  runtimeCreateFailureBlock);
+   b.SetInsertPoint(runtimeCreateFailureBlock);
+   b.CreateRet(llvm::ConstantInt::get(i32RuntimeType, 70));
+   b.SetInsertPoint(runtimeContextReadyBlock);
+  } else {
+   runtimeContext = b.CreateCall(runtimeCurrentFunction, {},
+                                 "swan.runtime.context");
+  }
+  SourceLocation runtimeFrameLocation{};
+  for (const auto& sourceBlock : f.blocks) {
+   if (!sourceBlock.instructions.empty()) {
+    runtimeFrameLocation = sourceBlock.instructions.front().location;
+    break;
+   }
+  }
+  auto* runtimeFunctionName = b.CreateGlobalStringPtr(
+   f.name, "swan.runtime.function");
+  llvm::Value* runtimeFrameFileName = f.sourceFile.empty()
+   ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
+   : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
+      f.sourceFile, "swan.runtime.file"));
+  auto* runtimeFrameEntered = b.CreateCall(runtimeGeneratedEnterFunction, {
+   runtimeContext, runtimeFunctionName, runtimeFrameFileName,
+   llvm::ConstantInt::get(i32RuntimeType,
+    static_cast<uint32_t>(runtimeFrameLocation.line)),
+   llvm::ConstantInt::get(i32RuntimeType,
+    static_cast<uint32_t>(runtimeFrameLocation.column))
+  }, "swan.runtime.frame.entered");
+  auto* runtimeEntrySucceeded = b.CreateICmpNE(
+   runtimeFrameEntered, llvm::ConstantInt::get(i32RuntimeType, 0));
+  b.CreateCondBr(runtimeEntrySucceeded, sourceEntryBlock,
+                 runtimeEntryFailureBlock);
+
+  b.SetInsertPoint(runtimeEntryFailureBlock);
+  if (f.name == "main")
+   b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
+  if (fi->getReturnType()->isVoidTy()) b.CreateRetVoid();
+  else if (f.name == "main")
+   b.CreateRet(llvm::ConstantInt::get(i32RuntimeType, 70));
+  else b.CreateRet(llvm::Constant::getNullValue(fi->getReturnType()));
+
+  b.SetInsertPoint(runtimeFailureBlock);
+  b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
+  if (f.name == "main")
+   b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
+  if (fi->getReturnType()->isVoidTy()) b.CreateRetVoid();
+  else if (f.name == "main") b.CreateRet(llvm::ConstantInt::get(i32RuntimeType, 70));
+  else b.CreateRet(llvm::Constant::getNullValue(fi->getReturnType()));
+
   // Fixed-size stack slots must live in the function entry block. Allocating
   // them at the current insertion point inside loops grows the stack on every
   // iteration and eventually corrupts array access output buffers.
@@ -648,7 +757,38 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    heapArrayLayouts.clear();
    checkedStackArrayIndices.clear();
    b.SetInsertPoint(blocks[bb.id]);
+   auto* safepointResult = b.CreateCall(
+    runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.safepoint");
+   auto* safepointSucceeded = b.CreateICmpNE(
+    safepointResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+   auto* sourceBodyBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.body", fi);
+   b.CreateCondBr(safepointSucceeded, sourceBodyBlock, runtimeFailureBlock);
+   b.SetInsertPoint(sourceBodyBlock);
    for(const auto& i:bb.instructions){
+    llvm::Value* sourceFile = f.sourceFile.empty()
+     ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
+     : b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
+    auto* locationResult = b.CreateCall(runtimeUpdateFrameLocationFunction, {
+     runtimeContext, sourceFile,
+     llvm::ConstantInt::get(i32RuntimeType, i.location.line),
+     llvm::ConstantInt::get(i32RuntimeType, i.location.column)
+    }, "swan.runtime.source.location");
+    auto* locationSucceeded = b.CreateICmpNE(
+     locationResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+    auto* stepBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.step", fi);
+    b.CreateCondBr(locationSucceeded, stepBlock, runtimeFailureBlock);
+    b.SetInsertPoint(stepBlock);
+    auto* stepResult = b.CreateCall(runtimeGeneratedConsumeStepsFunction, {
+     runtimeContext, llvm::ConstantInt::get(i64Type, 1)
+    }, "swan.runtime.step");
+    auto* stepSucceeded = b.CreateICmpNE(
+     stepResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+    auto* instructionBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.instruction", fi);
+    b.CreateCondBr(stepSucceeded, instructionBlock, runtimeFailureBlock);
+    b.SetInsertPoint(instructionBlock);
     auto op=[&](std::size_t n)->llvm::Value*{if(n>=i.operands.size()||!vals.count(i.operands[n]))return nullptr;return vals[i.operands[n]];};
     llvm::Value* v=nullptr;
     switch(i.opcode){
@@ -808,7 +948,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       if(!x)fail(r.diagnostics,"Undefined call argument",i.location);
       else as.push_back(x);
      }
-     if(as.size()==i.operands.size()){
+     if (i.text == "abort") {
+      as.push_back(llvm::ConstantInt::get(
+       llvm::Type::getInt32Ty(c), i.location.line));
+      as.push_back(llvm::ConstantInt::get(
+       llvm::Type::getInt32Ty(c), i.location.column));
+     }
+     if(as.size()==callee->getFunctionType()->getNumParams()){
       auto* signature=callee->getFunctionType();
       bool matches=as.size()==signature->getNumParams();
       for(std::size_t n=0;matches&&n<as.size();++n) {
@@ -1457,7 +1603,20 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    switch(t.kind){
    case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
    case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
-   case ir::Terminator::Kind::Return:
+   case ir::Terminator::Kind::Return: {
+    // A nested call can fail on its final instruction. Poll once more before
+    // returning so the caller cannot accidentally publish a success value.
+    auto* returnGuard = b.CreateCall(
+     runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.return.guard");
+    auto* returnAccepted = b.CreateICmpNE(
+     returnGuard, llvm::ConstantInt::get(i32RuntimeType, 0));
+    auto* returnBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.return", fi);
+    b.CreateCondBr(returnAccepted, returnBlock, runtimeFailureBlock);
+    b.SetInsertPoint(returnBlock);
+    b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
+    if (f.name == "main")
+     b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
     if (t.value == ir::InvalidValue) {
      if (f.name == "main" && f.returnType.kind == ir::TypeKind::Void)
       b.CreateRet(llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 0));
@@ -1475,7 +1634,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else b.CreateRet(returnValue);
     } else fail(r.diagnostics, "Undefined return value", t.location);
     break;
-   case ir::Terminator::Kind::Unreachable:b.CreateUnreachable();break;
+   }
+   case ir::Terminator::Kind::Unreachable:
+    b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
+    if (f.name == "main")
+     b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
+    b.CreateUnreachable();break;
    case ir::Terminator::Kind::None:fail(r.diagnostics,"Unterminated block '"+bb.name+"'");break;
    }
   }

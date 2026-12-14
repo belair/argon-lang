@@ -6,6 +6,7 @@
 #include <iostream>
 #include <utility>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Constants.h>
 
 int main() {
     using namespace swanc;
@@ -197,6 +198,87 @@ int main() {
     assert(generated.module->getFunction("point_x"));
     assert(generated.module->getFunction("point_x")->getEntryBlock().size() >= 4);
 
+    auto* loweredCalculate = generated.module->getFunction("calculate");
+    bool sawGeneratedEnter = false;
+    bool sawGeneratedLeave = false;
+    bool sawGeneratedSafepoint = false;
+    bool sawGeneratedStepCharge = false;
+    for (const auto& block : *loweredCalculate) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || !call->getCalledFunction()) continue;
+            const auto name = call->getCalledFunction()->getName();
+            sawGeneratedEnter |= name == "swan_runtime_generated_enter";
+            sawGeneratedLeave |= name == "swan_runtime_generated_leave";
+            sawGeneratedSafepoint |= name == "swan_runtime_generated_safepoint";
+            sawGeneratedStepCharge |= name == "swan_runtime_generated_consume_steps";
+        }
+    }
+    assert(sawGeneratedEnter && sawGeneratedLeave);
+    assert(sawGeneratedSafepoint && sawGeneratedStepCharge);
+
+    ir::Module entryModule;
+    entryModule.imports.push_back("swanui");
+    ir::Function entryMain;
+    entryMain.name = "main";
+    entryMain.sourceFile = "llvm-entry.swan";
+    entryMain.returnType = {ir::TypeKind::Void, "void"};
+    ir::BasicBlock entryMainBlock;
+    entryMainBlock.id = 1;
+    entryMainBlock.name = "entry";
+    entryMainBlock.terminator.kind = ir::Terminator::Kind::Return;
+    entryMain.blocks.push_back(entryMainBlock);
+    entryModule.functions.push_back(entryMain);
+    auto generatedEntry = llvm_backend::IRGenerator{}.generate(entryModule);
+    assert(generatedEntry.ok());
+    bool sawCapabilityAwareMainContext = false;
+    bool sawDefaultMainCleanup = false;
+    bool sawInferredUiCapability = false;
+    bool sawSourceFilename = false;
+    auto* loweredMain = generatedEntry.module->getFunction("main");
+    assert(loweredMain);
+    for (const auto& block : *loweredMain) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || !call->getCalledFunction()) continue;
+            const auto name = call->getCalledFunction()->getName();
+            sawCapabilityAwareMainContext |=
+                name == "swan_runtime_generated_main_enter_with_capabilities";
+            sawDefaultMainCleanup |= name == "swan_runtime_generated_main_leave";
+            if (name == "swan_runtime_generated_enter" && call->arg_size() == 5)
+                sawSourceFilename |=
+                    !llvm::isa<llvm::ConstantPointerNull>(call->getArgOperand(2));
+            if (name == "swan_runtime_generated_main_enter_with_capabilities" &&
+                call->arg_size() == 1) {
+                const auto* capabilityMask =
+                    llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(0));
+                sawInferredUiCapability |= capabilityMask &&
+                    capabilityMask->getZExtValue() == 16ULL;
+            }
+        }
+    }
+    assert(sawCapabilityAwareMainContext && sawDefaultMainCleanup && sawInferredUiCapability && sawSourceFilename);
+
+    auto defaultDenyModule = entryModule;
+    defaultDenyModule.imports.clear();
+    auto defaultDenyEntry = llvm_backend::IRGenerator{}.generate(defaultDenyModule);
+    assert(defaultDenyEntry.ok());
+    auto* defaultDenyMain = defaultDenyEntry.module->getFunction("main");
+    assert(defaultDenyMain);
+    bool sawZeroCapabilityMask = false;
+    for (const auto& block : *defaultDenyMain) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || !call->getCalledFunction() ||
+                call->getCalledFunction()->getName() !=
+                    "swan_runtime_generated_main_enter_with_capabilities" ||
+                call->arg_size() != 1) continue;
+            const auto* mask = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(0));
+            sawZeroCapabilityMask |= mask && mask->isZero();
+        }
+    }
+    assert(sawZeroCapabilityMask);
+
     ir::Module builtinSource;
     builtinSource.name = "builtin.runtime.test";
     semantic::SymbolInfo printBuiltin;
@@ -204,6 +286,11 @@ int main() {
     printBuiltin.kind = semantic::SymbolKind::Builtin;
     printBuiltin.name = "print";
     builtinSource.symbols.push_back(printBuiltin);
+    semantic::SymbolInfo abortBuiltin;
+    abortBuiltin.id = 1;
+    abortBuiltin.kind = semantic::SymbolKind::Builtin;
+    abortBuiltin.name = "abort";
+    builtinSource.symbols.push_back(abortBuiltin);
 
     ir::Function builtinMain;
     builtinMain.name = "main";
@@ -224,6 +311,15 @@ int main() {
     printCall.text = "print";
     printCall.symbol = 0;
     builtinEntry.instructions.push_back(printCall);
+    ir::Instruction panicCall;
+    panicCall.opcode = ir::Opcode::Call;
+    panicCall.type = {ir::TypeKind::Void, "void"};
+    panicCall.operands = {1};
+    panicCall.text = "abort";
+    panicCall.symbol = 1;
+    panicCall.location.line = 12;
+    panicCall.location.column = 8;
+    builtinEntry.instructions.push_back(panicCall);
     builtinEntry.terminator.kind = ir::Terminator::Kind::Return;
     builtinMain.blocks.push_back(builtinEntry);
     builtinSource.functions.push_back(builtinMain);
@@ -232,9 +328,49 @@ int main() {
     auto builtinGenerated = llvm_backend::IRGenerator{}.generate(builtinSource);
     assert(builtinGenerated.ok());
     assert(builtinGenerated.module->getFunction("__swan_print"));
+    assert(!builtinGenerated.module->getFunction("__swan_panic"));
+    auto* panicFunction = builtinGenerated.module->getFunction("__swan_panic_at");
+    assert(panicFunction && !panicFunction->hasFnAttribute(llvm::Attribute::NoReturn));
+    assert(panicFunction->arg_size() == 3);
+    bool sawSourceAwarePanicCall = false;
+    for (const auto& block : *builtinGenerated.module->getFunction("main")) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || call->getCalledFunction() != panicFunction ||
+                call->arg_size() != 3) continue;
+            const auto* line = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(1));
+            const auto* column = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(2));
+            sawSourceAwarePanicCall = line && column &&
+                line->getZExtValue() == 12 && column->getZExtValue() == 8;
+        }
+    }
+    assert(sawSourceAwarePanicCall);
+    auto* updateLocationFunction =
+        builtinGenerated.module->getFunction("swan_runtime_generated_update_frame_location");
+    assert(updateLocationFunction && updateLocationFunction->arg_size() == 4);
+    bool sawInstructionSourceLocation = false;
+    for (const auto& block : *builtinGenerated.module->getFunction("main")) {
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || call->getCalledFunction() != updateLocationFunction ||
+                call->arg_size() != 4) continue;
+            const auto* line = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(2));
+            const auto* column = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(3));
+            if (line && column && line->getZExtValue() == 12 &&
+                column->getZExtValue() == 8)
+                sawInstructionSourceLocation = true;
+        }
+    }
+    assert(sawInstructionSourceLocation);
     assert(builtinGenerated.module->getFunction("main")->getReturnType()->isIntegerTy(32));
-    assert(builtinGenerated.module->getFunction("main")->getEntryBlock().getTerminator()->getOpcode()
-           == llvm::Instruction::Ret);
+    auto* builtinLoweredMain = builtinGenerated.module->getFunction("main");
+    assert(builtinLoweredMain->getEntryBlock().getName() == "swan.runtime.entry");
+    assert(builtinLoweredMain->getEntryBlock().getTerminator()->getOpcode()
+           == llvm::Instruction::Br);
+    bool builtinMainHasReturn = false;
+    for (const auto& block : *builtinLoweredMain)
+        builtinMainHasReturn |= llvm::isa<llvm::ReturnInst>(block.getTerminator());
+    assert(builtinMainHasReturn);
 
     ir::Module arraySource;
     arraySource.name = "llvm.array.test";

@@ -1,7 +1,9 @@
 #include "swan/ui.h"
+#include "swan/runtime.h"
 #include <cassert>
 #include <cmath>
 #include <string>
+#include <thread>
 
 static int renderedRects=0, renderedTexts=0, renderedImages=0, renderedCircles=0, renderedGradients=0, renderedLines=0;
 static void fillRect(void*,float,float,float,float,uint32_t,float,float,float,float){++renderedRects;}
@@ -14,6 +16,14 @@ static void drawLine(void*,float,float,float,float,float,uint32_t,float,float,fl
 int main() {
     const auto context=swan_ui_create();
     assert(context!=0);
+    bool rejectedCrossThreadAccess = false;
+    std::thread wrongThread([&] {
+        rejectedCrossThreadAccess =
+            swan_ui_view_create(context, SWAN_UI_VIEW) == 0;
+        swan_ui_destroy(context);
+    });
+    wrongThread.join();
+    assert(rejectedCrossThreadAccess);
     const auto root=swan_ui_view_create(context,SWAN_UI_VSTACK);
     const auto title=swan_ui_view_create(context,SWAN_UI_TEXT);
     const auto button=swan_ui_view_create(context,SWAN_UI_BUTTON);
@@ -268,4 +278,40 @@ int main() {
     assert(swan_ui_view_add(context,field,root)==0);
     swan_ui_destroy(context);
     assert(swan_ui_command_count(context)==0);
+
+    // Managed runs are default-deny for UI access; explicit UI capability
+    // grants enable the same host API.
+    SwanRuntimeContext* deniedUi = swan_runtime_create(nullptr);
+    assert(deniedUi);
+    swan_runtime_set_current(deniedUi);
+    assert(swan_ui_create() == 0);
+    SwanRuntimeError runtimeError{};
+    assert(swan_runtime_get_error(deniedUi, &runtimeError));
+    assert(runtimeError.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
+    swan_runtime_clear_error(deniedUi);
+    swan_runtime_set_current(nullptr);
+    const auto preexistingUi = swan_ui_create();
+    assert(preexistingUi != 0);
+    swan_runtime_set_current(deniedUi);
+    assert(swan_ui_view_create(preexistingUi, SWAN_UI_VIEW) == 0);
+    assert(swan_runtime_get_error(deniedUi, &runtimeError));
+    assert(runtimeError.kind == SWAN_RUNTIME_ERROR_CAPABILITY);
+    swan_runtime_set_current(nullptr);
+    swan_ui_destroy(preexistingUi);
+    swan_runtime_destroy(deniedUi);
+
+    SwanRuntimeConfig uiConfig{};
+    uiConfig.capabilities = SWAN_CAPABILITY_UI;
+    SwanRuntimeContext* allowedUi = swan_runtime_create(&uiConfig);
+    assert(allowedUi);
+    swan_runtime_set_current(allowedUi);
+    const auto permittedUi = swan_ui_create();
+    assert(permittedUi != 0);
+    assert(swan_ui_view_create(permittedUi, SWAN_UI_VIEW) != 0);
+    swan_runtime_set_current(nullptr);
+    // Runtime teardown automatically releases UI contexts registered by the
+    // active run, even when the host omitted an explicit swan_ui_destroy.
+    swan_runtime_destroy(allowedUi);
+    assert(swan_ui_view_create(permittedUi, SWAN_UI_VIEW) == 0);
+    swan_ui_destroy(permittedUi);
 }

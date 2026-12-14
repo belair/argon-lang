@@ -2,9 +2,11 @@
 
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
-#include <string>\n#include <utility>
+#include <string>
+#include <utility>
 
 #ifndef SWAN_COMPILER_PATH
 #define SWAN_COMPILER_PATH "clang"
@@ -15,6 +17,7 @@ int main() {
     swanc::ir::Function function;
     function.symbol = 1;
     function.name = "main";
+    function.sourceFile = "generated-main.swan";
     function.returnType = {swanc::ir::TypeKind::Void, "void"};
 
     swanc::ir::BasicBlock entry;
@@ -536,6 +539,26 @@ int main() {
     assert(generated.source.find(".payload.Some = {.value = v25}") != std::string::npos);
     assert(generated.source.find("v36 = (v34.tag == v35.tag)") != std::string::npos);
     assert(generated.source.find("struct swan_closure") != std::string::npos);
+    assert(generated.source.find("swan_runtime_enter_frame") != std::string::npos);
+    assert(generated.source.find(
+        "swan_runtime_enter_frame(swan_context, \"main\", \"generated-main.swan\",") !=
+        std::string::npos);
+    assert(generated.source.find("swan_runtime_safepoint") != std::string::npos);
+    assert(generated.source.find("swan_runtime_consume_steps(swan_context, 1)") != std::string::npos);
+    assert(generated.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
+    assert(generated.source.find("swan_runtime_generated_main_enter_with_capabilities(0ULL)") != std::string::npos);
+    assert(generated.source.find("swan_runtime_check(swan_execution_context)") != std::string::npos);
+    assert(generated.source.find(
+        "if (!swan_runtime_task_enter(swan_execution_context))") != std::string::npos);
+    assert(generated.source.find(
+        "if (swan_main_task_active) swan_runtime_task_leave(swan_execution_context)") !=
+        std::string::npos);
+    const auto mainStatusCheck =
+        generated.source.find("swan_runtime_check(swan_execution_context)");
+    const auto mainTaskLeave =
+        generated.source.find("swan_runtime_task_leave(swan_execution_context)", mainStatusCheck);
+    assert(mainTaskLeave != std::string::npos && mainTaskLeave > mainStatusCheck);
+    assert(generated.source.find("swan_exit_code = 70") != std::string::npos);
     assert(generated.source.find("struct swan_env_60") != std::string::npos);
     assert(generated.source.find("->capture_0") != std::string::npos);
     assert(generated.source.find(".environment = &(struct swan_env_60)") != std::string::npos);
@@ -547,6 +570,13 @@ int main() {
     assert(generated.source.find("v1.has_environment") != std::string::npos);
     assert(generated.source.find("((int64_t (*) (void *, int64_t))v1.function)") != std::string::npos);
 
+    // Generated entry points receive only capabilities implied by imports.
+    auto uiModule = module;
+    uiModule.imports.push_back("swanui");
+    const auto generatedUi = swanc::codegen::CBackend{}.generate(uiModule);
+    assert(generatedUi.ok());
+    assert(generatedUi.source.find(
+        "swan_runtime_generated_main_enter_with_capabilities(16ULL)") != std::string::npos);
 
     const std::string generatedPath = "swanc_codegen_generated_test.c";
     {
@@ -560,6 +590,98 @@ int main() {
     const int compileStatus = std::system(compileCommand.c_str());
     std::remove(generatedPath.c_str());
     assert(compileStatus == 0);
+
+    // Execute generated C against a configured runtime context. A one-step
+    // budget must stop the second IR instruction and unwind the generated
+    // frame/task registrations before returning to the host.
+    swanc::ir::Module guardedModule;
+    swanc::ir::Function guardedMain;
+    guardedMain.symbol = 1;
+    guardedMain.name = "main";
+    guardedMain.returnType = {swanc::ir::TypeKind::Int, "i64"};
+    swanc::ir::BasicBlock guardedEntry;
+    guardedEntry.id = 1;
+    guardedEntry.name = "entry";
+    swanc::ir::Instruction guardedFirst;
+    guardedFirst.opcode = swanc::ir::Opcode::Constant;
+    guardedFirst.result = 1;
+    guardedFirst.type = {swanc::ir::TypeKind::Int, "i64"};
+    guardedFirst.text = "11";
+    guardedEntry.instructions.push_back(guardedFirst);
+    swanc::ir::Instruction guardedSecond;
+    guardedSecond.opcode = swanc::ir::Opcode::Constant;
+    guardedSecond.result = 2;
+    guardedSecond.type = {swanc::ir::TypeKind::Int, "i64"};
+    guardedSecond.text = "22";
+    guardedEntry.instructions.push_back(guardedSecond);
+    guardedEntry.terminator.kind = swanc::ir::Terminator::Kind::Return;
+    guardedEntry.terminator.value = 2;
+    guardedMain.blocks.push_back(guardedEntry);
+    guardedModule.functions.push_back(guardedMain);
+    const auto guardedGenerated = swanc::codegen::CBackend{}.generate(guardedModule);
+    assert(guardedGenerated.ok());
+
+    const std::string guardedSourcePath = "swanc_codegen_runtime_guard_test.c";
+    const std::string hostSourcePath = "swanc_codegen_runtime_guard_host.c";
+    const std::string generatedObjectPath = "swanc_codegen_runtime_guard_generated.o";
+    const std::string hostObjectPath = "swanc_codegen_runtime_guard_host.o";
+    const std::string executablePath = "swanc_codegen_runtime_guard_test";
+    {
+        std::ofstream generatedFile(guardedSourcePath);
+        assert(generatedFile.good());
+        generatedFile << guardedGenerated.source;
+    }
+    {
+        std::ofstream hostFile(hostSourcePath);
+        assert(hostFile.good());
+        hostFile << R"(
+#include "swan/runtime.h"
+extern int swan_generated_entry(void);
+int main(void) {
+    SwanRuntimeConfig config = {0};
+    config.max_steps = 1;
+    config.max_stack_depth = 1;
+    SwanRuntimeContext *context = swan_runtime_create(&config);
+    if (!context) return 90;
+    swan_runtime_set_current(context);
+    const int result = swan_generated_entry();
+    SwanRuntimeError error = {0};
+    const int sawStepLimit = swan_runtime_get_error(context, &error) &&
+        error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT;
+    swan_runtime_clear_error(context);
+    SwanRuntimeMetrics metrics = {0};
+    swan_runtime_get_metrics(context, &metrics);
+    const int frameWasReleased =
+        swan_runtime_enter_frame(context, "host_probe", NULL, 1, 1);
+    if (frameWasReleased) swan_runtime_leave_frame(context);
+    swan_runtime_set_current(NULL);
+    swan_runtime_destroy(context);
+    return result == 70 && sawStepLimit && metrics.steps_consumed == 1 &&
+        frameWasReleased ? 0 : 91;
+}
+)";
+    }
+    const std::string compileGenerated =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -Dmain=swan_generated_entry -c " +
+        guardedSourcePath + " -o " + generatedObjectPath;
+    const std::string compileHost =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -I\"" + SWAN_RUNTIME_INCLUDE_DIR + "\" -c " +
+        hostSourcePath + " -o " + hostObjectPath;
+    const std::string linkCommand =
+        std::string(SWAN_CXX_COMPILER_PATH) + " " + generatedObjectPath + " " +
+        hostObjectPath + " \"" + SWAN_RUNTIME_LIBRARY_PATH +
+        "\" -pthread -o " + executablePath;
+    assert(std::system(compileGenerated.c_str()) == 0);
+    assert(std::system(compileHost.c_str()) == 0);
+    assert(std::system(linkCommand.c_str()) == 0);
+    assert(std::system(("./" + executablePath).c_str()) == 0);
+    std::remove(guardedSourcePath.c_str());
+    std::remove(hostSourcePath.c_str());
+    std::remove(generatedObjectPath.c_str());
+    std::remove(hostObjectPath.c_str());
+    std::remove(executablePath.c_str());
 
     // An empty module cannot become an executable because it has no entry point.
     const swanc::ir::Module empty;
@@ -651,6 +773,98 @@ int main() {
     assert(unsignedC.source.find("%llu") != std::string::npos);
     assert(unsignedC.source.find("(unsigned long long)") != std::string::npos);
     assert(unsignedC.source.find("uint64_t v1") != std::string::npos);
+
+    // The C backend lowers abort through a structured runtime panic. The
+    // return guard immediately after it observes the error and unwinds.
+    swanc::ir::Module panicModule;
+    swanc::ir::Function panicMain;
+    panicMain.symbol = 1;
+    panicMain.name = "main";
+    panicMain.sourceFile = "panic.swan";
+    panicMain.returnType = {swanc::ir::TypeKind::Void, "void"};
+    swanc::ir::BasicBlock panicEntry;
+    panicEntry.id = 1;
+    panicEntry.name = "entry";
+    swanc::ir::Instruction panicMessage;
+    panicMessage.opcode = swanc::ir::Opcode::Constant;
+    panicMessage.result = 1;
+    panicMessage.type = {swanc::ir::TypeKind::String, "string"};
+    panicMessage.text = "\"controlled panic\"";
+    panicEntry.instructions.push_back(panicMessage);
+    swanc::ir::Instruction panicCall;
+    panicCall.opcode = swanc::ir::Opcode::Call;
+    panicCall.type = {swanc::ir::TypeKind::Void, "void"};
+    panicCall.operands = {1};
+    panicCall.text = "abort";
+    panicCall.location.line = 42;
+    panicCall.location.column = 7;
+    panicEntry.instructions.push_back(panicCall);
+    panicEntry.terminator.kind = swanc::ir::Terminator::Kind::Return;
+    panicMain.blocks.push_back(panicEntry);
+    panicModule.functions.push_back(panicMain);
+    const auto panicC = swanc::codegen::CBackend{}.generate(panicModule);
+    assert(panicC.ok());
+    assert(panicC.source.find("__swan_panic_at(v1, 42, 7);") != std::string::npos);
+    assert(panicC.source.find(
+        "swan_runtime_update_frame_location(swan_context, \"panic.swan\", 42, 7)") !=
+        std::string::npos);
+    assert(panicC.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
+
+    const std::string panicGeneratedPath = "swanc_codegen_panic_test.c";
+    const std::string panicHostPath = "swanc_codegen_panic_host.c";
+    const std::string panicGeneratedObject = "swanc_codegen_panic_generated.o";
+    const std::string panicHostObject = "swanc_codegen_panic_host.o";
+    const std::string panicExecutable = "swanc_codegen_panic_test";
+    {
+        std::ofstream generatedFile(panicGeneratedPath);
+        assert(generatedFile.good());
+        generatedFile << panicC.source;
+    }
+    {
+        std::ofstream hostFile(panicHostPath);
+        assert(hostFile.good());
+        hostFile << R"(
+#include "swan/runtime.h"
+#include <string.h>
+extern int swan_panic_entry(void);
+int main(void) {
+    SwanRuntimeContext *context = swan_runtime_create(NULL);
+    if (!context) return 90;
+    swan_runtime_set_current(context);
+    const int status = swan_panic_entry();
+    SwanRuntimeError error = {0};
+    const int sawPanic = swan_runtime_get_error(context, &error) &&
+        error.kind == SWAN_RUNTIME_ERROR_PANIC &&
+        error.line == 42 && error.column == 7 &&
+        error.frame_count == 1 &&
+        strcmp(error.frames[0].file_name, "panic.swan") == 0;
+    swan_runtime_set_current(NULL);
+    swan_runtime_destroy(context);
+    return status == 70 && sawPanic ? 0 : 91;
+}
+)";
+    }
+    const std::string compilePanicGenerated =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -Dmain=swan_panic_entry -c " +
+        panicGeneratedPath + " -o " + panicGeneratedObject;
+    const std::string compilePanicHost =
+        std::string(SWAN_COMPILER_PATH) +
+        " -std=c11 -Werror -I\"" + SWAN_RUNTIME_INCLUDE_DIR + "\" -c " +
+        panicHostPath + " -o " + panicHostObject;
+    const std::string linkPanic =
+        std::string(SWAN_CXX_COMPILER_PATH) + " " + panicGeneratedObject + " " +
+        panicHostObject + " \"" + SWAN_RUNTIME_LIBRARY_PATH +
+        "\" -pthread -o " + panicExecutable;
+    assert(std::system(compilePanicGenerated.c_str()) == 0);
+    assert(std::system(compilePanicHost.c_str()) == 0);
+    assert(std::system(linkPanic.c_str()) == 0);
+    assert(std::system(("./" + panicExecutable).c_str()) == 0);
+    std::remove(panicGeneratedPath.c_str());
+    std::remove(panicHostPath.c_str());
+    std::remove(panicGeneratedObject.c_str());
+    std::remove(panicHostObject.c_str());
+    std::remove(panicExecutable.c_str());
 
     return 0;
 }

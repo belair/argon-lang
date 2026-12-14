@@ -7,6 +7,10 @@ on:
     paths:
       - "CMakeLists.txt"
       - "tools/swanc.cpp"
+      - "src/**"
+      - "include/**"
+      - "runtime/**"
+      - "tests/**"
       - ".github/workflows/release-external-llvm.yml"
       - "docs/binary-releases.md"
   pull_request:
@@ -14,6 +18,10 @@ on:
       - "CMakeLists.txt"
       - "tools/swanc.cpp"
       - ".github/workflows/release.yml"
+      - "src/**"
+      - "include/**"
+      - "runtime/**"
+      - "tests/**"
       - ".github/workflows/release-external-llvm.yml"
       - "docs/binary-releases.md"
   workflow_dispatch:
@@ -72,7 +80,17 @@ jobs:
       - name: Install macOS LLVM
         if: runner.os == 'macOS'
         run: |
-          brew install llvm@20 ninja
+          # On Intel runners Homebrew may report a non-zero install status
+          # after LLVM is installed because a transitive Python formula cannot
+          # overwrite pre-existing runner symlinks. Accept that recoverable
+          # link conflict only when both requested formulae are installed.
+          if ! brew install llvm@20; then
+            # Homebrew may return non-zero after the LLVM formula itself was
+            # installed because a transitive Python formula could not replace
+            # an existing runner symlink. Accept only that recoverable case.
+            brew list --versions llvm@20 >/dev/null
+          fi
+          brew install ninja
           echo "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
           llvm_bin="$(brew --prefix llvm@20)/bin"
           export PATH="$llvm_bin:$PATH"

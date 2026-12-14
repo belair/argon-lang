@@ -94,6 +94,14 @@ SourceLocation sourceLocationAt(const std::string& source, std::size_t offset) {
     return location;
 }
 
+void assignSourceFile(ast::Stmt& statement, const std::string& filename) {
+    statement.sourceFile = filename;
+    for (auto& child : statement.body)
+        if (child) assignSourceFile(*child, filename);
+    for (auto& child : statement.alternative)
+        if (child) assignSourceFile(*child, filename);
+}
+
 } // namespace
 
 Compiler::Compiler(CompilerOptions options)
@@ -384,6 +392,7 @@ CompilationResult Compiler::compile(
         if (moduleId == entryModule) {
             for (auto& statement : loaded.program.statements) {
                 if (!statement || statement->kind == ast::Stmt::Kind::Import) continue;
+                assignSourceFile(*statement, loaded.filename);
                 combinedProgram.statements.push_back(std::move(statement));
             }
             continue;
@@ -396,6 +405,7 @@ CompilationResult Compiler::compile(
             for (auto& statement : loaded.program.statements) {
                 if (!statement || statement->kind == ast::Stmt::Kind::Import) continue;
                 if (selectedModule->second.count(statement->name) == 0) continue;
+                statement->sourceFile = loaded.filename;
                 found.insert(statement->name);
                 combinedProgram.statements.push_back(std::move(statement));
             }
@@ -412,6 +422,7 @@ CompilationResult Compiler::compile(
 
         auto moduleNamespace = std::make_unique<ast::Stmt>();
         moduleNamespace->kind = ast::Stmt::Kind::Namespace;
+        moduleNamespace->sourceFile = loaded.filename;
         const auto alias = moduleAliases.find(loaded.name);
         moduleNamespace->name = alias == moduleAliases.end()
             ? loaded.name : alias->second;
@@ -419,6 +430,7 @@ CompilationResult Compiler::compile(
             moduleNamespace->location = loaded.program.statements.front()->location;
         for (auto& statement : loaded.program.statements) {
             if (!statement || statement->kind == ast::Stmt::Kind::Import) continue;
+            statement->sourceFile = loaded.filename;
             moduleNamespace->body.push_back(std::move(statement));
         }
         combinedProgram.statements.push_back(std::move(moduleNamespace));

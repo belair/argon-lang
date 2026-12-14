@@ -449,6 +449,31 @@ public:
         if (function_.external) return out.str() + ";\n";
 
         out << " {\n";
+        out << "    SwanRuntimeContext *swan_context = swan_runtime_current();\n"
+            << "    int swan_task_active = 0;\n"
+            << "    int swan_frame_active = 0;\n";
+        SourceLocation entryLocation{};
+        for (const BasicBlock& block : function_.blocks) {
+            if (!block.instructions.empty()) {
+                entryLocation = block.instructions.front().location;
+                break;
+            }
+        }
+        out << "    if (swan_context) {\n"
+            << "        if (!swan_runtime_task_enter(swan_context)) " << zeroReturnStatement() << "\n"
+            << "        swan_task_active = 1;\n"
+            << "        if (!swan_runtime_enter_frame(swan_context, \""
+            << escapeCString(function_.name) << "\", "
+            << (function_.sourceFile.empty()
+                ? "NULL" : "\"" + escapeCString(function_.sourceFile) + "\"")
+            << ", " << static_cast<uint32_t>(entryLocation.line) << ", "
+            << static_cast<uint32_t>(entryLocation.column) << ")) {\n"
+            << "            swan_runtime_task_leave(swan_context);\n"
+            << "            swan_task_active = 0;\n"
+            << "            " << zeroReturnStatement() << "\n"
+            << "        }\n"
+            << "        swan_frame_active = 1;\n"
+            << "    }\n";
         for (SymbolId slot : slots_) {
             out << "    " << cType(symbolType(module_, slot)) << " "
                 << slotName(slot) << " = {0};\n";
@@ -475,8 +500,23 @@ public:
 
         for (const BasicBlock& block : function_.blocks) {
             out << blockName(block.id) << ": ;\n";
-            for (const Instruction& instruction : block.instructions)
+            out << "    if (swan_context && !swan_runtime_safepoint(swan_context)) {\n";
+            emitRuntimeExit(out, "        ");
+            out << "    }\n";
+            for (const Instruction& instruction : block.instructions) {
+                out << "    if (swan_context && !swan_runtime_update_frame_location(swan_context, "
+                    << (function_.sourceFile.empty()
+                        ? "NULL" : "\"" + escapeCString(function_.sourceFile) + "\"")
+                    << ", " << static_cast<std::uint32_t>(instruction.location.line)
+                    << ", " << static_cast<std::uint32_t>(instruction.location.column)
+                    << ")) {\n";
+                emitRuntimeExit(out, "        ");
+                out << "    }\n";
+                out << "    if (swan_context && !swan_runtime_consume_steps(swan_context, 1)) {\n";
+                emitRuntimeExit(out, "        ");
+                out << "    }\n";
                 emitInstruction(out, instruction);
+            }
             emitTerminator(out, block.terminator);
         }
         out << "}\n";
@@ -484,6 +524,18 @@ public:
     }
 
 private:
+    std::string zeroReturnStatement() const {
+        const Type result = effectiveReturnType(function_);
+        if (result.kind == TypeKind::Void) return "return;";
+        return "return (" + cType(result) + "){0};";
+    }
+
+    void emitRuntimeExit(std::ostringstream& out, const char* indent) const {
+        out << indent << "if (swan_frame_active) swan_runtime_leave_frame(swan_context);\n"
+            << indent << "if (swan_task_active) swan_runtime_task_leave(swan_context);\n"
+            << indent << zeroReturnStatement() << "\n";
+    }
+
     void error(std::string message, SourceLocation location) {
         diagnostics_.push_back({std::move(message), location});
     }
@@ -771,6 +823,22 @@ private:
                 out << ");\n";
                 return;
             }
+            if (in.text == "abort") {
+                if (in.operands.size() != 1) {
+                    error("abort requires exactly one string message", in.location);
+                    return;
+                }
+                const auto messageType = valueTypes_.find(in.operands.front());
+                if (messageType == valueTypes_.end() ||
+                    messageType->second.kind != TypeKind::String) {
+                    error("abort message must be a string", in.location);
+                    return;
+                }
+                out << "    __swan_panic_at(" << operand(in, 0) << ", "
+                    << static_cast<std::uint32_t>(in.location.line) << ", "
+                    << static_cast<std::uint32_t>(in.location.column) << ");\n";
+                return;
+            }
             if (in.text == "print" || in.text == "println" || in.text == "log") {
                 if (in.operands.size() != 1) {
                     error("print/log currently requires exactly one argument", in.location);
@@ -1040,12 +1108,19 @@ private:
                       term.location);
                 return;
             }
-            out << "    return";
+            out << "    if (swan_context && !swan_runtime_safepoint(swan_context)) {\n";
+            emitRuntimeExit(out, "        ");
+            out << "    }\n"
+                << "    if (swan_frame_active) swan_runtime_leave_frame(swan_context);\n"
+                << "    if (swan_task_active) swan_runtime_task_leave(swan_context);\n"
+                << "    return";
             if (term.value != InvalidValue) out << " " << valueName(term.value);
             out << ";\n";
             return;
         case Terminator::Kind::Unreachable:
-            out << "    __builtin_unreachable();\n";
+            out << "    if (swan_frame_active) swan_runtime_leave_frame(swan_context);\n"
+                << "    if (swan_task_active) swan_runtime_task_leave(swan_context);\n"
+                << "    __builtin_unreachable();\n";
             return;
         case Terminator::Kind::None:
             error("Cannot emit a basic block without a terminator", term.location);
@@ -1161,6 +1236,23 @@ Result CBackend::generate(const ir::Module& module) const {
     out << "/* Generated by Swan C backend. Do not edit. */\n"
         << "#include <stdbool.h>\n#include <stdint.h>\n"
         << "#include <stddef.h>\n#include <stdio.h>\n#include <string.h>\n\n"
+        << "extern void __swan_panic_at(const char *message, uint32_t line, uint32_t column);\n"
+        << "typedef struct SwanRuntimeContext SwanRuntimeContext;\n"
+        << "typedef struct SwanRuntimeConfig SwanRuntimeConfig;\n"
+        << "extern SwanRuntimeContext *swan_runtime_create(const SwanRuntimeConfig *);\n"
+        << "extern void swan_runtime_destroy(SwanRuntimeContext *);\n"
+        << "extern SwanRuntimeContext *swan_runtime_set_current(SwanRuntimeContext *);\n"
+        << "extern SwanRuntimeContext *swan_runtime_current(void);\n"
+        << "extern SwanRuntimeContext *swan_runtime_generated_main_enter_with_capabilities(uint64_t);\n"
+        << "extern void swan_runtime_generated_main_leave(SwanRuntimeContext *);\n"
+        << "extern int32_t swan_runtime_check(SwanRuntimeContext *);\n"
+        << "extern int32_t swan_runtime_task_enter(SwanRuntimeContext *);\n"
+        << "extern void swan_runtime_task_leave(SwanRuntimeContext *);\n"
+        << "extern int32_t swan_runtime_enter_frame(SwanRuntimeContext *, const char *, const char *, uint32_t, uint32_t);\n"
+        << "extern int32_t swan_runtime_update_frame_location(SwanRuntimeContext *, const char *, uint32_t, uint32_t);\n"
+        << "extern void swan_runtime_leave_frame(SwanRuntimeContext *);\n"
+        << "extern int32_t swan_runtime_safepoint(SwanRuntimeContext *);\n"
+        << "extern int32_t swan_runtime_consume_steps(SwanRuntimeContext *, uint64_t);\n"
         << "struct swan_array { void *data; size_t length; size_t element_size; };\n"
         << "struct swan_iterator { const char *string_data; struct swan_array array; "
         << "size_t index; bool is_string; char character[2]; };\n"
@@ -1276,12 +1368,41 @@ Result CBackend::generate(const ir::Module& module) const {
         if (!function.isGenericTemplate && function.name == "main") { mainFunction = &function; break; }
     }
     if (mainFunction) {
-        out << "int main(void) {\n";
+        const bool requiresUiCapability =
+            std::find(module.imports.begin(), module.imports.end(), "swanui") !=
+            module.imports.end();
+        const std::uint64_t defaultCapabilities = requiresUiCapability ? 16ULL : 0ULL;
+        out << "int main(void) {\n"
+            << "    SwanRuntimeContext *swan_previous_context = swan_runtime_current();\n"
+            << "    SwanRuntimeContext *swan_owned_context = NULL;\n"
+            << "    if (!swan_previous_context) {\n"
+            << "        swan_owned_context = swan_runtime_generated_main_enter_with_capabilities("
+            << defaultCapabilities << "ULL);\n"
+            << "        if (!swan_owned_context) return 70;\n"
+            << "    }\n"
+            << "    SwanRuntimeContext *swan_execution_context = "
+            << "swan_previous_context ? swan_previous_context : swan_owned_context;\n"
+            << "    int swan_main_task_active = 0;\n"
+            << "    if (swan_execution_context) {\n"
+            << "        if (!swan_runtime_task_enter(swan_execution_context)) {\n"
+            << "            if (swan_owned_context) swan_runtime_generated_main_leave(swan_owned_context);\n"
+            << "            return 70;\n"
+            << "        }\n"
+            << "        swan_main_task_active = 1;\n"
+            << "    }\n"
+            << "    int swan_exit_code = 0;\n";
         if (effectiveReturnType(*mainFunction).kind == ir::TypeKind::Void)
-            out << "    " << fnName(mainFunction->symbol) << "(NULL);\n    return 0;\n";
+            out << "    " << fnName(mainFunction->symbol) << "(NULL);\n";
         else
-            out << "    return (int)" << fnName(mainFunction->symbol) << "(NULL);\n";
-        out << "}\n";
+            out << "    swan_exit_code = (int)" << fnName(mainFunction->symbol) << "(NULL);\n";
+        out << "    if (swan_execution_context && !swan_runtime_check(swan_execution_context)) "
+            << "swan_exit_code = 70;\n"
+            << "    if (swan_main_task_active) swan_runtime_task_leave(swan_execution_context);\n"
+            << "    if (swan_owned_context) {\n"
+            << "        swan_runtime_generated_main_leave(swan_owned_context);\n"
+            << "    }\n"
+            << "    return swan_exit_code;\n"
+            << "}\n";
     } else {
         result.diagnostics.push_back({
             "Executable C output requires a Swan main() function", {}
