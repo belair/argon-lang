@@ -803,6 +803,9 @@ int main(void) {
     const auto panicC = swanc::codegen::CBackend{}.generate(panicModule);
     assert(panicC.ok());
     assert(panicC.source.find("__swan_panic_at(v1, 42, 7);") != std::string::npos);
+    assert(panicC.source.find(
+        "swan_runtime_update_frame_location(swan_context, NULL, 42, 7)") !=
+        std::string::npos);
     assert(panicC.source.find("!swan_runtime_safepoint(swan_context)") != std::string::npos);
 
     const std::string panicGeneratedPath = "swanc_codegen_panic_test.c";
