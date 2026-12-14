@@ -38,6 +38,7 @@ void __swan_task_get(void* task, void* output, uint64_t result_size);
 void __swan_print(const char* value);
 void __swan_log(const char* value);
 void __swan_panic(const char* message);
+void __swan_panic_at(const char* message, uint32_t line, uint32_t column);
 char* __swan_string_concat(const char* left, const char* right);
 int __swan_string_compare(const char* left, const char* right);
 uint64_t __swan_string_length(const char* value);
