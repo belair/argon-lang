@@ -11,7 +11,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 ## Fault isolation and cancellation
 
-- Errors have stable categories, source coordinates, and up to 32 call frames. Compiler-generated function frames include the originating source filename in both C and LLVM backends when the compiler has file metadata. The first failure is preserved until explicitly cleared so a later cancellation poll cannot hide the root cause. A sticky atomic failure flag makes `swan_runtime_check`, safepoints, and step-budget guards stop generated execution immediately; `swan_runtime_clear_error` resets it. Use `swan_runtime_set_error`, `swan_runtime_get_error`, and `swan_runtime_clear_error` at host/runtime boundaries.
+- Errors have stable categories, source coordinates, and up to 32 call frames. Compiler-generated function frames include the originating source filename in the production LLVM backend when the compiler has file metadata. The first failure is preserved until explicitly cleared so a later cancellation poll cannot hide the root cause. A sticky atomic failure flag makes `swan_runtime_check`, safepoints, and step-budget guards stop generated execution immediately; `swan_runtime_clear_error` resets it. Use `swan_runtime_set_error`, `swan_runtime_get_error`, and `swan_runtime_clear_error` at host/runtime boundaries.
 - `swan_runtime_consume_steps` enforces an instruction budget when the interpreter or generated code calls it. Configure `timeout_ns` and poll `swan_runtime_check` at cooperative safepoints.
 - `swan_runtime_cancel` is thread-safe. Long-running host tasks should bracket their lifetime on the same thread with `swan_runtime_task_enter` / `swan_runtime_task_leave`; destruction cancels and waits for registered tasks and active safepoints to drain. Each `swan_runtime_safepoint` also registers its own short lifetime before touching context state, so direct safepoint calls are drained safely. Cancellation is cooperative: native code that never returns to a safepoint cannot be safely interrupted in-process.
 - This context is not an OS sandbox. Untrusted native code must run in a separate process/container with OS resource and syscall restrictions.
@@ -36,7 +36,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 - Configure per-run instruction, reserved-heap, stack-depth, and deadline limits.
 - Capabilities are default-deny. Unknown capability bits fail closed. Host adapters must call `swan_runtime_require_capability` before filesystem, network, environment, process, or UI access. The runtime does not expose these host APIs itself.
-- Compiler-generated C and LLVM functions automatically register task lifetimes, push source-aware frames, poll safepoints, and charge instruction steps; generated managed allocations use the active run's heap quota. Host-written native code and custom allocators must use the task, safepoint, and memory-accounting APIs explicitly.
+- Compiler-generated LLVM functions automatically register task lifetimes, push source-aware frames, poll safepoints, and charge instruction steps; generated managed allocations use the active run's heap quota. Swan's production compiler emits LLVM IR and native object code, not C source. Host-written native code and custom allocators must use the task, safepoint, and memory-accounting APIs explicitly.
 
 ## Observability and deterministic tests
 
@@ -48,8 +48,7 @@ The runtime exposes an opt-in `SwanRuntimeContext` for each script/run. Hosts sh
 
 ## Compiler and host integration boundary
 
-Both the C backend and production LLVM backend instrument non-external generated
-functions when a runtime context is bound:
+The production LLVM backend instruments non-external generated functions when a runtime context is bound:
 
 - Function entry registers a task and pushes a stack frame; normal returns and
   guarded failures release both registrations.
@@ -65,14 +64,12 @@ functions when a runtime context is bound:
   context before invoking generated functions.
 
 Generated frames retain function names and update their source filename,
-line, and column before every emitted IR instruction in both C and LLVM
-backends. Structured errors snapshot those current frames, while panic errors
+line, and column before every emitted LLVM IR instruction. Structured errors snapshot those current frames, while panic errors
 also record the exact panic instruction coordinates. Compiler-generated
 reference-counted objects allocated through __swan_allocate are charged to
 the currently bound context heap quota, including inline array element
 buffers, enum payloads, and task result storage. Quota leases release when
-objects are freed or detach safely during context teardown. Stack-backed C locals and
-compiler-generated temporary storage are not charged.
+objects are freed or detach safely during context teardown. Stack-backed locals and compiler-generated temporary storage are not charged.
 
 A compiler-generated panic uses __swan_panic_at and records the exact
 instruction line/column in SWAN_RUNTIME_ERROR_PANIC; the legacy __swan_panic
