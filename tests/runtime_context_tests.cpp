@@ -79,6 +79,9 @@ void destroyFromDebugHook(void*, const SwanRuntimeFrame*) {
 }
 
 int main() {
+    // Generated code remains runnable without an embedding runtime context.
+    assert(swan_runtime_generated_update_frame_location(nullptr, nullptr, 1, 1));
+
     // Capability environment parsing trims all ASCII whitespace, accepts
     // known comma-separated grants, and ignores unknown tokens by default.
     const char* previousCapabilities = std::getenv("SWAN_RUNTIME_CAPABILITIES");
