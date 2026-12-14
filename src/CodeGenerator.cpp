@@ -826,7 +826,9 @@ private:
                     error("abort message must be a string", in.location);
                     return;
                 }
-                out << "    __swan_panic(" << operand(in, 0) << ");\n";
+                out << "    __swan_panic_at(" << operand(in, 0) << ", "
+                    << static_cast<std::uint32_t>(in.location.line) << ", "
+                    << static_cast<std::uint32_t>(in.location.column) << ");\n";
                 return;
             }
             if (in.text == "print" || in.text == "println" || in.text == "log") {
