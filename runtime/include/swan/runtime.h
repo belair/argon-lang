@@ -186,6 +186,9 @@ int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t steps);
 int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
                                  const char* function_name, const char* file_name,
                                  uint32_t line, uint32_t column);
+int32_t swan_runtime_update_frame_location(SwanRuntimeContext* context,
+                                           const char* file_name,
+                                           uint32_t line, uint32_t column);
 void swan_runtime_leave_frame(SwanRuntimeContext* context);
 void swan_runtime_set_error(SwanRuntimeContext* context, int32_t kind,
                             const char* message, uint32_t line, uint32_t column);
