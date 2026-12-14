@@ -132,7 +132,9 @@ target_include_directories(swanc_optimizer PUBLIC
 target_link_libraries(swanc_optimizer PUBLIC swanc_ir)
 target_compile_options(swanc_optimizer PRIVATE -Wall -Wextra -Wpedantic)
 
-# Native code generation is implemented exclusively by the LLVM backend.\nadd_executable(swanc_ir_optimizer_tests tests/ir_optimizer_tests.cpp)
+# Native code generation is implemented exclusively by the LLVM backend.
+
+add_executable(swanc_ir_optimizer_tests tests/ir_optimizer_tests.cpp)
 target_link_libraries(swanc_ir_optimizer_tests PRIVATE swanc_optimizer)
 target_compile_options(swanc_ir_optimizer_tests PRIVATE -UNDEBUG)
 add_test(NAME swanc_ir_optimizer_tests COMMAND swanc_ir_optimizer_tests)
