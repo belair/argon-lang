@@ -102,8 +102,11 @@ jobs:
         with:
           path: |
             .cache/llvm-sdk.tar.xz
+            llvm-sdk
             vcpkg-binary-cache
-          key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v1
+          key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v2
+          restore-keys: |
+            swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v1
 
       - name: Install Windows LLVM 20 development bundle
         if: runner.os == 'Windows'
@@ -111,19 +114,21 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force .cache, llvm-sdk, vcpkg-binary-cache | Out-Null
           $archive = ".cache/llvm-sdk.tar.xz"
-          $url = "https://github.com/awakecoding/llvm-prebuilt/releases/download/v2026.2.0/clang+llvm-20.1.8-x86_64-windows.tar.xz"
-          if (-not (Test-Path $archive)) {
-            curl.exe --fail --location --retry 3 --retry-delay 2 $url --output $archive
-            if ($LASTEXITCODE -ne 0) { throw "LLVM SDK download failed" }
+          $config = Get-ChildItem llvm-sdk -Recurse -Filter "LLVMConfig.cmake" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $config) {
+            if (-not (Test-Path $archive)) {
+              $url = "https://github.com/awakecoding/llvm-prebuilt/releases/download/v2026.2.0/clang+llvm-20.1.8-x86_64-windows.tar.xz"
+              curl.exe --fail --location --retry 3 --retry-delay 2 $url --output $archive
+              if ($LASTEXITCODE -ne 0) { throw "LLVM SDK download failed" }
+            }
+            $expected = "aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902"
+            $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $expected) { throw "LLVM archive checksum mismatch" }
+            tar -xf $archive -C llvm-sdk
+            $config = Get-ChildItem llvm-sdk -Recurse -Filter "LLVMConfig.cmake" -File | Select-Object -First 1
           }
-          $expected = "aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902"
-          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
-          if ($actual -ne $expected) { throw "LLVM archive checksum mismatch" }
-          tar -xf $archive -C llvm-sdk
-          $root = Get-ChildItem llvm-sdk -Directory | Select-Object -First 1
-          if (-not $root) { throw "LLVM SDK archive extracted no root directory" }
-          $config = Get-ChildItem $root.FullName -Recurse -Filter "LLVMConfig.cmake" -File | Select-Object -First 1
           if (-not $config) { throw "LLVMConfig.cmake not found in the verified LLVM SDK" }
+          $root = Get-Item $config.Directory.Parent.Parent.FullName
           $llvmBin = Join-Path $root.FullName "bin"
           if (-not (Test-Path (Join-Path $llvmBin "clang-cl.exe"))) { throw "clang-cl.exe missing from LLVM SDK" }
           $env:PATH = "$llvmBin;$env:PATH"
