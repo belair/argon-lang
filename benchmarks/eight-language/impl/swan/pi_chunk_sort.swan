@@ -1,0 +1,31 @@
+from std import sort
+extern fn getchar_unlocked() -> int
+extern fn printf(format str, value int) -> int
+extern fn __swan_array_new(count Int, elementSize Int, retain Pointer, release Pointer) -> Array<Int>
+fn main() -> int
+    var values Array<Int> = __swan_array_new(1000000, 8, null, null)
+    var index int = 0
+    while index < 1000000
+        var chunk int = 0
+        var digit_index int = 0
+        while digit_index < 9
+            let digit int = getchar_unlocked()
+            if digit < 48 || digit > 57
+                printf("invalid_input=%lld\n", index)
+                return 1
+            chunk = chunk * 10 + digit - 48
+            digit_index += 1
+        values[index] = chunk
+        index += 1
+    sort.heap(values)
+    var checksum int = 0
+    index = 0
+    while index < 1000000
+        if index > 0
+            if values[index - 1] > values[index]
+                printf("sort_validation_failed=%lld\n", index)
+                return 1
+        checksum += values[index]
+        index += 1
+    printf("checksum=%lld\n", checksum)
+    return 0
