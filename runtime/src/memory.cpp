@@ -354,7 +354,7 @@ constexpr std::array<std::size_t, 14> AllocationSizeClasses{{
     96, 128, 192, 256, 384, 512, 768, 1024,
     1536, 2048, 3072, 4096, 6144, 8192
 }};
-constexpr std::size_t AllocationCacheCapacity = 4;
+constexpr std::size_t AllocationCacheCapacity = 2;
 
 struct ThreadAllocationCache {
     std::array<std::array<void*, AllocationCacheCapacity>,
