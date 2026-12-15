@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
-"""Seven-language benchmark harness.
-
-Each workload has one source file per language under impl/<language>/<workload>.<ext>.
-Programs accept no arguments, perform their workload, and print exactly one
-line: checksum=<signed integer>. The checksum is validated across languages
-before a result can be ranked.
-"""
+"""Seven-language benchmark harness with equivalent checked workloads."""
 from __future__ import annotations
-import argparse, csv, json, os, platform, shutil, statistics, subprocess, sys, threading, time
+import argparse, array, csv, json, math, os, platform, shutil, statistics, subprocess, sys, threading, time
 from pathlib import Path
 
 LANGS = {
@@ -19,7 +13,8 @@ LANGS = {
     "Python": ("python", ".py"),
     "Go": ("go", ".go"),
 }
-WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion")
+WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion",
+             "sort_pi_chunks", "sort_2m_patterns")
 COMPILE = {
     "Swan": lambda src, exe: [os.environ["SWANC"], "-O3", str(src), "-o", str(exe)],
     "C": lambda src, exe: ["clang", "-O3", "-march=native", str(src), "-o", str(exe)],
@@ -31,6 +26,34 @@ RUN = {
     "JavaScript": lambda src, exe: ["node", str(src)],
     "Python": lambda src, exe: [sys.executable, str(src)],
 }
+
+def prepare_pi_chunks(path: Path) -> None:
+    """Generate one million exact 9-digit chunks from pi, stored as LE uint64."""
+    import gmpy2
+    from array import array
+    decimal_digits = 9_000_000
+    context = gmpy2.get_context()
+    previous_precision = context.precision
+    try:
+        context.precision = math.ceil((decimal_digits + 4) * math.log2(10)) + 128
+        digits, exponent, _ = gmpy2.digits(gmpy2.const_pi(), 10, decimal_digits + 1)
+        if exponent != 1 or not digits.startswith("3"):
+            raise RuntimeError("gmpy2 did not return the expected decimal expansion of pi")
+        fractional = digits[1:decimal_digits + 1]
+        if len(fractional) != decimal_digits:
+            raise RuntimeError(f"expected {decimal_digits} pi digits, received {len(fractional)}")
+        values = array("Q", (int(fractional[i:i + 9]) for i in range(0, decimal_digits, 9)))
+        if values.itemsize != 8:
+            raise RuntimeError("host array('Q') is not 64-bit")
+        if sys.byteorder != "little":
+            values.byteswap()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("wb") as handle:
+            values.tofile(handle)
+        if path.stat().st_size != 1_000_000 * 8:
+            raise RuntimeError("generated pi chunk file has an unexpected size")
+    finally:
+        context.precision = previous_precision
 
 def timed_compile(command):
     start = time.perf_counter()
@@ -90,6 +113,8 @@ def main():
     os.environ["SWANC"] = str(Path(args.swan_compiler).resolve())
     root = Path(__file__).resolve().parent
     out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
+    os.environ["SWAN_BENCH_PI_FILE"] = str((out / "data" / "pi_chunks.bin").resolve())
+    prepare_pi_chunks(Path(os.environ["SWAN_BENCH_PI_FILE"]))
     rows, failures, checksums = [], [], {}
     build = out / "build"; build.mkdir(exist_ok=True)
 
@@ -108,9 +133,7 @@ def main():
                     command = [str(executable)]
                 else:
                     command = RUN[language](source, executable)
-                samples = []
-                for _ in range(args.repetitions):
-                    samples.append(measured_run(command, args.timeout))
+                samples = [measured_run(command, args.timeout) for _ in range(args.repetitions)]
                 observed = {sample[3] for sample in samples}
                 if len(observed) != 1:
                     raise RuntimeError(f"non-deterministic checksum across repetitions: {sorted(observed)}")
@@ -134,7 +157,7 @@ def main():
                     "runtime_seconds": statistics.median(runtimes),
                     "min_rss_mb": min(mins), "peak_rss_mb": max(peaks),
                     "status": "ok", "checksum": checksum,
-                    "runtime_samples_seconds": runtimes,
+                    "runtime_samples_seconds": runtimes, "min_rss_samples_mb": mins,
                     "peak_rss_samples_mb": peaks,
                 })
             except Exception as exc:
@@ -143,10 +166,10 @@ def main():
                              "runtime_seconds": None, "min_rss_mb": None, "peak_rss_mb": None,
                              "status": "failed", "checksum": None, "error": str(exc)})
 
-    # Only workloads with all seven validated implementations are eligible for a winner.
     report = ["# Seven-language benchmark results", "",
               f"Host: {platform.platform()} ({platform.machine()}); CPUs: {os.cpu_count()}.",
-              f"Repetitions: {args.repetitions}; runtime statistic: median; memory: sampled RSS.", ""]
+              f"Repetitions: {args.repetitions}; runtime statistic: median; memory: sampled process-tree RSS.", "",
+              "Pi dataset: 1,000,000 consecutive 9-digit chunks from the decimal expansion of pi; data generation is outside timed runs.", ""]
     for workload in WORKLOADS:
         good = [r for r in rows if r["workload"] == workload and r["status"] == "ok"]
         report += [f"## {workload}", ""]
@@ -171,6 +194,7 @@ def main():
         "suite": "swan-seven-language-v1",
         "host": {"platform": platform.platform(), "machine": platform.machine(), "processor": platform.processor(), "python": sys.version, "cpu_count": os.cpu_count()},
         "languages": list(LANGS), "workloads": list(WORKLOADS), "repetitions": args.repetitions,
+        "pi_dataset": {"chunks": 1_000_000, "digits_per_chunk": 9, "decimal_digits": 9_000_000, "format": "little-endian uint64"},
         "results": rows, "failures": failures,
         "status": "complete" if len(rows) == len(LANGS)*len(WORKLOADS) and not failures else "incomplete",
     }
