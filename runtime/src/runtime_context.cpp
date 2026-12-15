@@ -70,7 +70,14 @@ struct TaskRegistrationCacheEntry {
 };
 thread_local std::array<TaskRegistrationCacheEntry, 8> taskRegistrationCache{};
 
-
+bool hasActiveTaskRegistration(
+    SwanRuntimeContext* context, uint64_t generation) noexcept {
+    for (const auto& entry : taskRegistrationCache)
+        if (entry.context == context && entry.generation == generation &&
+            entry.depth != 0)
+            return true;
+    return false;
+}
 
 
 
@@ -410,6 +417,11 @@ extern "C" SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* cont
 
 extern "C" SwanRuntimeContext* swan_runtime_current(void) {
     if (!currentRuntimeContext) return nullptr;
+    // An active task registration pins the context against destruction. Avoid
+    // taking the global registry mutex for current-context lookups made by
+    // allocations and other runtime helpers inside generated execution.
+    if (hasActiveTaskRegistration(currentRuntimeContext, currentRuntimeGeneration))
+        return currentRuntimeContext;
     if (!isLiveGeneration(currentRuntimeContext, currentRuntimeGeneration)) {
         currentRuntimeContext = nullptr;
         currentRuntimeGeneration = 0;
