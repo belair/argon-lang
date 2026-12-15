@@ -40,6 +40,7 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build build --target swanc --parallel 2
+      # Covers generated safepoint fast-path and frame-location cache changes.
       - name: Validate runtime context
         working-directory: swan
         run: |
