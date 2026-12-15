@@ -154,6 +154,8 @@ void swan_runtime_destroy(SwanRuntimeContext* context);
  * unbind before destroying a context and restore nested bindings as needed. */
 SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* context);
 SwanRuntimeContext* swan_runtime_current(void);
+/* Internal lifetime identity; callers must hold a registered task while reading. */
+uint64_t swan_runtime_generation(SwanRuntimeContext* context);
 /* Compiler-generated execution helpers. A null context is an unbounded no-op.
  * Without an instruction limit, generated code batches runtime polls and step
  * metrics, polling before a block would reach or cross 1024 IR steps since the
