@@ -752,7 +752,7 @@ extern "C" uint32_t swan_runtime_generated_poll_interval(
         ? 1U : 256U;
 }
 
-extern "C" int32_t swan_runtime_generated_block_enter(
+extern "C" int32_t swan_runtime_generated_block_poll(
     SwanRuntimeContext* context, uint64_t completedSteps, uint64_t currentSteps,
     const char* fileName, uint32_t line, uint32_t column) {
     if (!context) return 1;
@@ -778,6 +778,13 @@ extern "C" int32_t swan_runtime_generated_block_enter(
         return currentSteps ? consumeStepsAfterCheck(context, currentSteps) : 1;
     addGeneratedSteps(context, currentSteps);
     return 1;
+}
+
+extern "C" int32_t swan_runtime_generated_block_enter(
+    SwanRuntimeContext* context, uint64_t steps, const char* fileName,
+    uint32_t line, uint32_t column) {
+    return swan_runtime_generated_block_poll(
+        context, 0, steps, fileName, line, column);
 }
 
 extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
