@@ -227,6 +227,12 @@ int main() {
     SwanRuntimeContext* context = swan_runtime_create(nullptr);
     assert(context);
     assert(!swan_runtime_executor_parallel_for(
+        executor, context, 0, 100, 1, throwFromCallback, nullptr));
+    SwanRuntimeError callbackError{};
+    assert(swan_runtime_get_error(context, &callbackError));
+    assert(callbackError.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(context);
+    assert(!swan_runtime_executor_parallel_for(
         executor, context, 0, 100000, 1, cancelFromCallback, context));
     assert(swan_runtime_is_cancelled(context));
     swan_runtime_destroy(context);
