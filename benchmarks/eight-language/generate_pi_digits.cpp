@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <cstdint>
+#include <string>
 
 int main(int argc, char **argv) {
     constexpr std::size_t digits_needed = 9'000'000;
