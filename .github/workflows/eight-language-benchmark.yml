@@ -1,15 +1,9 @@
 name: Swan vs Rust one-billion nested-loop benchmark
 
+# Keep this benchmark manual-only while runtime hot paths are being optimized.
+# Do not add push triggers until the implementation and runtime tests are ready.
 on:
   workflow_dispatch:
-  push:
-    branches: [benchmarks/eight-language-suite]
-    paths:
-      - "benchmarks/eight-language/**"
-      - "src/LLVMIR.cpp"
-      - "runtime/src/runtime_context.cpp"
-      - "tests/runtime_context_tests.cpp"
-      - ".github/workflows/eight-language-benchmark.yml"
 
 permissions:
   contents: read
