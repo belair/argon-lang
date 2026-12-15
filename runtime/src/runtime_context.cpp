@@ -92,8 +92,7 @@ bool isLiveGeneration(SwanRuntimeContext* context, uint64_t generation) {
 
 bool isCapabilityWhitespace(char value) {
     return value == ' ' || value == '\t' || value == '\r' ||
-           value == '
-' || value == '\f' || value == '\v';
+           value == '\n' || value == '\f' || value == '\v';
 }
 
 uint64_t runtimeCapabilitiesFromEnvironment() {
