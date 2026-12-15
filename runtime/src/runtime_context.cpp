@@ -116,6 +116,9 @@ struct SwanRuntimeContext {
     std::atomic<bool> cancelled{false};
     std::atomic<bool> failed{false};
     std::atomic<bool> destroying{false};
+    // Generated code only needs the mutex-backed safepoint when a debugger or
+    // pause request is active. The common path remains an atomic runtime poll.
+    std::atomic<bool> slowSafepoint{false};
     std::atomic<uint64_t> steps{0};
     std::atomic<uint64_t> reserved{0};
     std::atomic<uint64_t> peakReserved{0};
@@ -353,7 +356,13 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
 
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
     if (!context) return 1;
-    return swan_runtime_safepoint(context);
+    // Generated functions have already registered their task lifetime in
+    // swan_runtime_generated_enter. That registration keeps the context alive
+    // until generated_leave, so the hot poll needs no registry or mutex work.
+    // Keep the full host safepoint for debugger hooks and pause coordination.
+    if (context->slowSafepoint.load(std::memory_order_acquire))
+        return swan_runtime_safepoint(context);
+    return swan_runtime_check(context);
 }
 
 extern "C" int32_t swan_runtime_generated_consume_steps(
@@ -484,8 +493,11 @@ extern "C" int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context) {
 
 extern "C" void swan_runtime_request_pause(SwanRuntimeContext* context) {
     if (!context) return;
-    std::lock_guard<std::mutex> lock(context->mutex);
-    context->paused = true;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        context->paused = true;
+        context->slowSafepoint.store(true, std::memory_order_release);
+    }
 }
 
 extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
@@ -493,6 +505,8 @@ extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
     {
         std::lock_guard<std::mutex> lock(context->mutex);
         context->paused = false;
+        context->slowSafepoint.store(context->debugHook != nullptr,
+                                     std::memory_order_release);
     }
     context->pauseChanged.notify_all();
 }
@@ -503,6 +517,8 @@ extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
     std::lock_guard<std::mutex> lock(context->mutex);
     context->debugHook = hook;
     context->debugUserData = userData;
+    context->slowSafepoint.store(context->paused || hook != nullptr,
+                                 std::memory_order_release);
 }
 
 extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
