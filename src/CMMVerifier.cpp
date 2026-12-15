@@ -242,7 +242,7 @@ std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& 
                 if (!validBorrow)
                     report("borrowed alias does not satisfy its straight-line receiver lifetime proof",
                            function.name, item.borrowedLastUseBlock, local.id);
-            }            } else if (item.borrowedLastUseBlock != mir::InvalidBlock ||
+            } else if (item.borrowedLastUseBlock != mir::InvalidBlock ||
                        item.borrowedLastUseStatement !=
                            static_cast<std::size_t>(-1)) {
                 report("borrowed alias has incomplete owner lifetime metadata",
