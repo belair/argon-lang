@@ -227,12 +227,10 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
             item.needsDrop = local.originOpcode == ir::Opcode::TaskConstruct ||
                              requiresDrop(module, resolvedType(module, local), active);
 
-            // A short-lived Load used only as an aggregate/array receiver is
-            // a borrow of the value still owned by its source storage. Do not
-            // emit runtime retain/release traffic for this compiler-proven
-            // alias. Keep the proof deliberately local: the load and every
-            // use must be in one block, and the source slot must not be
-            // overwritten before the final use.
+            // A short-lived Load used only as an array, aggregate, or string
+            // receiver may borrow the value still owned by its source storage.
+            // The proof spans a straight-line CFG chain only; branches, joins,
+            // loops, and invalidating operations retain the conservative path.
             if (local.originOpcode == ir::Opcode::Load) {
                 const ir::TypeKind loadedKind = resolvedType(module, local).kind;
                 const bool borrowableReceiver =
