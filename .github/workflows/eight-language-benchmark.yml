@@ -1,4 +1,4 @@
-name: Seven-language one-billion nested-loop benchmark
+name: Swan vs Rust one-billion nested-loop benchmark
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: seven-language-benchmark-${{ github.ref }}
+  group: swan-vs-rust-benchmark-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,8 +28,8 @@ jobs:
       - name: Install toolchains
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build llvm-dev clang lld golang-go python3 python3-pip nodejs
-          python3 -m pip install --user psutil gmpy2
+          sudo apt-get install -y build-essential cmake ninja-build llvm-dev clang lld python3 python3-pip
+          python3 -m pip install --user psutil
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build Swan compiler
@@ -47,8 +47,6 @@ jobs:
           swan/build/swanc --version
           clang --version
           rustc --version
-          go version
-          node --version
           python3 --version
       - name: Run the one-billion-operation nested-loop benchmark
         working-directory: swan
@@ -62,7 +60,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: seven-language-nested-loop-${{ github.run_number }}
+          name: swan-vs-rust-nested-loop-${{ github.run_number }}
           path: benchmark-results/
           if-no-files-found: warn
           retention-days: 90
