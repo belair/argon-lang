@@ -56,6 +56,32 @@ thread_local char generatedLocationFile[160]{};
 thread_local uint32_t generatedLocationLine = 0;
 thread_local uint32_t generatedLocationColumn = 0;
 
+// Normal generated execution batches diagnostic counters and cancellation
+// polling. Debugger/pause mode bypasses this interval and polls every block.
+struct GeneratedPollState {
+    SwanRuntimeContext* context{nullptr};
+    uint32_t depth{0};
+    uint32_t unitsUntilPoll{256};
+    uint64_t pendingSteps{0};
+};
+thread_local GeneratedPollState generatedPollState;
+constexpr uint32_t GeneratedPollInterval = 256;
+
+void flushGeneratedSteps(SwanRuntimeContext* context) {
+    if (!context || generatedPollState.context != context ||
+        generatedPollState.pendingSteps == 0) return;
+    context->steps.fetch_add(generatedPollState.pendingSteps,
+                             std::memory_order_relaxed);
+    generatedPollState.pendingSteps = 0;
+}
+
+void resetGeneratedPollState(SwanRuntimeContext* context) {
+    if (generatedPollState.context == context) {
+        flushGeneratedSteps(context);
+        generatedPollState = {};
+    }
+}
+
 struct ContextRegistry {
     std::mutex mutex;
     std::unordered_map<SwanRuntimeContext*, uint64_t> live;
@@ -345,6 +371,16 @@ extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
         swan_runtime_task_leave(context);
         return 0;
     }
+    if (generatedPollState.context == context) {
+        ++generatedPollState.depth;
+    } else {
+        if (generatedPollState.context)
+            resetGeneratedPollState(generatedPollState.context);
+        generatedPollState.context = context;
+        generatedPollState.depth = 1;
+        generatedPollState.unitsUntilPoll = GeneratedPollInterval;
+        generatedPollState.pendingSteps = 0;
+    }
     generatedLocationContext = nullptr;
     generatedLocationFile[0] = '\0';
     generatedLocationLine = generatedLocationColumn = 0;
@@ -353,6 +389,12 @@ extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
 
 extern "C" void swan_runtime_generated_leave(SwanRuntimeContext* context) {
     if (!context) return;
+    if (generatedPollState.context == context) {
+        if (generatedPollState.depth > 1) --generatedPollState.depth;
+        else resetGeneratedPollState(context);
+    } else if (generatedPollState.context) {
+        resetGeneratedPollState(generatedPollState.context);
+    }
     generatedLocationContext = nullptr;
     generatedLocationFile[0] = '\0';
     generatedLocationLine = generatedLocationColumn = 0;
@@ -690,22 +732,43 @@ extern "C" int32_t swan_runtime_generated_block_enter(
     SwanRuntimeContext* context, uint64_t steps, const char* fileName,
     uint32_t line, uint32_t column) {
     if (!context) return 1;
-    // One generated call performs the safepoint poll, source-location update,
-    // and instruction-budget charge in the same order as the former three
-    // calls. The task registration established by generated_enter pins the
-    // context for the duration of this operation.
-    if (context->slowSafepoint.load(std::memory_order_acquire)) {
-        if (!swan_runtime_safepoint(context)) return 0;
-    } else if (!swan_runtime_check(context)) {
-        return 0;
+
+    // Enforced budgets retain exact per-block accounting. Unlimited execution
+    // amortizes atomic metrics and cancellation polls across a bounded number
+    // of instructions; debugger/pause mode remains responsive per block.
+    if (context->config.max_steps) {
+        if (context->slowSafepoint.load(std::memory_order_acquire) &&
+            !swan_runtime_safepoint(context)) return 0;
+        if (!swan_runtime_check(context)) return 0;
+        if (steps && !swan_runtime_generated_update_frame_location(
+                context, fileName, line, column)) return 0;
+        if (!swan_runtime_check(context)) return 0;
+        return consumeStepsAfterCheck(context, steps);
     }
-    if (!steps) return 1;
-    if (!swan_runtime_generated_update_frame_location(
+
+    if (generatedPollState.context != context) {
+        if (generatedPollState.context)
+            resetGeneratedPollState(generatedPollState.context);
+        generatedPollState.context = context;
+        generatedPollState.depth = 1;
+        generatedPollState.unitsUntilPoll = GeneratedPollInterval;
+        generatedPollState.pendingSteps = 0;
+    }
+    generatedPollState.pendingSteps += steps;
+
+    const bool slow = context->slowSafepoint.load(std::memory_order_acquire);
+    const uint64_t pollUnits = steps ? steps : 1;
+    if (!slow && pollUnits < generatedPollState.unitsUntilPoll) {
+        generatedPollState.unitsUntilPoll -= static_cast<uint32_t>(pollUnits);
+        return 1;
+    }
+
+    generatedPollState.unitsUntilPoll = GeneratedPollInterval;
+    if (steps && !swan_runtime_generated_update_frame_location(
             context, fileName, line, column)) return 0;
-    // Preserve the second cancellation/timeout poll that the former
-    // generated_consume_steps call performed after updating source location.
-    if (!swan_runtime_check(context)) return 0;
-    return consumeStepsAfterCheck(context, steps);
+    flushGeneratedSteps(context);
+    if (slow) return swan_runtime_safepoint(context);
+    return swan_runtime_check(context);
 }
 
 extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
