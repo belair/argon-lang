@@ -254,6 +254,10 @@ int main() {
     assert(automatic);
     assert(swan_runtime_executor_worker_count(automatic) >= 1);
     assert(swan_runtime_executor_worker_count(automatic) <= 256);
+    const auto automaticCountBefore = nested.innerCount.load();
+    assert(swan_runtime_executor_parallel_for(
+        automatic, nullptr, 0, 10, 0, countInner, &nested));
+    assert(nested.innerCount.load() == automaticCountBefore + 10);
     assert(swan_runtime_executor_destroy(automatic));
     return 0;
 }
