@@ -39,8 +39,20 @@ typedef struct SwanMemoryStatsV2 {
     uint64_t reference_overflows;
 } SwanMemoryStatsV2;
 
+/* V3 adds allocator block/cached-byte accounting. Reserved bytes measure
+ * requested block capacities retained from malloc by this allocator; they do
+ * not include malloc metadata, fragmentation outside those blocks, or RSS. */
+typedef struct SwanMemoryStatsV3 {
+    uint32_t version;
+    uint32_t struct_size;
+    SwanMemoryStatsV2 managed;
+    uint64_t allocator_reserved_bytes;
+    uint64_t allocator_cached_bytes;
+} SwanMemoryStatsV3;
+
 void __swan_memory_stats(SwanMemoryStats* output);
 void __swan_memory_stats_v2(SwanMemoryStatsV2* output);
+void __swan_memory_stats_v3(SwanMemoryStatsV3* output);
 void __swan_memory_stats_reset_peak(void);
 uint64_t __swan_monotonic_time_ns(void);
 
