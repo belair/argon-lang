@@ -6,6 +6,7 @@ on:
     branches: [benchmarks/eight-language-suite]
     paths:
       - "benchmarks/eight-language/**"
+      - "src/LLVMIR.cpp"
       - ".github/workflows/eight-language-benchmark.yml"
 
 permissions:
