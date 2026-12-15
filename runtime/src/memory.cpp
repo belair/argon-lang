@@ -107,6 +107,8 @@ std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistryFor(SwanRuntimeC
 }
 
 struct alignas(std::max_align_t) ObjectHeader {
+    // Retain/release transitions are serialized by the owning allocation
+    // shard, so this counter is intentionally non-atomic.
     std::size_t references{1};
     std::size_t size{0};
     void (*destroy)(void*){nullptr};
