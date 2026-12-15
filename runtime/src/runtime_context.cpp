@@ -706,7 +706,7 @@ void addGeneratedSteps(SwanRuntimeContext* context, uint64_t amount) {
 
 extern "C" uint32_t swan_runtime_generated_poll_interval(
     SwanRuntimeContext* context) {
-    if (!context) return 1;
+    if (!context) return 256;
     // Strict instruction budgets and already-active debugger sessions poll
     // every block. Normal unlimited execution polls once per 256 IR steps.
     return context->config.max_steps ||
