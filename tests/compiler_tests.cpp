@@ -1095,8 +1095,11 @@ int main() {
                         return candidate.name == function.name;
                     });
                 assert(functionFacts != borrowedReceiver.cmmPlan.analysis.functions.end());
+                assert(local.id > swanc::mir::InvalidLocal);
+                assert(static_cast<std::size_t>(local.id) <= functionFacts->locals.size());
                 const auto& aliasFacts =
-                    functionFacts->locals[static_cast<std::size_t>(local.id - 1)];
+                    functionFacts->locals.at(static_cast<std::size_t>(local.id - 1));
+                assert(aliasFacts.local == local.id);
                 assert(aliasFacts.borrowedOwner != swanc::mir::InvalidLocal);
 
                 bool foundReceiverUse = false;
