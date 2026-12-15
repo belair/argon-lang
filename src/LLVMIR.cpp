@@ -422,6 +422,16 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   auto* sourceEntryBlock = blocks[f.blocks.front().id];
   auto* runtimeEntryBlock = llvm::BasicBlock::Create(
    c, "swan.runtime.entry", fi, sourceEntryBlock);
+  llvm::IRBuilder<> runtimeAllocaBuilder(
+   &fi->getEntryBlock(), fi->getEntryBlock().begin());
+  auto* runtimePollIntervalSlot = runtimeAllocaBuilder.CreateAlloca(
+   i32RuntimeType, nullptr, "swan.runtime.poll.interval");
+  auto* runtimePollCountdownSlot = runtimeAllocaBuilder.CreateAlloca(
+   i32RuntimeType, nullptr, "swan.runtime.poll.countdown");
+  auto* runtimePendingStepsSlot = runtimeAllocaBuilder.CreateAlloca(
+   i64Type, nullptr, "swan.runtime.pending.steps");
+  auto* runtimePollReadyBlock = llvm::BasicBlock::Create(
+   c, "swan.runtime.poll.ready", fi);
   auto* runtimeFailureBlock = llvm::BasicBlock::Create(
    c, "swan.runtime.failure", fi);
   auto* runtimeEntryFailureBlock = llvm::BasicBlock::Create(
@@ -471,8 +481,18 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   }, "swan.runtime.frame.entered");
   auto* runtimeEntrySucceeded = b.CreateICmpNE(
    runtimeFrameEntered, llvm::ConstantInt::get(i32RuntimeType, 0));
-  b.CreateCondBr(runtimeEntrySucceeded, sourceEntryBlock,
+  b.CreateCondBr(runtimeEntrySucceeded, runtimePollReadyBlock,
                  runtimeEntryFailureBlock);
+
+  b.SetInsertPoint(runtimePollReadyBlock);
+  auto* runtimePollInterval = b.CreateCall(
+   runtimeGeneratedPollIntervalFunction, {runtimeContext},
+   "swan.runtime.poll.interval.value");
+  b.CreateStore(runtimePollInterval, runtimePollIntervalSlot);
+  b.CreateStore(runtimePollInterval, runtimePollCountdownSlot);
+  b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
+                runtimePendingStepsSlot);
+  b.CreateBr(sourceEntryBlock);
 
   b.SetInsertPoint(runtimeEntryFailureBlock);
   if (f.name == "main")
