@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Swan vs Rust benchmark harness for the one-billion-iteration nested loop."""
 from __future__ import annotations
-import argparse, array, csv, json, math, os, platform, shutil, statistics, subprocess, sys, threading, time
+import argparse, csv, json, os, platform, statistics, subprocess, sys, threading, time
 from pathlib import Path
 
 LANGS = {
@@ -13,34 +13,6 @@ COMPILE = {
     "Swan": lambda src, exe: [os.environ["SWANC"], "-O3", str(src), "-o", str(exe)],
     "Rust": lambda src, exe: ["rustc", "-O", str(src), "-o", str(exe)],
 }
-
-def prepare_pi_chunks(path: Path) -> None:
-    """Generate one million exact 9-digit chunks from pi, stored as LE uint64."""
-    import gmpy2
-    from array import array
-    decimal_digits = 9_000_000
-    context = gmpy2.get_context()
-    previous_precision = context.precision
-    try:
-        context.precision = math.ceil((decimal_digits + 4) * math.log2(10)) + 128
-        digits, exponent, _ = gmpy2.const_pi().digits(10, decimal_digits + 1)
-        if exponent != 1 or not digits.startswith("314159265358979323846264338327950288419716939937510"):
-            raise RuntimeError("gmpy2 did not return the expected decimal expansion of pi")
-        fractional = digits[1:decimal_digits + 1]
-        if len(fractional) != decimal_digits:
-            raise RuntimeError(f"expected {decimal_digits} pi digits, received {len(fractional)}")
-        values = array("Q", (int(fractional[i:i + 9]) for i in range(0, decimal_digits, 9)))
-        if values.itemsize != 8:
-            raise RuntimeError("host array('Q') is not 64-bit")
-        if sys.byteorder != "little":
-            values.byteswap()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("wb") as handle:
-            values.tofile(handle)
-        if path.stat().st_size != 1_000_000 * 8:
-            raise RuntimeError("generated pi chunk file has an unexpected size")
-    finally:
-        context.precision = previous_precision
 
 def timed_compile(command):
     start = time.perf_counter()
@@ -122,12 +94,9 @@ def main():
             executable = build / (folder + "-" + workload)
             compile_seconds = None
             try:
-                if language in COMPILE:
-                    print(f"[{workload}] {language}: compiling", flush=True)
-                    compile_seconds = timed_compile(COMPILE[language](source, executable))
-                    command = [str(executable)]
-                else:
-                    command = RUN[language](source, executable)
+                print(f"[{workload}] {language}: compiling native source", flush=True)
+                compile_seconds = timed_compile(COMPILE[language](source, executable))
+                command = [str(executable)]
                 samples = []
                 for repetition in range(args.repetitions):
                     print(f"[{workload}] {language}: run {repetition + 1}/{args.repetitions}", flush=True)
