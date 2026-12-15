@@ -20,7 +20,27 @@ typedef struct SwanMemoryStats {
     uint64_t reference_overflows;
 } SwanMemoryStats;
 
+/* Versioned accounting keeps the legacy stats ABI unchanged. Payload bytes
+ * exclude ObjectHeader; managed bytes include payload plus ObjectHeader.
+ * These values do not include malloc implementation overhead or RSS. */
+typedef struct SwanMemoryStatsV2 {
+    uint32_t version;
+    uint32_t struct_size;
+    uint64_t live_payload_bytes;
+    uint64_t live_header_bytes;
+    uint64_t live_managed_bytes;
+    uint64_t peak_payload_bytes;
+    uint64_t peak_header_bytes;
+    uint64_t peak_managed_bytes;
+    uint64_t live_objects;
+    uint64_t peak_objects;
+    uint64_t allocation_failures;
+    uint64_t invalid_reference_operations;
+    uint64_t reference_overflows;
+} SwanMemoryStatsV2;
+
 void __swan_memory_stats(SwanMemoryStats* output);
+void __swan_memory_stats_v2(SwanMemoryStatsV2* output);
 void __swan_memory_stats_reset_peak(void);
 uint64_t __swan_monotonic_time_ns(void);
 
