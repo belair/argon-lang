@@ -235,6 +235,10 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
         std::unordered_map<mir::LocalId, BorrowLoadDefinition> borrowDefinitions;
         std::unordered_set<mir::LocalId> borrowTerminatorUses;
         std::unordered_map<mir::BlockId, std::size_t> borrowPredecessorCounts;
+        std::unordered_map<mir::BlockId, const mir::BasicBlock*> borrowBlocksById;
+        borrowBlocksById.reserve(function.blocks.size());
+        for (const auto& candidate : function.blocks)
+            borrowBlocksById.emplace(candidate.id, &candidate);
         for (const auto& candidate : function.blocks) {
             if (!reachable.count(candidate.id)) continue;
             for (std::size_t index = 0; index < candidate.statements.size(); ++index) {
@@ -315,7 +319,9 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                             validUses = false;
                             continue;
                         }
-                        const auto* useBlock = function.block(use.block);
+                        const auto foundUseBlock = borrowBlocksById.find(use.block);
+                        const auto* useBlock = foundUseBlock == borrowBlocksById.end()
+                            ? nullptr : foundUseBlock->second;
                         if (!useBlock || use.statement >= useBlock->statements.size()) {
                             validUses = false;
                             continue;
@@ -349,20 +355,16 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                                 chainProven = false;
                                 break;
                             }
-                            const auto currentBlock = std::find_if(
-                                function.blocks.begin(), function.blocks.end(),
-                                [&](const mir::BasicBlock& candidate) {
-                                    return candidate.id == current;
-                                });
-                            if (currentBlock == function.blocks.end()) {
+                            const auto currentBlock = borrowBlocksById.find(current);
+                            if (currentBlock == borrowBlocksById.end()) {
                                 chainProven = false;
                                 break;
                             }
-                            borrowChain.push_back(&*currentBlock);
+                            borrowChain.push_back(currentBlock->second);
                             useBlocks.erase(current);
                             if (useBlocks.empty()) break;
 
-                            const auto nextBlocks = successors(*currentBlock);
+                            const auto nextBlocks = successors(*currentBlock->second);
                             if (nextBlocks.size() != 1 ||
                                 !reachable.count(nextBlocks.front()) ||
                                 borrowPredecessorCounts[nextBlocks.front()] != 1) {
