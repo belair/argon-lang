@@ -223,12 +223,25 @@ constexpr std::uint8_t AllocationEntryEmpty = 0;
 constexpr std::uint8_t AllocationEntryOccupied = 1;
 constexpr std::uint8_t AllocationEntryTombstone = 2;
 
+std::size_t allocationPointerHash(void* object) noexcept {
+    std::uint64_t value = static_cast<std::uint64_t>(
+        reinterpret_cast<std::uintptr_t>(object));
+    // Fold alignment-zero low bits into the hash before masking into a power-
+    // of-two table. Raw pointer hashes cluster badly for aligned allocations.
+    value ^= value >> 30;
+    value *= 0xbf58476d1ce4e5b9ULL;
+    value ^= value >> 27;
+    value *= 0x94d049bb133111ebULL;
+    value ^= value >> 31;
+    return static_cast<std::size_t>(value);
+}
+
 void rehashAllocationShard(AllocationShard& shard, std::size_t capacity) {
     std::vector<AllocationEntry> replacement(capacity);
     const std::size_t mask = capacity - 1;
     for (const auto& entry : shard.entries) {
         if (entry.state != AllocationEntryOccupied) continue;
-        std::size_t index = std::hash<void*>{}(entry.object) & mask;
+        std::size_t index = allocationPointerHash(entry.object) & mask;
         while (replacement[index].state == AllocationEntryOccupied)
             index = (index + 1) & mask;
         replacement[index] = entry;
@@ -240,7 +253,7 @@ void rehashAllocationShard(AllocationShard& shard, std::size_t capacity) {
 AllocationEntry* findAllocationEntry(AllocationShard& shard, void* object) noexcept {
     if (shard.entries.empty()) return nullptr;
     const std::size_t mask = shard.entries.size() - 1;
-    std::size_t index = std::hash<void*>{}(object) & mask;
+    std::size_t index = allocationPointerHash(object) & mask;
     for (std::size_t probes = 0; probes < shard.entries.size(); ++probes) {
         AllocationEntry& entry = shard.entries[index];
         if (entry.state == AllocationEntryEmpty) return nullptr;
@@ -267,7 +280,7 @@ bool insertAllocationEntry(AllocationShard& shard, void* object, ObjectHeader* h
     }
 
     const std::size_t mask = shard.entries.size() - 1;
-    std::size_t index = std::hash<void*>{}(object) & mask;
+    std::size_t index = allocationPointerHash(object) & mask;
     std::size_t firstTombstone = shard.entries.size();
     for (std::size_t probes = 0; probes < shard.entries.size(); ++probes) {
         AllocationEntry& entry = shard.entries[index];
@@ -314,7 +327,7 @@ std::array<AllocationShard, AllocationShardCount>& allocationShards() {
 }
 
 AllocationShard& allocationShard(void* object) noexcept {
-    const auto hash = std::hash<void*>{}(object);
+    const auto hash = allocationPointerHash(object);
     return allocationShards()[hash % AllocationShardCount];
 }
 std::atomic<std::uint64_t> liveBytes{0};
