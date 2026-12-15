@@ -1,54 +1,180 @@
 #!/usr/bin/env python3
-"""Seven-language benchmark entry point; Goose is deliberately not part of this suite."""
+"""Seven-language benchmark harness.
+
+Each workload has one source file per language under impl/<language>/<workload>.<ext>.
+Programs accept no arguments, perform their workload, and print exactly one
+line: checksum=<signed integer>. The checksum is validated across languages
+before a result can be ranked.
+"""
 from __future__ import annotations
-import argparse, json, os, platform, shutil, subprocess, sys
+import argparse, csv, json, os, platform, shutil, statistics, subprocess, sys, threading, time
 from pathlib import Path
 
-LANGUAGES = ("Swan", "C", "C++", "Rust", "JavaScript", "Python", "Go")
+LANGS = {
+    "Swan": ("swan", ".swan"),
+    "C": ("c", ".c"),
+    "C++": ("cpp", ".cpp"),
+    "Rust": ("rust", ".rs"),
+    "JavaScript": ("javascript", ".js"),
+    "Python": ("python", ".py"),
+    "Go": ("go", ".go"),
+}
 WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion", "pi_chunk_sort", "repeated_large_sort")
+COMPILE = {
+    "Swan": lambda src, exe: [os.environ["SWANC"], "-O3", str(src), "-o", str(exe)],
+    "C": lambda src, exe: ["clang", "-O3", "-march=native", str(src), "-o", str(exe)],
+    "C++": lambda src, exe: ["clang++", "-O3", "-march=native", "-std=c++20", str(src), "-o", str(exe)],
+    "Rust": lambda src, exe: ["rustc", "-O", str(src), "-o", str(exe)],
+    "Go": lambda src, exe: ["go", "build", "-trimpath", "-o", str(exe), str(src)],
+}
+RUN = {
+    "JavaScript": lambda src, exe: ["node", str(src)],
+    "Python": lambda src, exe: [sys.executable, str(src)],
+}
+
+def timed_compile(command):
+    start = time.perf_counter()
+    p = subprocess.run(command, capture_output=True, text=True)
+    elapsed = time.perf_counter() - start
+    if p.returncode:
+        raise RuntimeError((p.stdout + p.stderr)[-5000:])
+    return elapsed
+
+def measured_run(command, timeout):
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    rss, stop = [], threading.Event()
+    try:
+        import psutil
+        process = psutil.Process(proc.pid)
+        def sample():
+            while not stop.is_set():
+                try:
+                    rss.append(process.memory_info().rss / (1024 * 1024))
+                    for child in process.children(recursive=True):
+                        try: rss.append(child.memory_info().rss / (1024 * 1024))
+                        except psutil.Error: pass
+                except psutil.Error:
+                    pass
+                stop.wait(0.005)
+        thread = threading.Thread(target=sample, daemon=True); thread.start()
+    except ImportError:
+        thread = None
+    start = time.perf_counter()
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill(); stdout, stderr = proc.communicate()
+        raise TimeoutError(f"exceeded {timeout}s")
+    finally:
+        stop.set()
+        if thread: thread.join(timeout=1)
+    elapsed = time.perf_counter() - start
+    if proc.returncode:
+        raise RuntimeError((stdout + stderr)[-5000:])
+    if not rss:
+        raise RuntimeError("RSS sampling produced no samples; install psutil")
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if len(lines) != 1 or not lines[0].startswith("checksum="):
+        raise RuntimeError(f"expected one checksum line, got stdout={stdout!r}")
+    return elapsed, min(rss), max(rss), lines[0].split("=", 1)[1]
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--swan-compiler", required=True)
     ap.add_argument("--output", required=True)
     ap.add_argument("--repetitions", type=int, default=3)
+    ap.add_argument("--timeout", type=int, default=1800)
     args = ap.parse_args()
+    if args.repetitions < 1: ap.error("--repetitions must be positive")
+    os.environ["SWANC"] = str(Path(args.swan_compiler).resolve())
+    root = Path(__file__).resolve().parent
     out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
-    report = [
-        "# Seven-language benchmark results", "",
-        "**No performance results were produced by this runner revision.**",
-        "The source implementations, equivalence tests and process measurement harness must be completed before ranking languages. This entry point intentionally does not fabricate results.", "",
-        "## Environment", ""
-    ]
-    commands = [
-        ("Swan", [args.swan_compiler, "--version"]),
-        ("C", ["clang", "--version"]), ("C++", ["clang++", "--version"]),
-        ("Rust", ["rustc", "--version"]), ("JavaScript", ["node", "--version"]),
-        ("Python", [sys.executable, "--version"]), ("Go", ["go", "version"])
-    ]
-    availability = {}
-    for name, command in commands:
-        try:
-            p = subprocess.run(command, capture_output=True, text=True, timeout=20)
-            availability[name] = {"available": p.returncode == 0, "version": (p.stdout or p.stderr).splitlines()[0]}
-        except Exception as exc:
-            availability[name] = {"available": False, "error": str(exc)}
-        report.append(f"- {name}: {availability[name].get('version', availability[name].get('error'))}")
+    rows, failures, checksums = [], [], {}
+    build = out / "build"; build.mkdir(exist_ok=True)
+
+    for workload in WORKLOADS:
+        checksums[workload] = {}
+        for language, (folder, extension) in LANGS.items():
+            source = root / "impl" / folder / (workload + extension)
+            if not source.is_file():
+                failures.append({"workload": workload, "language": language, "error": f"missing implementation: {source.relative_to(root)}"})
+                continue
+            executable = build / (folder + "-" + workload)
+            compile_seconds = None
+            try:
+                if language in COMPILE:
+                    compile_seconds = timed_compile(COMPILE[language](source, executable))
+                    command = [str(executable)]
+                else:
+                    command = RUN[language](source, executable)
+                samples = []
+                for _ in range(args.repetitions):
+                    samples.append(measured_run(command, args.timeout))
+                observed = {sample[3] for sample in samples}
+                if len(observed) != 1:
+                    raise RuntimeError(f"non-deterministic checksum across repetitions: {sorted(observed)}")
+                checksum = observed.pop()
+                previous = checksums[workload]
+                if previous and checksum not in previous.values():
+                    raise RuntimeError(f"checksum mismatch: {checksum}; prior languages: {previous}")
+                previous[language] = checksum
+                runtimes = [sample[0] for sample in samples]
+                mins = [sample[1] for sample in samples]
+                peaks = [sample[2] for sample in samples]
+                rows.append({
+                    "workload": workload, "language": language,
+                    "compile_seconds": compile_seconds,
+                    "runtime_seconds": statistics.median(runtimes),
+                    "min_rss_mb": min(mins), "peak_rss_mb": max(peaks),
+                    "status": "ok", "checksum": checksum,
+                    "runtime_samples_seconds": runtimes,
+                    "peak_rss_samples_mb": peaks,
+                })
+            except Exception as exc:
+                failures.append({"workload": workload, "language": language, "error": str(exc)})
+                rows.append({"workload": workload, "language": language, "compile_seconds": compile_seconds,
+                             "runtime_seconds": None, "min_rss_mb": None, "peak_rss_mb": None,
+                             "status": "failed", "checksum": None, "error": str(exc)})
+
+    # Only workloads with all seven validated implementations are eligible for a winner.
+    report = ["# Seven-language benchmark results", "",
+              f"Host: {platform.platform()} ({platform.machine()}); CPUs: {os.cpu_count()}.",
+              f"Repetitions: {args.repetitions}; runtime statistic: median; memory: sampled RSS.", ""]
+    for workload in WORKLOADS:
+        good = [r for r in rows if r["workload"] == workload and r["status"] == "ok"]
+        report += [f"## {workload}", ""]
+        if len(good) != len(LANGS):
+            report += [f"Not ranked: {len(good)}/{len(LANGS)} languages completed and validated.", ""]
+        else:
+            winner = min(good, key=lambda r: r["runtime_seconds"])
+            report += [f"Runtime winner: **{winner['language']}** ({winner['runtime_seconds']:.6f}s).", "",
+                       "| Language | Compile (s) | Runtime median (s) | Min RSS (MiB) | Peak RSS (MiB) | Swan vs language |",
+                       "|---|---:|---:|---:|---:|---:|"]
+            swan = next(r for r in good if r["language"] == "Swan")
+            for r in sorted(good, key=lambda x: x["runtime_seconds"]):
+                diff = "—" if r["language"] == "Swan" else f"{(r['runtime_seconds']-swan['runtime_seconds'])/r['runtime_seconds']*100:+.2f}%"
+                comp = "N/A" if r["compile_seconds"] is None else f"{r['compile_seconds']:.6f}"
+                report.append(f"| {r['language']} | {comp} | {r['runtime_seconds']:.6f} | {r['min_rss_mb']:.2f} | {r['peak_rss_mb']:.2f} | {diff} |")
+            report.append("")
+    if failures:
+        report += ["## Failures / missing implementations", ""]
+        report += [f"- **{f['workload']} / {f['language']}**: {f['error']}" for f in failures]
+        report.append("")
     payload = {
         "suite": "swan-seven-language-v1",
         "host": {"platform": platform.platform(), "machine": platform.machine(), "processor": platform.processor(), "python": sys.version, "cpu_count": os.cpu_count()},
-        "languages": LANGUAGES,
-        "workloads": WORKLOADS,
-        "repetitions": args.repetitions,
-        "toolchains": availability,
-        "results": [],
-        "status": "not_measured",
-        "note": "Workload kernels and validated timing/memory collection are not implemented yet."
+        "languages": list(LANGS), "workloads": list(WORKLOADS), "repetitions": args.repetitions,
+        "results": rows, "failures": failures,
+        "status": "complete" if len(rows) == len(LANGS)*len(WORKLOADS) and not failures else "incomplete",
     }
     (out / "results.json").write_text(json.dumps(payload, indent=2) + "\n")
-    (out / "results.csv").write_text("workload,language,compile_seconds,runtime_seconds,min_rss_mb,peak_rss_mb,status,checksum\n")
+    with (out / "results.csv").open("w", newline="") as handle:
+        fields = ["workload","language","compile_seconds","runtime_seconds","min_rss_mb","peak_rss_mb","status","checksum"]
+        writer = csv.DictWriter(handle, fieldnames=fields); writer.writeheader()
+        writer.writerows({k:r.get(k) for k in fields} for r in rows)
     (out / "report.md").write_text("\n".join(report) + "\n")
-    raise SystemExit("Benchmark execution blocked: workload implementations and validation harness are not yet present.")
+    if payload["status"] != "complete":
+        raise SystemExit(f"Benchmark incomplete: {len(failures)} implementation failures; see report.md")
 
 if __name__ == "__main__":
     main()
