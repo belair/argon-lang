@@ -59,6 +59,26 @@ void runNested(std::uint64_t index, void* data) {
         state.executor, nullptr, 0, 128, 2, countInner, &state));
 }
 
+struct CrossExecutorState {
+    SwanRuntimeExecutor* outer;
+    SwanRuntimeExecutor* inner;
+    std::atomic<bool> outerDestroyRejected{false};
+};
+
+void attemptOuterDestroy(std::uint64_t index, void* data) {
+    if (index != 0) return;
+    auto& state = *static_cast<CrossExecutorState*>(data);
+    state.outerDestroyRejected.store(
+        !swan_runtime_executor_destroy(state.outer), std::memory_order_release);
+}
+
+void runCrossExecutorNested(std::uint64_t index, void* data) {
+    if (index != 0) return;
+    auto& state = *static_cast<CrossExecutorState*>(data);
+    assert(swan_runtime_executor_parallel_for(
+        state.inner, nullptr, 0, 8, 1, attemptOuterDestroy, &state));
+}
+
 void cancelFromCallback(std::uint64_t, void* data) {
     swan_runtime_cancel(static_cast<SwanRuntimeContext*>(data));
 }
@@ -119,6 +139,16 @@ int main() {
     assert(swan_runtime_executor_parallel_for(
         executor, nullptr, 0, 8, 1, runNested, &nested));
     assert(nested.innerCount.load() == 128);
+
+    // Nested callbacks on a different executor must still reject destruction
+    // of the outer executor whose call stack is waiting for the nested loop.
+    SwanRuntimeExecutor* innerExecutor = swan_runtime_executor_create(2);
+    assert(innerExecutor);
+    CrossExecutorState crossExecutor{executor, innerExecutor};
+    assert(swan_runtime_executor_parallel_for(
+        executor, nullptr, 0, 4, 1, runCrossExecutorNested, &crossExecutor));
+    assert(crossExecutor.outerDestroyRejected.load(std::memory_order_acquire));
+    assert(swan_runtime_executor_destroy(innerExecutor));
 
     // Empty ranges are successful no-ops; invalid ranges are rejected.
     assert(swan_runtime_executor_parallel_for(
