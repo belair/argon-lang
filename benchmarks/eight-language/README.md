@@ -21,7 +21,7 @@ Both implementations use the same loop bounds, arithmetic, signed 64-bit accumul
 - Compilation time: wall-clock time for AOT compilation.
 - Runtime: whole-process wall-clock time, including startup and output.
 - Memory: minimum and peak process-tree RSS sampled every 5 ms.
-- Three measured runs per language; median runtime is reported.
+- One measured run per language to keep the direct comparison short; runtime is the measured wall-clock time.
 - The raw JSON, CSV and Markdown report are uploaded as a GitHub Actions artifact.
 
 Only this workload runs. No sorting, array, counting, or pi-data preparation is performed.
