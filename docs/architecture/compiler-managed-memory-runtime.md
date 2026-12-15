@@ -165,7 +165,7 @@ Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while co
 - Perform compile-time reference accounting over SSA values and CFG edges; make ownership transfers and last-owner cleanup explicit in the plan.
 - Elide runtime retain operations for compiler-proven short-lived receiver borrows whose source storage remains unchanged through their final use. The proof supports one basic block and straight-line CFG chains with unique successors/predecessors; branches, joins, loops, calls, stores, and suspension remain conservative boundaries.
 - Record the backing storage local for each such borrow and feed that dependency into destruction liveness and storage-lifetime planning. The owner therefore remains alive through the alias's final receiver use; regression tests reject premature owner destruction.
-- The CMM verifier checks that each borrowed alias has a valid symbol-backed owner and a final use at a supported receiver operation before lowering; the analysis pass owns the conservative CFG and invalidation proof.
+- The CMM verifier checks that each borrowed alias is a non-dropping Load with a distinct symbol-backed owner and a reachable final use at a supported receiver operation before lowering; the analysis pass owns the conservative CFG and invalidation proof.
 - Exercise both sides of the CFG boundary: a multi-block straight-line receiver borrow is elided, while a branch-shaped use remains owned until a path-sensitive CFG proof is available.
 - Ensure all cleanup edges are generated and independently verified.
 - Replace retain/release generation for statically proven unique ownership with direct ownership transfer and drop calls.
