@@ -203,7 +203,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
                 }
                 if (!safeCallsOnly) break;
             }
-            if (!safeCallsOnly || instructionCount > 64) continue;
+            if (!safeCallsOnly || instructionCount > 256) continue;
 
             llvm::Metadata* unrollOperands[] = {
                 llvm::MDString::get(*result.context, "llvm.loop.unroll.count"),
@@ -211,7 +211,11 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
                     llvm::ConstantInt::get(llvm::Type::getInt32Ty(*result.context), 4))
             };
             auto* unrollHint = llvm::MDNode::get(*result.context, unrollOperands);
-            llvm::Metadata* loopOperands[] = {nullptr, unrollHint};
+            llvm::Metadata* enableOperands[] = {
+                llvm::MDString::get(*result.context, "llvm.loop.unroll.enable")
+            };
+            auto* enableHint = llvm::MDNode::get(*result.context, enableOperands);
+            llvm::Metadata* loopOperands[] = {nullptr, enableHint, unrollHint};
             auto* loopId = llvm::MDNode::getDistinct(*result.context, loopOperands);
             loopId->replaceOperandWith(0, loopId);
             llvm::SmallVector<llvm::BasicBlock*, 4> latches;
