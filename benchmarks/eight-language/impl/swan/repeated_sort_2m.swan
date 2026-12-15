@@ -1,0 +1,61 @@
+from std import sort
+extern fn printf(format str, value int) -> int
+extern fn __swan_array_new(count Int, elementSize Int, retain Pointer, release Pointer) -> Array<Int>
+fn main() -> int
+    var total_checksum int = 0
+    var pattern int = 0
+    while pattern < 5
+        var values Array<Int> = __swan_array_new(2000000, 8, null, null)
+        var index int = 0
+        var state int = 1234567
+        if pattern == 0
+            while index < 2000000
+                values[index] = index
+                index += 1
+            index = 1999999
+            while index > 0
+                state = (state * 48271) % 2147483647
+                var target int = state % (index + 1)
+                let temporary int = values[index]
+                values[index] = values[target]
+                values[target] = temporary
+                index -= 1
+        if pattern == 1
+            while index < 2000000
+                values[index] = index
+                index += 1
+        if pattern == 2
+            while index < 2000000
+                values[index] = 2000000 - index
+                index += 1
+        if pattern == 3
+            while index < 2000000
+                values[index] = index
+                index += 1
+            index = 0
+            while index < 2000000
+                state = (state * 48271) % 2147483647
+                var target int = index + state % 1000
+                if target >= 2000000
+                    target = 1999999
+                let temporary int = values[index]
+                values[index] = values[target]
+                values[target] = temporary
+                index += 100
+        if pattern == 4
+            while index < 2000000
+                state = (state * 48271) % 2147483647
+                values[index] = state % 4096
+                index += 1
+        sort.heap(values)
+        index = 0
+        while index < 2000000
+            if index > 0
+                if values[index - 1] > values[index]
+                    printf("sort_validation_failed=%lld\n", pattern)
+                    return 1
+            total_checksum += values[index]
+            index += 1
+        pattern += 1
+    printf("checksum=%lld\n", total_checksum)
+    return 0

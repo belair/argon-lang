@@ -3,7 +3,7 @@ name: Seven-language performance benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [benchmarks/eight-language-suite, benchmarks/eight-language-sorting-work]
+    branches: [benchmarks/eight-language-suite, benchmarks/eight-language-sorting-work, benchmarks/eight-language-repeat-work]
     paths:
       - "benchmarks/eight-language/**"
       - ".github/workflows/eight-language-benchmark.yml"

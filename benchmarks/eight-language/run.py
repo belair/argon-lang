@@ -19,7 +19,7 @@ LANGS = {
     "Python": ("python", ".py"),
     "Go": ("go", ".go"),
 }
-WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion", "pi_chunk_sort")
+WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion", "pi_chunk_sort", "repeated_sort_2m")
 COMPILE = {
     "Swan": lambda src, exe: [os.environ["SWANC"], "-O3", str(src), "-o", str(exe)],
     "C": lambda src, exe: ["clang", "-O3", "-march=native", str(src), "-o", str(exe)],
