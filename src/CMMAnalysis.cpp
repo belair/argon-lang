@@ -308,7 +308,10 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                             break;
                         }
                     }
-                    if (proven) item.ownership = OwnershipKind::Borrowed;
+                    if (proven) {
+                        item.ownership = OwnershipKind::Borrowed;
+                        item.needsDrop = false;
+                    }
                 }
             }
         }
