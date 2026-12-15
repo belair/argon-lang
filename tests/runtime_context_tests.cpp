@@ -461,6 +461,20 @@ int main() {
     swan_runtime_destroy(selfDestroyTaskContext);
     selfDestroyTaskContext = nullptr;
 
+    // Nested runtime operations share one outer lifetime registration.
+    // Releasing an inner task must not make the context destroyable early.
+    SwanRuntimeContext* nestedTaskContext = swan_runtime_create(nullptr);
+    assert(nestedTaskContext);
+    assert(swan_runtime_task_enter(nestedTaskContext));
+    assert(swan_runtime_task_enter(nestedTaskContext));
+    swan_runtime_task_leave(nestedTaskContext);
+    swan_runtime_destroy(nestedTaskContext);
+    assert(swan_runtime_get_error(nestedTaskContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_HOST);
+    swan_runtime_clear_error(nestedTaskContext);
+    swan_runtime_task_leave(nestedTaskContext);
+    swan_runtime_destroy(nestedTaskContext);
+
     // Concurrent destroy attempts must not run cleanup twice or free the
     // context while the first teardown owner is still executing finalizers.
     SwanRuntimeContext* concurrentDestroyContext = swan_runtime_create(nullptr);
