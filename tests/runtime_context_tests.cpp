@@ -724,6 +724,8 @@ int main() {
         limitedStepContext, 0, 3, "limited.swan", 3, 1));
     assert(swan_runtime_get_error(limitedStepContext, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT);
+    assert(error.frame_count > 0);
+    assert(error.frames[error.frame_count - 1].line == 3);
     swan_runtime_generated_leave(limitedStepContext);
     swan_runtime_get_metrics(limitedStepContext, &generatedMetrics);
     assert(generatedMetrics.steps_consumed == 3);
@@ -742,6 +744,8 @@ int main() {
         batchedCancelContext, 255, 1, "batched.swan", 3, 1));
     assert(swan_runtime_get_error(batchedCancelContext, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
+    assert(error.frame_count > 0);
+    assert(error.frames[error.frame_count - 1].line == 3);
     swan_runtime_generated_leave(batchedCancelContext);
     swan_runtime_get_metrics(batchedCancelContext, &generatedMetrics);
     assert(generatedMetrics.steps_consumed == 255);
