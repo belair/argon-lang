@@ -11,6 +11,7 @@
 #include <new>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 #include <utility>
 
 namespace {
@@ -204,10 +205,101 @@ private:
     std::atomic_flag flag_;
 };
 
+struct AllocationEntry {
+    void* object{nullptr};
+    ObjectHeader* header{nullptr};
+    std::uint8_t state{0}; // 0 = empty, 1 = occupied, 2 = tombstone
+};
+
 struct AllocationShard {
     RegistryMutex mutex;
-    std::unordered_map<void*, ObjectHeader*> entries;
+    std::vector<AllocationEntry> entries;
+    std::size_t size{0};
+    std::size_t tombstones{0};
 };
+
+constexpr std::uint8_t AllocationEntryEmpty = 0;
+constexpr std::uint8_t AllocationEntryOccupied = 1;
+constexpr std::uint8_t AllocationEntryTombstone = 2;
+
+void rehashAllocationShard(AllocationShard& shard, std::size_t capacity) {
+    std::vector<AllocationEntry> replacement(capacity);
+    const std::size_t mask = capacity - 1;
+    for (const auto& entry : shard.entries) {
+        if (entry.state != AllocationEntryOccupied) continue;
+        std::size_t index = std::hash<void*>{}(entry.object) & mask;
+        while (replacement[index].state == AllocationEntryOccupied)
+            index = (index + 1) & mask;
+        replacement[index] = entry;
+    }
+    shard.entries.swap(replacement);
+    shard.tombstones = 0;
+}
+
+AllocationEntry* findAllocationEntry(AllocationShard& shard, void* object) noexcept {
+    if (shard.entries.empty()) return nullptr;
+    const std::size_t mask = shard.entries.size() - 1;
+    std::size_t index = std::hash<void*>{}(object) & mask;
+    for (std::size_t probes = 0; probes < shard.entries.size(); ++probes) {
+        AllocationEntry& entry = shard.entries[index];
+        if (entry.state == AllocationEntryEmpty) return nullptr;
+        if (entry.state == AllocationEntryOccupied && entry.object == object)
+            return &entry;
+        index = (index + 1) & mask;
+    }
+    return nullptr;
+}
+
+bool insertAllocationEntry(AllocationShard& shard, void* object, ObjectHeader* header) {
+    if (shard.entries.empty()) rehashAllocationShard(shard, 8);
+    const std::size_t capacity = shard.entries.size();
+    if (shard.size + shard.tombstones + 1 >= capacity - capacity / 4) {
+        const bool canCompact = shard.tombstones > shard.size &&
+                                shard.size + 1 < capacity / 2;
+        if (canCompact) {
+            rehashAllocationShard(shard, capacity);
+        } else {
+            if (capacity > std::numeric_limits<std::size_t>::max() / 2)
+                throw std::bad_alloc();
+            rehashAllocationShard(shard, capacity * 2);
+        }
+    }
+
+    const std::size_t mask = shard.entries.size() - 1;
+    std::size_t index = std::hash<void*>{}(object) & mask;
+    std::size_t firstTombstone = shard.entries.size();
+    for (std::size_t probes = 0; probes < shard.entries.size(); ++probes) {
+        AllocationEntry& entry = shard.entries[index];
+        if (entry.state == AllocationEntryOccupied && entry.object == object)
+            return false;
+        if (entry.state == AllocationEntryTombstone &&
+            firstTombstone == shard.entries.size())
+            firstTombstone = index;
+        if (entry.state == AllocationEntryEmpty) {
+            if (firstTombstone != shard.entries.size()) index = firstTombstone;
+            AllocationEntry& destination = shard.entries[index];
+            if (destination.state == AllocationEntryTombstone) --shard.tombstones;
+            destination.object = object;
+            destination.header = header;
+            destination.state = AllocationEntryOccupied;
+            ++shard.size;
+            return true;
+        }
+        index = (index + 1) & mask;
+    }
+    return false;
+}
+
+bool eraseAllocationEntry(AllocationShard& shard, void* object) noexcept {
+    AllocationEntry* entry = findAllocationEntry(shard, object);
+    if (!entry) return false;
+    entry->object = nullptr;
+    entry->header = nullptr;
+    entry->state = AllocationEntryTombstone;
+    --shard.size;
+    ++shard.tombstones;
+    return true;
+}
 
 // Sharding keeps unrelated objects from contending on one global registry
 // lock while retaining safe validation of every externally supplied pointer.
@@ -312,7 +404,7 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     auto& shard = allocationShard(payload);
     try {
         std::lock_guard<RegistryMutex> lock(shard.mutex);
-        const auto inserted = shard.entries.emplace(payload, header).second;
+        const bool inserted = insertAllocationEntry(shard, payload, header);
         if (!inserted) {
             if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
             header->~ObjectHeader();
@@ -345,13 +437,13 @@ extern "C" void __swan_retain(void* object) {
     if (!object) return;
     auto& shard = allocationShard(object);
     std::lock_guard<RegistryMutex> lock(shard.mutex);
-    const auto found = shard.entries.find(object);
-    if (found == shard.entries.end()) {
+    AllocationEntry* entry = findAllocationEntry(shard, object);
+    if (!entry) {
         invalidReferenceOperations.fetch_add(1, std::memory_order_relaxed);
         return;
     }
 
-    auto& references = found->second->references;
+    auto& references = entry->header->references;
     // Every reference transition is serialized by this allocation shard.
     // A plain increment is sufficient; an atomic RMW here duplicated the
     // synchronization already provided by the shard lock.
@@ -372,12 +464,12 @@ extern "C" void __swan_release(void* object) {
     {
         auto& shard = allocationShard(object);
         std::lock_guard<RegistryMutex> lock(shard.mutex);
-        const auto found = shard.entries.find(object);
-        if (found == shard.entries.end()) {
+        AllocationEntry* entry = findAllocationEntry(shard, object);
+        if (!entry) {
             invalidReferenceOperations.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        header = found->second;
+        header = entry->header;
         std::size_t& references = header->references;
         // Retain and release both hold this same shard lock, so the count
         // transition and final registry removal are one indivisible operation.
@@ -390,7 +482,10 @@ extern "C" void __swan_release(void* object) {
         }
         --references;
         if (references != 0) return;
-        shard.entries.erase(found);
+        if (!eraseAllocationEntry(shard, object)) {
+            invalidReferenceOperations.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
     }
 
     liveBytes.fetch_sub(header->size, std::memory_order_relaxed);
