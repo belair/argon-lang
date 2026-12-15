@@ -679,6 +679,11 @@ int main() {
     assert(swan_runtime_generated_safepoint(generatedSafepointContext));
     assert(swan_runtime_generated_block_enter(
         generatedSafepointContext, 3, "generated.swan", 2, 1));
+    assert(swan_runtime_generated_enter(
+        generatedSafepointContext, "generated_nested", "generated.swan", 3, 1));
+    assert(swan_runtime_generated_block_enter(
+        generatedSafepointContext, 2, "generated.swan", 4, 1));
+    swan_runtime_generated_leave(generatedSafepointContext);
     const int32_t debugCallsBeforeGenerated = debugCalls.load();
     swan_runtime_set_debugger_hook(
         generatedSafepointContext, debugHook, nullptr);
@@ -690,7 +695,7 @@ int main() {
     swan_runtime_generated_leave(generatedSafepointContext);
     SwanRuntimeMetrics generatedMetrics{};
     swan_runtime_get_metrics(generatedSafepointContext, &generatedMetrics);
-    assert(generatedMetrics.steps_consumed == 3); // buffered steps flush on outer leave
+    assert(generatedMetrics.steps_consumed == 5); // nested frames share and flush the task counter
     swan_runtime_destroy(generatedSafepointContext);
 
     SwanRuntimeConfig limitedStepConfig{};
