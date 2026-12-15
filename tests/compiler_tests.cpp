@@ -1060,9 +1060,10 @@ int main() {
                swanc::cmm::source::StorageClass::Heap);
     }
 
-    // CMM should treat a same-block aggregate load used only as an
-    // indexing receiver as a borrow of its owning storage. This removes the
-    // runtime retain operation without transferring or duplicating ownership.
+    // CMM should treat a same-block array load used only as an indexing
+    // receiver as a borrow, while keeping the backing storage alive through
+    // the alias's final use. Inspect the CMM plan rather than post-lowering MIR:
+    // the compiler rebuilds MIR after injecting cleanup operations.
     {
         const auto borrowedReceiver = compiler.compile(
             "fn readElement() -> Int\n"
@@ -1070,65 +1071,43 @@ int main() {
             "    return values[1]\n",
             "cmm-borrowed-array-receiver.swan");
         assert(borrowedReceiver.ok());
-        bool foundArrayLoad = false;
-        for (const auto& function : borrowedReceiver.mirModule.functions) {
-            if (function.name != "readElement") continue;
-            for (const auto& local : function.locals) {
-                if (local.originOpcode != swanc::ir::Opcode::Load ||
-                    local.type.kind != swanc::ir::TypeKind::Array) continue;
-                foundArrayLoad = true;
+        bool foundBorrowedArrayAlias = false;
+        for (const auto& functionFacts : borrowedReceiver.cmmPlan.analysis.functions) {
+            if (functionFacts.name != "readElement") continue;
+            for (const auto& aliasFacts : functionFacts.locals) {
+                if (aliasFacts.borrowedOwner == swanc::mir::InvalidLocal) continue;
+                foundBorrowedArrayAlias = true;
+                assert(aliasFacts.ownership == swanc::cmm::OwnershipKind::Borrowed);
+                assert(aliasFacts.borrowedLastUseBlock != swanc::mir::InvalidBlock);
+                assert(aliasFacts.borrowedLastUseStatement !=
+                       static_cast<std::size_t>(-1));
                 const bool retained = std::any_of(
                     borrowedReceiver.cmmPlan.operations.begin(),
                     borrowedReceiver.cmmPlan.operations.end(),
                     [&](const swanc::cmm::InternalOperation& operation) {
-                        return operation.function == function.name &&
-                               operation.local == local.id &&
+                        return operation.function == functionFacts.name &&
+                               operation.local == aliasFacts.local &&
                                (operation.kind == swanc::cmm::InternalOperationKind::Retain ||
                                 operation.kind == swanc::cmm::InternalOperationKind::Release);
                     });
                 assert(!retained);
-
-                const auto functionFacts = std::find_if(
-                    borrowedReceiver.cmmPlan.analysis.functions.begin(),
-                    borrowedReceiver.cmmPlan.analysis.functions.end(),
-                    [&](const swanc::cmm::FunctionFacts& candidate) {
-                        return candidate.name == function.name;
+                const bool ownerEndedBeforeFinalUse = std::any_of(
+                    borrowedReceiver.cmmPlan.operations.begin(),
+                    borrowedReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == functionFacts.name &&
+                               operation.block == aliasFacts.borrowedLastUseBlock &&
+                               operation.local == aliasFacts.borrowedOwner &&
+                               operation.statementIndex <=
+                                   aliasFacts.borrowedLastUseStatement &&
+                               (operation.kind == swanc::cmm::InternalOperationKind::Destroy ||
+                                operation.kind == swanc::cmm::InternalOperationKind::StorageDead ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
                     });
-                assert(functionFacts != borrowedReceiver.cmmPlan.analysis.functions.end());
-                assert(local.id > swanc::mir::InvalidLocal);
-                assert(static_cast<std::size_t>(local.id) <= functionFacts->locals.size());
-                const auto& aliasFacts =
-                    functionFacts->locals.at(static_cast<std::size_t>(local.id - 1));
-                assert(aliasFacts.local == local.id);
-                assert(aliasFacts.borrowedOwner != swanc::mir::InvalidLocal);
-
-                bool foundReceiverUse = false;
-                for (const auto& block : function.blocks) {
-                    for (std::size_t statementIndex = 0;
-                         statementIndex < block.statements.size(); ++statementIndex) {
-                        const auto& statement = block.statements[statementIndex];
-                        if (statement.sourceOpcode != swanc::ir::Opcode::GetIndex ||
-                            std::find(statement.operands.begin(), statement.operands.end(),
-                                      local.id) == statement.operands.end())
-                            continue;
-                        foundReceiverUse = true;
-                        const bool ownerDestroyedBeforeReceiver = std::any_of(
-                            borrowedReceiver.cmmPlan.operations.begin(),
-                            borrowedReceiver.cmmPlan.operations.end(),
-                            [&](const swanc::cmm::InternalOperation& operation) {
-                                return operation.function == function.name &&
-                                       operation.block == block.id &&
-                                       operation.local == aliasFacts.borrowedOwner &&
-                                       operation.kind == swanc::cmm::InternalOperationKind::Destroy &&
-                                       operation.statementIndex <= statementIndex;
-                            });
-                        assert(!ownerDestroyedBeforeReceiver);
-                    }
-                }
-                assert(foundReceiverUse);
+                assert(!ownerEndedBeforeFinalUse);
             }
         }
-        assert(foundArrayLoad);
+        assert(foundBorrowedArrayAlias);
     }
 
     // Aggregate field access also borrows its receiver when the owner remains
