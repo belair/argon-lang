@@ -198,8 +198,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  llvm::SmallVector<llvm::Type*, 5> generatedEnterParameters{
   bytePointerType, bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType
  };
- llvm::SmallVector<llvm::Type*, 2> generatedStepParameters{
-  bytePointerType, i64Type
+ llvm::SmallVector<llvm::Type*, 5> generatedBlockParameters{
+  bytePointerType, i64Type, bytePointerType, i32RuntimeType, i32RuntimeType
  };
  auto* runtimeCurrentFunction = runtimeFunction(
   "swan_runtime_current", bytePointerType, {}, {});
@@ -219,15 +219,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   "swan_runtime_generated_leave", llvm::Type::getVoidTy(c), {bytePointerType}, {});
  auto* runtimeGeneratedSafepointFunction = runtimeFunction(
   "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
- auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
-  "swan_runtime_generated_update_frame_location", i32RuntimeType,
-  {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
- auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
-  "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
+ auto* runtimeGeneratedBlockEnterFunction = runtimeFunction(
+  "swan_runtime_generated_block_enter", i32RuntimeType, generatedBlockParameters, {});
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
-     !runtimeUpdateFrameLocationFunction || !runtimeGeneratedConsumeStepsFunction) {
+     !runtimeGeneratedBlockEnterFunction) {
   r.module.reset();
   return r;
  }
@@ -757,49 +754,31 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    heapArrayLayouts.clear();
    checkedStackArrayIndices.clear();
    b.SetInsertPoint(blocks[bb.id]);
-   auto* safepointResult = b.CreateCall(
-    runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.safepoint");
-   auto* safepointSucceeded = b.CreateICmpNE(
-    safepointResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-   auto* sourceBodyBlock = llvm::BasicBlock::Create(
-    c, bb.name + ".runtime.body", fi);
-   b.CreateCondBr(safepointSucceeded, sourceBodyBlock, runtimeFailureBlock);
-   b.SetInsertPoint(sourceBodyBlock);
-
-   // Runtime bookkeeping is deliberately amortized per source basic block.
-   // Calling update_frame_location (which takes the context mutex) and
-   // consume_steps once for every IR instruction made tight loops spend most
-   // of their time in runtime instrumentation rather than user code. Charge
-   // the whole block before executing it and retain a representative source
-   // location for diagnostics. This preserves cancellation/safepoint polling
-   // at every block boundary and never permits a block to exceed the step
-   // budget, though exhaustion is reported at the block boundary.
+   // Poll runtime state, update the diagnostic source location, and charge
+   // the block's instruction budget through one generated/runtime boundary.
+   llvm::Value* sourceFile = llvm::ConstantPointerNull::get(bytePointerType);
+   std::uint32_t sourceLine = 0;
+   std::uint32_t sourceColumn = 0;
+   std::uint64_t blockSteps = 0;
    if (!bb.instructions.empty()) {
     const auto& firstInstruction = bb.instructions.front();
-    llvm::Value* sourceFile = f.sourceFile.empty()
-     ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
-     : b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
-    auto* locationResult = b.CreateCall(runtimeUpdateFrameLocationFunction, {
-     runtimeContext, sourceFile,
-     llvm::ConstantInt::get(i32RuntimeType, firstInstruction.location.line),
-     llvm::ConstantInt::get(i32RuntimeType, firstInstruction.location.column)
-    }, "swan.runtime.source.location");
-    auto* locationSucceeded = b.CreateICmpNE(
-     locationResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-    auto* stepBlock = llvm::BasicBlock::Create(
-     c, bb.name + ".runtime.step", fi);
-    b.CreateCondBr(locationSucceeded, stepBlock, runtimeFailureBlock);
-    b.SetInsertPoint(stepBlock);
-    auto* stepResult = b.CreateCall(runtimeGeneratedConsumeStepsFunction, {
-     runtimeContext, llvm::ConstantInt::get(i64Type, bb.instructions.size())
-    }, "swan.runtime.step");
-    auto* stepSucceeded = b.CreateICmpNE(
-     stepResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-    auto* instructionBlock = llvm::BasicBlock::Create(
-     c, bb.name + ".runtime.instructions", fi);
-    b.CreateCondBr(stepSucceeded, instructionBlock, runtimeFailureBlock);
-    b.SetInsertPoint(instructionBlock);
+    if (!f.sourceFile.empty())
+     sourceFile = b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
+    sourceLine = firstInstruction.location.line;
+    sourceColumn = firstInstruction.location.column;
+    blockSteps = bb.instructions.size();
    }
+   auto* blockAccepted = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
+    runtimeContext, llvm::ConstantInt::get(i64Type, blockSteps), sourceFile,
+    llvm::ConstantInt::get(i32RuntimeType, sourceLine),
+    llvm::ConstantInt::get(i32RuntimeType, sourceColumn)
+   }, "swan.runtime.block.enter");
+   auto* blockSucceeded = b.CreateICmpNE(
+    blockAccepted, llvm::ConstantInt::get(i32RuntimeType, 0));
+   auto* instructionBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.instructions", fi);
+   b.CreateCondBr(blockSucceeded, instructionBlock, runtimeFailureBlock);
+   b.SetInsertPoint(instructionBlock);
    for(const auto& i:bb.instructions){
     auto op=[&](std::size_t n)->llvm::Value*{if(n>=i.operands.size()||!vals.count(i.operands[n]))return nullptr;return vals[i.operands[n]];};
     llvm::Value* v=nullptr;
