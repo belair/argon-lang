@@ -239,8 +239,10 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
         previousContext = swan_runtime_set_current(context);
     }
 
-    auto group = std::shared_ptr<ParallelGroup>(new (std::nothrow) ParallelGroup());
-    if (!group) {
+    std::shared_ptr<ParallelGroup> group;
+    try {
+        group = std::make_shared<ParallelGroup>();
+    } catch (...) {
         if (callerRegistered) {
             swan_runtime_set_current(previousContext);
             swan_runtime_task_leave(context);
@@ -262,12 +264,16 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
     group->grain = std::max<std::uint64_t>(1, grain);
 
     const std::size_t backgroundWorkers = executor->workers.size();
-    group->pendingWorkers.store(backgroundWorkers, std::memory_order_relaxed);
     for (std::size_t i = 0; i < backgroundWorkers; ++i) {
         auto& queue = *executor->workers[i];
-        {
+        group->pendingWorkers.fetch_add(1, std::memory_order_relaxed);
+        try {
             std::lock_guard<std::mutex> lock(queue.mutex);
             queue.tasks.push_back({group});
+        } catch (...) {
+            group->pendingWorkers.fetch_sub(1, std::memory_order_relaxed);
+            group->failed.store(true, std::memory_order_release);
+            break;
         }
     }
     executor->wake.notify_all();
