@@ -37,6 +37,31 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build build --target swanc --parallel 2
+      - name: Validate runtime context
+        working-directory: swan
+        run: |
+          cmake --build build --target swan_runtime_context_tests --parallel 2
+          ctest --test-dir build -R '^swan_runtime_context_tests          swan/build/swanc --version
+          clang --version
+          rustc --version
+          go version
+          node --version
+          python3 --version
+      - name: Run benchmark suite
+        working-directory: swan
+        run: |
+          python3 benchmarks/eight-language/run.py \
+            --swan-compiler "$GITHUB_WORKSPACE/swan/build/swanc" \
+            --output "$GITHUB_WORKSPACE/benchmark-results"
+      - name: Upload raw results and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seven-language-benchmark-${{ github.run_number }}
+          path: benchmark-results/
+          if-no-files-found: warn
+          retention-days: 90
+ --output-on-failure
       - name: Verify toolchains
         run: |
           swan/build/swanc --version
