@@ -896,6 +896,12 @@ int main() {
     assert(llvm_backend::TargetCodeGenerator::run(staged, object).ready());
     assert(object.ok());
     assert(!object.targetTriple.empty());
+
+    // Exercise the aggressive native machine-code path used by -O3.
+    llvm_backend::LLVMObjectResult aggressiveObject;
+    assert(llvm_backend::TargetCodeGenerator::run(
+        staged, aggressiveObject, {}, {}, 3).ready());
+    assert(aggressiveObject.ok());
     const auto objectPath = std::filesystem::temp_directory_path() / "swan-llvm-backend-test.o";
     std::cerr << "llvm-ir-test: emit object\n";
     assert(emitter::Emitter::run(object, objectPath.string()).ready());
