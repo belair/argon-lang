@@ -49,6 +49,13 @@ QuotaRegistryMap& quotaRegistryMap() {
     return registries;
 }
 
+struct QuotaRegistryCacheEntry {
+    SwanRuntimeContext* context{nullptr};
+    std::uint64_t generation{0};
+    std::shared_ptr<QuotaLeaseRegistry> registry;
+};
+thread_local std::array<QuotaRegistryCacheEntry, 4> quotaRegistryCache{};
+
 struct QuotaLease {
     QuotaLease(SwanRuntimeContext* owner, std::uint64_t amount,
                std::shared_ptr<QuotaLeaseRegistry> ownerRegistry)
@@ -104,30 +111,51 @@ void detachQuotaRegistry(void* data) {
 
 std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context) {
     if (!context) return {};
-    auto& registries = quotaRegistryMap();
-    std::lock_guard<std::mutex> lock(registries.mutex);
-    const auto found = registries.entries.find(context);
-    if (found != registries.entries.end()) {
-        if (auto existing = found->second.lock()) return existing;
-        registries.entries.erase(found);
+    const std::uint64_t generation = swan_runtime_generation(context);
+    if (!generation) return {};
+
+    QuotaRegistryCacheEntry* replacement = &quotaRegistryCache[0];
+    for (auto& entry : quotaRegistryCache) {
+        if (entry.context == context && entry.generation == generation &&
+            entry.registry)
+            return entry.registry;
+        if (!entry.registry) replacement = &entry;
     }
 
-    auto registry = std::make_shared<QuotaLeaseRegistry>();
-    auto* cleanupData = new (std::nothrow) QuotaRegistryCleanupData{
-        context, registry
-    };
-    if (!cleanupData) return {};
-    try {
-        registries.entries.emplace(context, registry);
-    } catch (...) {
-        delete cleanupData;
-        return {};
+    auto& registries = quotaRegistryMap();
+    std::shared_ptr<QuotaLeaseRegistry> registry;
+    {
+        std::lock_guard<std::mutex> lock(registries.mutex);
+        const auto found = registries.entries.find(context);
+        if (found != registries.entries.end()) {
+            registry = found->second.lock();
+            if (!registry) registries.entries.erase(found);
+        }
+
+        if (!registry) {
+            registry = std::make_shared<QuotaLeaseRegistry>();
+            auto* cleanupData = new (std::nothrow) QuotaRegistryCleanupData{
+                context, registry
+            };
+            if (!cleanupData) return {};
+            try {
+                registries.entries.emplace(context, registry);
+            } catch (...) {
+                delete cleanupData;
+                return {};
+            }
+            if (!swan_runtime_add_cleanup(context, detachQuotaRegistry, cleanupData)) {
+                registries.entries.erase(context);
+                delete cleanupData;
+                return {};
+            }
+        }
     }
-    if (!swan_runtime_add_cleanup(context, detachQuotaRegistry, cleanupData)) {
-        registries.entries.erase(context);
-        delete cleanupData;
-        return {};
-    }
+
+    // The generation prevents address reuse from binding a new context to an
+    // old, already-detached registry. The cached shared_ptr keeps the registry
+    // object alive after teardown until this thread next changes contexts.
+    *replacement = QuotaRegistryCacheEntry{context, generation, registry};
     return registry;
 }
 
