@@ -1,1 +1,3 @@
-let s=0; for(let i=1;i<=1_000_000_000;i++)s+=i; console.log("checksum="+s);
+let s=0n;
+for(let i=1n;i<=1_000_000_000n;i++) s+=i;
+console.log("checksum="+s.toString());
