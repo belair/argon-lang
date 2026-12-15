@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
         checksum += value;
     }
     std::ofstream checksum_output(std::string(argv[1]) + ".checksum");
-    checksum_output << checksum << "\\n";
+    checksum_output << checksum << "\n";
     const bool checksum_ok = checksum_output.good();
     output.close();
     mpfr_free_str(decimal);
