@@ -36,7 +36,7 @@ def prepare_pi_chunks(path: Path) -> None:
     previous_precision = context.precision
     try:
         context.precision = math.ceil((decimal_digits + 4) * math.log2(10)) + 128
-        digits, exponent, _ = gmpy2.digits(gmpy2.const_pi(), 10, decimal_digits + 1)
+        digits, exponent, _ = gmpy2.const_pi().digits(10, decimal_digits + 1)
         if exponent != 1 or not digits.startswith("314159265358979323846264338327950288419716939937510"):
             raise RuntimeError("gmpy2 did not return the expected decimal expansion of pi")
         fractional = digits[1:decimal_digits + 1]
