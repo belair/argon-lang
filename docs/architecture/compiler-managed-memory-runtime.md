@@ -183,7 +183,7 @@ Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while co
 The first bounded small-object allocator path is implemented:
 
 - Adds size classes from 96 bytes through 8 KiB for the complete allocation block (header plus payload); larger objects use the direct malloc/free path.
-- Uses four cached blocks per size class per thread. Allocation and same-thread free reuse blocks without a global allocator lock; cross-thread final frees enter the freeing thread's cache, so no remote-free queue is required.
+- Uses two cached blocks per size class per thread. Allocation and same-thread free reuse blocks without a global allocator lock; cross-thread final frees enter the freeing thread's cache, so no remote-free queue is required.
 - Thread exit flushes its cache to malloc. Cache capacity is bounded per thread, and excess freed blocks are returned immediately rather than allowing unbounded retention.
 - Quota accounting continues to charge requested payload plus the Swan object header, not class padding. The V3 memory stats separately report block-capacity bytes reserved by this allocator and bytes held in thread-local caches.
 - Tests cover same-class reuse without increasing reserved bytes, bounded cache accounting, multi-thread allocation/free churn, and zero live managed bytes after release.
