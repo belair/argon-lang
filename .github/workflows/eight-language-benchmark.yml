@@ -3,8 +3,6 @@ name: Swan vs Rust one-billion nested-loop benchmark
 # Keep this benchmark manual-only while runtime hot paths are being optimized.
 # Do not add push triggers until the implementation and runtime tests are ready.
 on:
-  push:
-    branches: [architecture/compiler-managed-memory-runtime]
   workflow_dispatch:
 
 permissions:
@@ -24,11 +22,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: swan
-      - name: Checkout previous polling-loop baseline
-        uses: actions/checkout@v4
-        with:
-          path: swan-baseline
-          ref: 5824d09ca55f3da834f2228d1eb1b4b7e762f2d7
       - name: Install toolchains
         run: |
           sudo apt-get update
@@ -36,12 +29,7 @@ jobs:
           python3 -m pip install --user psutil
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Build previous polling-loop compiler
-        working-directory: swan-baseline
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-          cmake --build build --target swanc --parallel 2
-      - name: Build forced-unroll compiler
+      - name: Build Swan compiler
         working-directory: swan
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
@@ -58,21 +46,13 @@ jobs:
           clang --version
           rustc --version
           python3 --version
-      - name: Benchmark previous polling-loop compiler
-        working-directory: swan
-        run: |
-          python3 benchmarks/eight-language/run.py \
-            --swan-compiler "$GITHUB_WORKSPACE/swan-baseline/build/swanc" \
-            --output "$GITHUB_WORKSPACE/benchmark-results/baseline" \
-            --repetitions 5 \
-            --timeout 300
-      - name: Benchmark forced-unroll compiler
+      - name: Run the one-billion-operation nested-loop benchmark
         working-directory: swan
         run: |
           python3 benchmarks/eight-language/run.py \
             --swan-compiler "$GITHUB_WORKSPACE/swan/build/swanc" \
-            --output "$GITHUB_WORKSPACE/benchmark-results/optimized" \
-            --repetitions 5 \
+            --output "$GITHUB_WORKSPACE/benchmark-results" \
+            --repetitions 1 \
             --timeout 300
       - name: Upload raw results and report
         if: always()
