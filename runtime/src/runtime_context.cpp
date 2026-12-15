@@ -202,6 +202,34 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
     context->failed.store(true, std::memory_order_release);
 }
 
+int32_t updateFrameLocationUnchecked(
+    SwanRuntimeContext* context, const char* fileName,
+    uint32_t line, uint32_t column) {
+    if (!context) return 0;
+    bool updated = false;
+    {
+        std::lock_guard<std::mutex> lock(context->mutex);
+        auto found = context->frames.find(std::this_thread::get_id());
+        if (found != context->frames.end() && !found->second.empty()) {
+            SwanRuntimeFrame& frame = found->second.back();
+            if (fileName && fileName[0] != '\0')
+                copyText(frame.file_name, fileName);
+            if (line != 0 || column != 0) {
+                frame.line = line;
+                frame.column = column;
+            }
+            updated = true;
+        }
+    }
+    if (!updated) {
+        setError(context, SWAN_RUNTIME_ERROR_HOST,
+                 "Runtime source location update requires an active frame",
+                 line, column);
+        return 0;
+    }
+    return 1;
+}
+
 struct RuntimeTaskGuard {
     explicit RuntimeTaskGuard(SwanRuntimeContext* value) : context(value) {
         active = context && swan_runtime_task_enter(context);
@@ -368,13 +396,14 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
     SwanRuntimeContext* context, const char* fileName,
     uint32_t line, uint32_t column) {
     if (!context) return 1;
+    if (!swan_runtime_check(context)) return 0;
     if (generatedLocationContext == context &&
         ((fileName && std::strcmp(generatedLocationFile, fileName) == 0) ||
          (!fileName && generatedLocationFile[0] == '\0')) &&
         generatedLocationLine == line &&
         generatedLocationColumn == column)
         return 1;
-    if (!swan_runtime_update_frame_location(context, fileName, line, column))
+    if (!updateFrameLocationUnchecked(context, fileName, line, column))
         return 0;
     generatedLocationContext = context;
     copyText(generatedLocationFile, fileName);
@@ -723,8 +752,12 @@ extern "C" int32_t swan_runtime_generated_block_enter(
     // this poll observes cancellation or a timeout. The current block is
     // charged only after the poll succeeds.
     addGeneratedSteps(context, completedSteps);
-    if (!swan_runtime_generated_update_frame_location(
-            context, fileName, line, column)) return 0;
+    if (!updateFrameLocationUnchecked(context, fileName, line, column))
+        return 0;
+    generatedLocationContext = context;
+    copyText(generatedLocationFile, fileName);
+    generatedLocationLine = line;
+    generatedLocationColumn = column;
 
     if (context->slowSafepoint.load(std::memory_order_acquire)) {
         if (!swan_runtime_safepoint(context)) return 0;
@@ -773,30 +806,7 @@ extern "C" int32_t swan_runtime_update_frame_location(
     SwanRuntimeContext* context, const char* fileName,
     uint32_t line, uint32_t column) {
     if (!context || !swan_runtime_check(context)) return 0;
-    bool updated = false;
-    {
-        std::lock_guard<std::mutex> lock(context->mutex);
-        auto found = context->frames.find(std::this_thread::get_id());
-        if (found != context->frames.end() && !found->second.empty()) {
-            SwanRuntimeFrame& frame = found->second.back();
-            if (fileName && fileName[0] != '\0')
-                copyText(frame.file_name, fileName);
-            // Compiler-generated synthetic instructions may have no source
-            // span. Preserve the last known location rather than erasing it.
-            if (line != 0 || column != 0) {
-                frame.line = line;
-                frame.column = column;
-            }
-            updated = true;
-        }
-    }
-    if (!updated) {
-        setError(context, SWAN_RUNTIME_ERROR_HOST,
-                 "Runtime source location update requires an active frame",
-                 line, column);
-        return 0;
-    }
-    return 1;
+    return updateFrameLocationUnchecked(context, fileName, line, column);
 }
 
 extern "C" void swan_runtime_leave_frame(SwanRuntimeContext* context) {
