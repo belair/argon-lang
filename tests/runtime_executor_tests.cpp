@@ -210,6 +210,35 @@ int main() {
     assert(secondSubmitSucceeded.load());
     assert(concurrentCount.load() == 10000);
 
+    // Race a tiny adaptive call (which can stay caller-only) against the first
+    // large submission (which initializes the pool). Both submissions must
+    // observe a stable worker-pool snapshot.
+    SwanRuntimeExecutor* lazyExecutor = swan_runtime_executor_create(4);
+    assert(lazyExecutor);
+    std::atomic<std::uint64_t> lazyCount{0};
+    std::atomic<bool> startLazyCalls{false};
+    std::atomic<bool> tinyCallSucceeded{false};
+    std::atomic<bool> largeCallSucceeded{false};
+    std::thread tinySubmitter([&] {
+        while (!startLazyCalls.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        tinyCallSucceeded.store(swan_runtime_executor_parallel_for(
+            lazyExecutor, nullptr, 0, 2, 0, concurrentCallback, &lazyCount));
+    });
+    std::thread largeSubmitter([&] {
+        while (!startLazyCalls.load(std::memory_order_acquire))
+            std::this_thread::yield();
+        largeCallSucceeded.store(swan_runtime_executor_parallel_for(
+            lazyExecutor, nullptr, 0, 10000, 0, concurrentCallback, &lazyCount));
+    });
+    startLazyCalls.store(true, std::memory_order_release);
+    tinySubmitter.join();
+    largeSubmitter.join();
+    assert(tinyCallSucceeded.load());
+    assert(largeCallSucceeded.load());
+    assert(lazyCount.load() == 10002);
+    assert(swan_runtime_executor_destroy(lazyExecutor));
+
     // Executor destruction closes submission and drains active work before
     // joining its workers.
     SwanRuntimeExecutor* drainingExecutor = swan_runtime_executor_create(3);
