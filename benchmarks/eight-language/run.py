@@ -1,29 +1,17 @@
 #!/usr/bin/env python3
-"""Seven-language benchmark harness with equivalent checked workloads."""
+"""Swan vs Rust benchmark harness for the one-billion-iteration nested loop."""
 from __future__ import annotations
 import argparse, array, csv, json, math, os, platform, shutil, statistics, subprocess, sys, threading, time
 from pathlib import Path
 
 LANGS = {
     "Swan": ("swan", ".swan"),
-    "C": ("c", ".c"),
-    "C++": ("cpp", ".cpp"),
     "Rust": ("rust", ".rs"),
-    "JavaScript": ("javascript", ".js"),
-    "Python": ("python", ".py"),
-    "Go": ("go", ".go"),
 }
 WORKLOADS = ("nested_loop",)
 COMPILE = {
     "Swan": lambda src, exe: [os.environ["SWANC"], "-O3", str(src), "-o", str(exe)],
-    "C": lambda src, exe: ["clang", "-O3", "-march=native", str(src), "-o", str(exe)],
-    "C++": lambda src, exe: ["clang++", "-O3", "-march=native", "-std=c++20", str(src), "-o", str(exe)],
     "Rust": lambda src, exe: ["rustc", "-O", str(src), "-o", str(exe)],
-    "Go": lambda src, exe: ["go", "build", "-trimpath", "-o", str(exe), str(src)],
-}
-RUN = {
-    "JavaScript": lambda src, exe: ["node", str(src)],
-    "Python": lambda src, exe: [sys.executable, str(src)],
 }
 
 def prepare_pi_chunks(path: Path) -> None:
@@ -178,7 +166,7 @@ def main():
                              "runtime_seconds": None, "min_rss_mb": None, "peak_rss_mb": None,
                              "status": "failed", "checksum": None, "error": str(exc)})
 
-    report = ["# One-billion-operation nested-loop benchmark results", "",
+    report = ["# Swan vs Rust: one-billion-operation nested-loop benchmark results", "",
               f"Host: {platform.platform()} ({platform.machine()}); CPUs: {os.cpu_count()}.",
               f"Repetitions: {args.repetitions}; runtime statistic: median; memory: sampled process-tree RSS.", "",
               "Workload: 1,000 x 1,000 x 1,000 nested-loop iterations (1,000,000,000 checked operations).", ""]
@@ -203,7 +191,7 @@ def main():
         report += [f"- **{f['workload']} / {f['language']}**: {f['error']}" for f in failures]
         report.append("")
     payload = {
-        "suite": "swan-seven-language-nested-loop-v1",
+        "suite": "swan-vs-rust-nested-loop-v1",
         "host": {"platform": platform.platform(), "machine": platform.machine(), "processor": platform.processor(), "python": sys.version, "cpu_count": os.cpu_count()},
         "languages": list(LANGS), "workloads": list(WORKLOADS), "repetitions": args.repetitions,
         "results": rows, "failures": failures,
