@@ -1230,8 +1230,14 @@ int main() {
         entry.terminator.kind = swanc::mir::TerminatorKind::Goto;
         entry.terminator.target = 2;
 
+        swanc::mir::BasicBlock middle;
+        middle.id = 2;
+        middle.name = "middle";
+        middle.terminator.kind = swanc::mir::TerminatorKind::Goto;
+        middle.terminator.target = 3;
+
         swanc::mir::BasicBlock continuation;
-        continuation.id = 2;
+        continuation.id = 3;
         continuation.name = "continuation";
         continuation.statements.push_back({
             swanc::mir::StatementKind::Assign, 3, swanc::ir::Opcode::GetIndex,
@@ -1239,7 +1245,7 @@ int main() {
         });
         continuation.terminator.kind = swanc::mir::TerminatorKind::Return;
         continuation.terminator.returnValue = 3;
-        function.blocks = {entry, continuation};
+        function.blocks = {entry, middle, continuation};
         module.functions.push_back(function);
 
         swanc::cmm::AnalysisResult analysis;
@@ -1250,7 +1256,7 @@ int main() {
                swanc::cmm::OwnershipKind::Borrowed);
         assert(!analysis.functions.front().locals[1].needsDrop);
         assert(analysis.functions.front().locals[1].borrowedOwner == 1);
-        assert(analysis.functions.front().locals[1].borrowedLastUseBlock == 2);
+        assert(analysis.functions.front().locals[1].borrowedLastUseBlock == 3);
         assert(analysis.functions.front().locals[1].borrowedLastUseStatement == 0);
     }
 
