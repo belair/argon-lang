@@ -7,7 +7,7 @@ Version tags matching `v*` are published by `.github/workflows/release-external-
 | Linux x64 | `bin/swanc` | `.tar.gz` |
 | macOS Apple Silicon arm64 | `bin/swanc` | `.tar.gz` |
 
-Each `swan-*` package contains the compiler, `swan-lex`, Swan runtime libraries, and the standard library in `share/swan/`. No LLVM components are included: no LLVM SDK, headers, CMake files, tools, static or shared libraries, DLLs, import libraries, or debug symbols. LLVM is a mandatory external dependency and must be installed separately. Linux and macOS downloads are `.tar.gz` archives containing `bin/swanc`. Windows and Intel macOS builds are temporarily unavailable while their LLVM toolchain setup is being reworked; they are planned for future support.
+Each `swan-*` package contains the compiler, `swan-lex`, Swan runtime libraries, and the standard library in `share/swan/`. No LLVM components are included: no LLVM SDK, headers, CMake files, tools, static or shared libraries, or debug symbols. LLVM is a mandatory external dependency and must be installed separately. Linux and macOS downloads are `.tar.gz` archives containing `bin/swanc`. Windows and Intel macOS builds are temporarily unavailable while their LLVM toolchain setup is being reworked; they are planned for future support.
 
 ## Required dependency: LLVM 20
 
