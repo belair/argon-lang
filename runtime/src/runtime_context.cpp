@@ -67,20 +67,7 @@ struct GeneratedPollState {
 thread_local GeneratedPollState generatedPollState;
 constexpr uint32_t GeneratedPollInterval = 256;
 
-void flushGeneratedSteps(SwanRuntimeContext* context) {
-    if (!context || generatedPollState.context != context ||
-        generatedPollState.pendingSteps == 0) return;
-    context->steps.fetch_add(generatedPollState.pendingSteps,
-                             std::memory_order_relaxed);
-    generatedPollState.pendingSteps = 0;
-}
 
-void resetGeneratedPollState(SwanRuntimeContext* context) {
-    if (generatedPollState.context == context) {
-        flushGeneratedSteps(context);
-        generatedPollState = {};
-    }
-}
 
 struct ContextRegistry {
     std::mutex mutex;
@@ -194,6 +181,21 @@ struct SwanRuntimeContext {
 
 
 namespace {
+void flushGeneratedSteps(SwanRuntimeContext* context) {
+    if (!context || generatedPollState.context != context ||
+        generatedPollState.pendingSteps == 0) return;
+    context->steps.fetch_add(generatedPollState.pendingSteps,
+                             std::memory_order_relaxed);
+    generatedPollState.pendingSteps = 0;
+}
+
+void resetGeneratedPollState(SwanRuntimeContext* context) {
+    if (generatedPollState.context == context) {
+        flushGeneratedSteps(context);
+        generatedPollState = {};
+    }
+}
+
 void updatePeak(std::atomic<uint64_t>& peak, uint64_t value) {
     uint64_t current = peak.load(std::memory_order_relaxed);
     while (current < value && !peak.compare_exchange_weak(
