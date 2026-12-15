@@ -156,7 +156,7 @@ SwanRuntimeContext* swan_runtime_set_current(SwanRuntimeContext* context);
 SwanRuntimeContext* swan_runtime_current(void);
 /* Compiler-generated execution helpers. A null context is an unbounded no-op.
  * Without an instruction limit, generated code batches runtime polls and step
- * metrics, polling before a block would reach or cross 256 IR steps since the
+ * metrics, polling before a block would reach or cross 1024 IR steps since the
  * previous poll. A debugger/pause active at function entry selects per-block
  * polling; a request activated during execution is observed at the next
  * bounded poll. Configured step limits remain exact. */
