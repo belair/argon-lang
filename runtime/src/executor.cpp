@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -86,6 +87,24 @@ bool takeTask(SwanRuntimeExecutor* executor, std::size_t workerIndex,
     return false;
 }
 
+bool reserveRange(ParallelGroup& group, std::uint64_t& first,
+                  std::uint64_t& last) noexcept {
+    std::uint64_t observed = group.next.load(std::memory_order_relaxed);
+    for (;;) {
+        if (observed >= group.end) return false;
+        const std::uint64_t remaining = group.end - observed;
+        const std::uint64_t next = remaining <= group.grain
+            ? group.end : observed + group.grain;
+        if (group.next.compare_exchange_weak(observed, next,
+                                              std::memory_order_relaxed,
+                                              std::memory_order_relaxed)) {
+            first = observed;
+            last = next;
+            return true;
+        }
+    }
+}
+
 void runGroup(const std::shared_ptr<ParallelGroup>& group,
               SwanRuntimeExecutor* executor) noexcept {
     SwanRuntimeContext* previousContext = nullptr;
@@ -107,11 +126,9 @@ void runGroup(const std::shared_ptr<ParallelGroup>& group,
                 group->failed.store(true, std::memory_order_release);
                 break;
             }
-            const std::uint64_t first =
-                group->next.fetch_add(group->grain, std::memory_order_relaxed);
-            if (first >= group->end) break;
-            const std::uint64_t last =
-                std::min(group->end, first + group->grain);
+            std::uint64_t first = 0;
+            std::uint64_t last = 0;
+            if (!reserveRange(*group, first, last)) break;
             for (std::uint64_t index = first; index < last; ++index) {
                 if (group->failed.load(std::memory_order_relaxed)) break;
                 group->callback(index, group->userData);
