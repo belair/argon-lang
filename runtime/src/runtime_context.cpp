@@ -745,7 +745,8 @@ extern "C" uint32_t swan_runtime_generated_poll_interval(
     SwanRuntimeContext* context) {
     if (!context) return 256;
     // Strict instruction budgets and already-active debugger sessions poll
-    // every block. Normal unlimited execution polls once per 256 IR steps.
+    // every block. Normal unlimited execution polls at the first block
+    // boundary after the 256-step threshold.
     return context->config.max_steps ||
            context->slowSafepoint.load(std::memory_order_acquire)
         ? 1U : 256U;
