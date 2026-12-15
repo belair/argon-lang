@@ -198,8 +198,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  llvm::SmallVector<llvm::Type*, 5> generatedEnterParameters{
   bytePointerType, bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType
  };
- llvm::SmallVector<llvm::Type*, 5> generatedBlockParameters{
-  bytePointerType, i64Type, bytePointerType, i32RuntimeType, i32RuntimeType
+ llvm::SmallVector<llvm::Type*, 6> generatedBlockParameters{
+  bytePointerType, i64Type, i64Type, bytePointerType,
+  i32RuntimeType, i32RuntimeType
  };
  auto* runtimeCurrentFunction = runtimeFunction(
   "swan_runtime_current", bytePointerType, {}, {});
@@ -217,13 +218,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   "swan_runtime_generated_enter", i32RuntimeType, generatedEnterParameters, {});
  auto* runtimeGeneratedLeaveFunction = runtimeFunction(
   "swan_runtime_generated_leave", llvm::Type::getVoidTy(c), {bytePointerType}, {});
- auto* runtimeGeneratedSafepointFunction = runtimeFunction(
-  "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
+ auto* runtimeGeneratedPollIntervalFunction = runtimeFunction(
+  "swan_runtime_generated_poll_interval", i32RuntimeType, {bytePointerType}, {});
  auto* runtimeGeneratedBlockEnterFunction = runtimeFunction(
   "swan_runtime_generated_block_enter", i32RuntimeType, generatedBlockParameters, {});
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
-     !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
+     !runtimeGeneratedLeaveFunction || !runtimeGeneratedPollIntervalFunction ||
      !runtimeGeneratedBlockEnterFunction) {
   r.module.reset();
   return r;
