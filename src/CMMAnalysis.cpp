@@ -292,18 +292,23 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                             validUses = false;
                         if (!used || !validUses) continue;
 
-                        bool sourceOverwritten = false;
+                        bool sourceInvalidated = false;
                         for (std::size_t index = definitionIndex + 1;
                              index <= lastUse && index < block.statements.size(); ++index) {
-                            const auto& statement = block.statements[index];
-                            if (statement.sourceOpcode == ir::Opcode::Store &&
-                                !statement.operands.empty() &&
-                                statement.operands.front() == sourceStorage) {
-                                sourceOverwritten = true;
+                            const auto opcode = block.statements[index].sourceOpcode;
+                            // An intervening store may rebind the source slot
+                            // through an alias; a call or suspension may
+                            // mutate it outside this block. Keep the borrow
+                            // proof conservative across all such boundaries.
+                            if (opcode == ir::Opcode::Store ||
+                                opcode == ir::Opcode::Call ||
+                                opcode == ir::Opcode::IndirectCall ||
+                                opcode == ir::Opcode::TaskGet) {
+                                sourceInvalidated = true;
                                 break;
                             }
                         }
-                        if (!sourceOverwritten) {
+                        if (!sourceInvalidated) {
                             proven = true;
                             break;
                         }
