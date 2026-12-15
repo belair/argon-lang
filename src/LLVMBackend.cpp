@@ -2,6 +2,8 @@
 #include "swanc/llvm/LLVMIR.hpp"
 
 #include <llvm/IR/Verifier.h>
+#include <llvm/IR/Dominators.h>
+#include <llvm/Analysis/LoopInfo.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Target/TargetMachine.h>
@@ -170,6 +172,51 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
     case 1: level = llvm::OptimizationLevel::O1; break;
     case 2: level = llvm::OptimizationLevel::O2; break;
     case 3: level = llvm::OptimizationLevel::O3; break;
+    }
+
+    // Small innermost loops whose only calls are Swan's generated safepoint
+    // slow paths are safe candidates for modest unrolling. The common poll
+    // path is still guarded by the existing countdown, while unrolling gives
+    // LLVM more independent scalar work to schedule between those guards.
+    // Avoid forcing this on loops with user calls or nested loop structure.
+    for (auto& function : *result.module) {
+        if (function.isDeclaration()) continue;
+        llvm::DominatorTree dominators(function);
+        llvm::LoopInfo loops(dominators);
+        for (llvm::Loop* loop : loops) {
+            if (!loop->getSubLoops().empty() || loop->getNumBlocks() > 8)
+                continue;
+            std::size_t instructionCount = 0;
+            bool safeCallsOnly = true;
+            for (const auto* block : loop->blocks()) {
+                for (const auto& instruction : *block) {
+                    ++instructionCount;
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                    if (!call) continue;
+                    const auto* callee = call->getCalledFunction();
+                    if (!callee ||
+                        (callee->getName() != "swan_runtime_generated_block_poll" &&
+                         callee->getName() != "swan_runtime_generated_poll_interval")) {
+                        safeCallsOnly = false;
+                        break;
+                    }
+                }
+                if (!safeCallsOnly) break;
+            }
+            if (!safeCallsOnly || instructionCount > 64) continue;
+
+            llvm::Metadata* unrollOperands[] = {
+                llvm::MDString::get(*result.context, "llvm.loop.unroll.count"),
+                llvm::ConstantAsMetadata::get(
+                    llvm::ConstantInt::get(llvm::Type::getInt32Ty(*result.context), 4))
+            };
+            auto* unrollHint = llvm::MDNode::get(*result.context, unrollOperands);
+            llvm::Metadata* loopOperands[] = {nullptr, unrollHint};
+            auto* loopId = llvm::MDNode::getDistinct(*result.context, loopOperands);
+            loopId->replaceOperandWith(0, loopId);
+            for (auto* latch : loop->getLoopLatches())
+                latch->getTerminator()->setMetadata(llvm::LLVMContext::MD_loop, loopId);
+        }
     }
 
     auto modulePipeline = passBuilder.buildPerModuleDefaultPipeline(level);
