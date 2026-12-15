@@ -46,6 +46,7 @@ Rules:
 - Trivial scalar values have no drop operation.
 - A uniquely owned local is destroyed at its proven last-use or scope boundary.
 - Moves transfer ownership; the source becomes unavailable until reinitialized.
+- The current MIR operation planner already recognizes a narrow move-out case: a fresh owned array/enum/task construction (or fresh string-producing binary operation) stored directly into symbol-backed storage, when its temporary has exactly one reachable use. It emits a compile-time `Transfer` operation instead of a runtime retain. This is not yet general source-level move semantics: aliases, repeated uses, borrowed values, and values crossing control-flow joins remain subject to conservative ownership handling. A compiler regression test covers direct fresh-array transfer.
 - Borrows never extend the owner's lifetime.
 - Returning or storing a value beyond its current frame promotes storage only when the value is owned; an escaping borrow is a compile-time error unless safely reborrowed from a longer-lived owner.
 - Values live across suspension are placed in an async frame, with cleanup attached to cancellation, failure, and completion paths.
