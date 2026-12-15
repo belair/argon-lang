@@ -56,16 +56,7 @@ thread_local char generatedLocationFile[160]{};
 thread_local uint32_t generatedLocationLine = 0;
 thread_local uint32_t generatedLocationColumn = 0;
 
-// Normal generated execution batches diagnostic counters and cancellation
-// polling. Debugger/pause mode bypasses this interval and polls every block.
-struct GeneratedPollState {
-    SwanRuntimeContext* context{nullptr};
-    uint32_t depth{0};
-    uint32_t unitsUntilPoll{256};
-    uint64_t pendingSteps{0};
-};
-thread_local GeneratedPollState generatedPollState;
-constexpr uint32_t GeneratedPollInterval = 256;
+
 
 
 
@@ -181,28 +172,6 @@ struct SwanRuntimeContext {
 
 
 namespace {
-void flushGeneratedSteps(SwanRuntimeContext* context) {
-    if (!context || generatedPollState.context != context ||
-        generatedPollState.pendingSteps == 0) return;
-    const uint64_t amount = generatedPollState.pendingSteps;
-    uint64_t current = context->steps.load(std::memory_order_relaxed);
-    for (;;) {
-        const uint64_t next = amount > std::numeric_limits<uint64_t>::max() - current
-            ? std::numeric_limits<uint64_t>::max() : current + amount;
-        if (context->steps.compare_exchange_weak(
-                current, next, std::memory_order_relaxed,
-                std::memory_order_relaxed)) break;
-    }
-    generatedPollState.pendingSteps = 0;
-}
-
-void resetGeneratedPollState(SwanRuntimeContext* context) {
-    if (generatedPollState.context == context) {
-        flushGeneratedSteps(context);
-        generatedPollState = {};
-    }
-}
-
 void updatePeak(std::atomic<uint64_t>& peak, uint64_t value) {
     uint64_t current = peak.load(std::memory_order_relaxed);
     while (current < value && !peak.compare_exchange_weak(
@@ -380,16 +349,6 @@ extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
         swan_runtime_task_leave(context);
         return 0;
     }
-    if (generatedPollState.context == context) {
-        ++generatedPollState.depth;
-    } else {
-        if (generatedPollState.context)
-            resetGeneratedPollState(generatedPollState.context);
-        generatedPollState.context = context;
-        generatedPollState.depth = 1;
-        generatedPollState.unitsUntilPoll = GeneratedPollInterval;
-        generatedPollState.pendingSteps = 0;
-    }
     generatedLocationContext = nullptr;
     generatedLocationFile[0] = '\0';
     generatedLocationLine = generatedLocationColumn = 0;
@@ -398,12 +357,6 @@ extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
 
 extern "C" void swan_runtime_generated_leave(SwanRuntimeContext* context) {
     if (!context) return;
-    if (generatedPollState.context == context) {
-        if (generatedPollState.depth > 1) --generatedPollState.depth;
-        else resetGeneratedPollState(context);
-    } else if (generatedPollState.context) {
-        resetGeneratedPollState(generatedPollState.context);
-    }
     generatedLocationContext = nullptr;
     generatedLocationFile[0] = '\0';
     generatedLocationLine = generatedLocationColumn = 0;
@@ -737,51 +690,51 @@ extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint6
     return consumeStepsAfterCheck(context, amount);
 }
 
+namespace {
+void addGeneratedSteps(SwanRuntimeContext* context, uint64_t amount) {
+    if (!context || !amount) return;
+    uint64_t current = context->steps.load(std::memory_order_relaxed);
+    for (;;) {
+        const uint64_t next = amount > std::numeric_limits<uint64_t>::max() - current
+            ? std::numeric_limits<uint64_t>::max() : current + amount;
+        if (context->steps.compare_exchange_weak(
+                current, next, std::memory_order_relaxed,
+                std::memory_order_relaxed)) return;
+    }
+}
+}
+
+extern "C" uint32_t swan_runtime_generated_poll_interval(
+    SwanRuntimeContext* context) {
+    if (!context) return 1;
+    // Strict instruction budgets and already-active debugger sessions poll
+    // every block. Normal unlimited execution polls once per 256 IR steps.
+    return context->config.max_steps ||
+           context->slowSafepoint.load(std::memory_order_acquire)
+        ? 1U : 256U;
+}
+
 extern "C" int32_t swan_runtime_generated_block_enter(
-    SwanRuntimeContext* context, uint64_t steps, const char* fileName,
-    uint32_t line, uint32_t column) {
+    SwanRuntimeContext* context, uint64_t completedSteps, uint64_t currentSteps,
+    const char* fileName, uint32_t line, uint32_t column) {
     if (!context) return 1;
 
-    // Enforced budgets retain exact per-block accounting. Unlimited execution
-    // amortizes atomic metrics and cancellation polls across a bounded number
-    // of instructions; debugger/pause mode remains responsive per block.
-    if (context->config.max_steps) {
-        if (context->slowSafepoint.load(std::memory_order_acquire) &&
-            !swan_runtime_safepoint(context)) return 0;
-        if (!swan_runtime_check(context)) return 0;
-        if (steps && !swan_runtime_generated_update_frame_location(
-                context, fileName, line, column)) return 0;
-        if (!swan_runtime_check(context)) return 0;
-        return consumeStepsAfterCheck(context, steps);
-    }
-
-    if (generatedPollState.context != context) {
-        if (generatedPollState.context)
-            resetGeneratedPollState(generatedPollState.context);
-        generatedPollState.context = context;
-        generatedPollState.depth = 1;
-        generatedPollState.unitsUntilPoll = GeneratedPollInterval;
-        generatedPollState.pendingSteps = 0;
-    }
-    const bool slow = context->slowSafepoint.load(std::memory_order_acquire);
-    const uint64_t pollUnits = steps ? steps : 1;
-    if (!slow && pollUnits < generatedPollState.unitsUntilPoll) {
-        generatedPollState.unitsUntilPoll -= static_cast<uint32_t>(pollUnits);
-        generatedPollState.pendingSteps =
-            steps > std::numeric_limits<uint64_t>::max() - generatedPollState.pendingSteps
-                ? std::numeric_limits<uint64_t>::max()
-                : generatedPollState.pendingSteps + steps;
-        return 1;
-    }
-
-    generatedPollState.unitsUntilPoll = GeneratedPollInterval;
-    if (steps && !swan_runtime_generated_update_frame_location(
+    // Completed blocks have already executed, so account for them even if
+    // this poll observes cancellation or a timeout. The current block is
+    // charged only after the poll succeeds.
+    addGeneratedSteps(context, completedSteps);
+    if (!swan_runtime_generated_update_frame_location(
             context, fileName, line, column)) return 0;
-    flushGeneratedSteps(context);
-    const int32_t accepted = slow
-        ? swan_runtime_safepoint(context) : swan_runtime_check(context);
-    if (!accepted) return 0;
-    generatedPollState.pendingSteps = steps;
+
+    if (context->slowSafepoint.load(std::memory_order_acquire)) {
+        if (!swan_runtime_safepoint(context)) return 0;
+    } else if (!swan_runtime_check(context)) {
+        return 0;
+    }
+
+    if (context->config.max_steps)
+        return consumeStepsAfterCheck(context, currentSteps);
+    addGeneratedSteps(context, currentSteps);
     return 1;
 }
 
