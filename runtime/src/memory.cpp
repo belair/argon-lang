@@ -17,7 +17,7 @@ namespace {
 
 struct ObjectHeader;
 
-struct QuotaLeaseRegistry {
+struct QuotaAllocationRegistry {
     std::mutex mutex;
     ObjectHeader* head{nullptr};
 
@@ -27,47 +27,47 @@ struct QuotaLeaseRegistry {
 
 struct QuotaRegistryMap {
     std::mutex mutex;
-    std::unordered_map<SwanRuntimeContext*, std::weak_ptr<QuotaLeaseRegistry>> entries;
+    std::unordered_map<SwanRuntimeContext*, std::weak_ptr<QuotaAllocationRegistry>> entries;
 };
 
-QuotaRegistryMap& quotaRegistryMap() {
+QuotaRegistryMap& quotaAllocationRegistryMap() {
     // Lazy initialization avoids cross-translation-unit static constructor
     // ordering in executables linked against the runtime archive.
     static QuotaRegistryMap registries;
     return registries;
 }
 
-struct QuotaRegistryCacheEntry {
+struct QuotaAllocationCacheEntry {
     SwanRuntimeContext* context{nullptr};
     std::uint64_t generation{0};
-    std::shared_ptr<QuotaLeaseRegistry> registry;
+    std::shared_ptr<QuotaAllocationRegistry> registry;
 };
-thread_local std::array<QuotaRegistryCacheEntry, 4> quotaRegistryCache{};
+thread_local std::array<QuotaAllocationCacheEntry, 4> quotaAllocationRegistryCache{};
 
 
 
-struct QuotaRegistryCleanupData {
+struct QuotaAllocationCleanupData {
     SwanRuntimeContext* context;
-    std::shared_ptr<QuotaLeaseRegistry> registry;
+    std::shared_ptr<QuotaAllocationRegistry> registry;
 };
 
 void detachQuotaRegistry(void* data);
 
-std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context) {
+std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistryFor(SwanRuntimeContext* context) {
     if (!context) return {};
     const std::uint64_t generation = swan_runtime_generation(context);
     if (!generation) return {};
 
-    QuotaRegistryCacheEntry* replacement = &quotaRegistryCache[0];
-    for (auto& entry : quotaRegistryCache) {
+    QuotaAllocationCacheEntry* replacement = &quotaAllocationRegistryCache[0];
+    for (auto& entry : quotaAllocationRegistryCache) {
         if (entry.context == context && entry.generation == generation &&
             entry.registry)
             return entry.registry;
         if (!entry.registry) replacement = &entry;
     }
 
-    auto& registries = quotaRegistryMap();
-    std::shared_ptr<QuotaLeaseRegistry> registry;
+    auto& registries = quotaAllocationRegistryMap();
+    std::shared_ptr<QuotaAllocationRegistry> registry;
     {
         std::lock_guard<std::mutex> lock(registries.mutex);
         const auto found = registries.entries.find(context);
@@ -77,8 +77,8 @@ std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context
         }
 
         if (!registry) {
-            registry = std::make_shared<QuotaLeaseRegistry>();
-            auto* cleanupData = new (std::nothrow) QuotaRegistryCleanupData{
+            registry = std::make_shared<QuotaAllocationRegistry>();
+            auto* cleanupData = new (std::nothrow) QuotaAllocationCleanupData{
                 context, registry
             };
             if (!cleanupData) return {};
@@ -99,7 +99,7 @@ std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context
     // The generation prevents address reuse from binding a new context to an
     // old, already-detached registry. The cached shared_ptr keeps the registry
     // object alive after teardown until this thread next changes contexts.
-    *replacement = QuotaRegistryCacheEntry{context, generation, registry};
+    *replacement = QuotaAllocationCacheEntry{context, generation, registry};
     return registry;
 }
 
@@ -109,13 +109,13 @@ struct alignas(std::max_align_t) ObjectHeader {
     void (*destroy)(void*){nullptr};
     SwanRuntimeContext* quotaContext{nullptr};
     std::uint64_t quotaBytes{0};
-    std::shared_ptr<QuotaLeaseRegistry> quotaRegistry;
+    std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistry;
     ObjectHeader* quotaPrevious{nullptr};
     ObjectHeader* quotaNext{nullptr};
     bool quotaRegistered{false};
 };
 
-void QuotaLeaseRegistry::add(ObjectHeader* header) noexcept {
+void QuotaAllocationRegistry::add(ObjectHeader* header) noexcept {
     if (!header) return;
     std::lock_guard<std::mutex> lock(mutex);
     header->quotaPrevious = nullptr;
@@ -125,7 +125,7 @@ void QuotaLeaseRegistry::add(ObjectHeader* header) noexcept {
     header->quotaRegistered = true;
 }
 
-void QuotaLeaseRegistry::release(ObjectHeader* header) noexcept {
+void QuotaAllocationRegistry::release(ObjectHeader* header) noexcept {
     if (!header) return;
     std::lock_guard<std::mutex> lock(mutex);
     if (header->quotaRegistered) {
@@ -145,13 +145,13 @@ void QuotaLeaseRegistry::release(ObjectHeader* header) noexcept {
 }
 
 void detachQuotaRegistry(void* data) {
-    auto* holder = static_cast<QuotaRegistryCleanupData*>(data);
+    auto* holder = static_cast<QuotaAllocationCleanupData*>(data);
     if (!holder) return;
     SwanRuntimeContext* context = holder->context;
     auto registry = std::move(holder->registry);
     delete holder;
     {
-        auto& registries = quotaRegistryMap();
+        auto& registries = quotaAllocationRegistryMap();
         std::lock_guard<std::mutex> lock(registries.mutex);
         const auto found = registries.entries.find(context);
         if (found != registries.entries.end() && found->second.lock() == registry)
@@ -247,7 +247,7 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     // context registry without allocating a per-object lease or list node.
     SwanRuntimeContext* context = swan_runtime_current();
     bool taskEntered = false;
-    std::shared_ptr<QuotaLeaseRegistry> quotaRegistry;
+    std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistry;
     std::uint64_t allocationCharge = 0;
     if (context) {
         if (!swan_runtime_task_enter(context)) {
@@ -273,8 +273,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
             allocationFailures.fetch_add(1, std::memory_order_relaxed);
             return nullptr;
         }
-        quotaRegistry = quotaRegistryFor(context);
-        if (!quotaRegistry) {
+        quotaAllocationRegistry = quotaAllocationRegistryFor(context);
+        if (!quotaAllocationRegistry) {
             swan_runtime_release_memory(context, allocationCharge);
             reportAllocationFailure(context,
                                     "Unable to register managed allocation quota");
@@ -300,8 +300,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     header->destroy = destroy;
     header->quotaContext = context;
     header->quotaBytes = allocationCharge;
-    header->quotaRegistry = std::move(quotaRegistry);
-    if (header->quotaRegistry) header->quotaRegistry->add(header);
+    header->quotaAllocationRegistry = std::move(quotaAllocationRegistry);
+    if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->add(header);
     void* payload = static_cast<void*>(header + 1);
     if (size) std::memset(payload, 0, size);
 
@@ -310,7 +310,7 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
         std::lock_guard<RegistryMutex> lock(shard.mutex);
         const auto inserted = shard.entries.emplace(payload, header).second;
         if (!inserted) {
-            if (header->quotaRegistry) header->quotaRegistry->release(header);
+            if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
             header->~ObjectHeader();
             std::free(allocation);
             if (taskEntered)
@@ -320,7 +320,7 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
             return nullptr;
         }
     } catch (...) {
-        if (header->quotaRegistry) header->quotaRegistry->release(header);
+        if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
         header->~ObjectHeader();
         std::free(allocation);
         if (taskEntered)
@@ -414,7 +414,7 @@ extern "C" void __swan_release(void* object) {
     liveBytes.fetch_sub(header->size, std::memory_order_relaxed);
     liveObjects.fetch_sub(1, std::memory_order_relaxed);
     if (header->destroy) header->destroy(object);
-    if (header->quotaRegistry) header->quotaRegistry->release(header);
+    if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
     header->~ObjectHeader();
     std::free(header);
 }
