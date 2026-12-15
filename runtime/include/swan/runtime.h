@@ -287,10 +287,13 @@ uint64_t swan_runtime_channel_size(SwanRuntimeChannel* channel);
  * CPU count; background workers start lazily on the first parallel operation.
  * For one call, the submitting thread participates alongside at most
  * worker_count-1 background workers. A zero grain selects an adaptive chunk.
- * Callbacks for distinct indices may run concurrently. Passing a context
- * enables cancellation checks, task-lifetime registration, and runtime
- * allocation context propagation. Executor destruction waits for active
- * parallel_for calls and must not be called from one of its callbacks. */
+ * Concurrent submissions are supported. Callbacks for distinct indices may
+ * run concurrently and in any order; callback user_data must therefore be
+ * safe for concurrent access. Passing a context enables cancellation checks,
+ * task-lifetime registration, and runtime allocation context propagation.
+ * Executor destruction waits for active parallel_for calls and must not be
+ * called from one of its callbacks. After destroy returns, the handle is
+ * invalid and all callers must stop using it. */
 SwanRuntimeExecutor* swan_runtime_executor_create(uint32_t worker_count);
 uint32_t swan_runtime_executor_worker_count(const SwanRuntimeExecutor* executor);
 int32_t swan_runtime_executor_parallel_for(
