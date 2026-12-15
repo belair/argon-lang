@@ -1,1 +1,2 @@
-fn main(){let values:Vec<i64>=(0..256).collect(); let mut s:i64=0; for i in 0i64..10_000_000 {s+=values[((i*31+7)%256) as usize];} println!("checksum={}",s);}
+use std::env;
+fn main(){let seed:i64=env::var("SWAN_BENCH_ARRAY_SEED").unwrap().parse().unwrap();let values:Vec<i64>=(0..256).map(|i|(i*seed+7)%256).collect();let mut sum=0i64;for i in 0i64..10_000_000{sum+=values[((i*31+7)%256) as usize];}println!("checksum={}",sum);}

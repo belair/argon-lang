@@ -37,7 +37,7 @@ def prepare_pi_chunks(path: Path) -> None:
     try:
         context.precision = math.ceil((decimal_digits + 4) * math.log2(10)) + 128
         digits, exponent, _ = gmpy2.digits(gmpy2.const_pi(), 10, decimal_digits + 1)
-        if exponent != 1 or not digits.startswith("3"):
+        if exponent != 1 or not digits.startswith("314159265358979323846264338327950288419716939937510"):
             raise RuntimeError("gmpy2 did not return the expected decimal expansion of pi")
         fractional = digits[1:decimal_digits + 1]
         if len(fractional) != decimal_digits:
@@ -111,6 +111,7 @@ def main():
     args = ap.parse_args()
     if args.repetitions < 1: ap.error("--repetitions must be positive")
     os.environ["SWANC"] = str(Path(args.swan_compiler).resolve())
+    os.environ["SWAN_BENCH_ARRAY_SEED"] = "37"
     root = Path(__file__).resolve().parent
     out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
     os.environ["SWAN_BENCH_PI_FILE"] = str((out / "data" / "pi_chunks.bin").resolve())
@@ -191,7 +192,7 @@ def main():
         report += [f"- **{f['workload']} / {f['language']}**: {f['error']}" for f in failures]
         report.append("")
     payload = {
-        "suite": "swan-seven-language-v1",
+        "suite": "swan-seven-language-v2",
         "host": {"platform": platform.platform(), "machine": platform.machine(), "processor": platform.processor(), "python": sys.version, "cpu_count": os.cpu_count()},
         "languages": list(LANGS), "workloads": list(WORKLOADS), "repetitions": args.repetitions,
         "pi_dataset": {"chunks": 1_000_000, "digits_per_chunk": 9, "decimal_digits": 9_000_000, "format": "little-endian uint64"},

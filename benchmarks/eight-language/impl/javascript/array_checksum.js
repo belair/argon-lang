@@ -1,1 +1,1 @@
-const values=new Float64Array(256);for(let i=0;i<256;i++)values[i]=i;let sum=0;for(let i=0;i<10_000_000;i++)sum+=values[(i*31+7)%256];console.log("checksum="+sum);
+const seed=Number(process.env.SWAN_BENCH_ARRAY_SEED);const values=new Float64Array(256);for(let i=0;i<256;i++)values[i]=(i*seed+7)%256;let sum=0;for(let i=0;i<10_000_000;i++)sum+=values[(i*31+7)%256];console.log("checksum="+sum);

@@ -1,10 +1,13 @@
 extern fn printf(format str, value int) -> int
 extern fn __swan_array_new(count Int, elementSize Int, retain Pointer, release Pointer) -> Array<Int>
+extern fn getenv(name str) -> Pointer
+extern fn atoi(value Pointer) -> Int
 fn main() -> int
+    let seed Int = atoi(getenv("SWAN_BENCH_ARRAY_SEED"))
     var values Array<Int> = __swan_array_new(256, 8, null, null)
     var i int = 0
     while i < 256
-        values[i] = i
+        values[i] = (i * seed + 7) % 256
         i += 1
     i = 0
     var checksum int = 0
