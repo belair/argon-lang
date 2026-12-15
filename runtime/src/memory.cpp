@@ -345,6 +345,17 @@ std::atomic<std::uint64_t> invalidReferenceOperations{0};
 std::atomic<std::uint64_t> referenceOverflows{0};
 std::atomic<std::uint64_t> allocatorReservedBytes{0};
 std::atomic<std::uint64_t> allocatorCachedBytes{0};
+std::atomic<std::uint64_t> allocatorPeakReservedBytes{0};
+std::atomic<std::uint64_t> allocatorPeakCachedBytes{0};
+
+void updateAllocatorPeak(std::atomic<std::uint64_t>& peak,
+                         std::uint64_t value) noexcept {
+    auto observed = peak.load(std::memory_order_relaxed);
+    while (observed < value &&
+           !peak.compare_exchange_weak(observed, value,
+                                       std::memory_order_relaxed,
+                                       std::memory_order_relaxed)) {}
+}
 
 // Small allocations use bounded per-thread caches. Blocks are returned to
 // the freeing thread, so cross-thread destruction requires no remote-free
@@ -408,7 +419,12 @@ void* acquireAllocationBlock(std::size_t requestedBytes,
         }
     }
     void* block = std::malloc(capacity);
-    if (block) allocatorReservedBytes.fetch_add(capacity, std::memory_order_relaxed);
+    if (block) {
+        const auto reserved =
+            allocatorReservedBytes.fetch_add(capacity, std::memory_order_relaxed) +
+            capacity;
+        updateAllocatorPeak(allocatorPeakReservedBytes, reserved);
+    }
     return block;
 }
 
@@ -420,7 +436,10 @@ void recycleAllocationBlock(void* block, std::uint8_t allocationClass,
         const std::size_t index = static_cast<std::size_t>(allocationClass - 1);
         if (cache.counts[index] < AllocationCacheCapacity) {
             cache.blocks[index][cache.counts[index]++] = block;
-            allocatorCachedBytes.fetch_add(capacity, std::memory_order_relaxed);
+            const auto cached =
+                allocatorCachedBytes.fetch_add(capacity, std::memory_order_relaxed) +
+                capacity;
+            updateAllocatorPeak(allocatorPeakCachedBytes, cached);
             return;
         }
     }
@@ -662,6 +681,10 @@ extern "C" void __swan_memory_stats_v3(SwanMemoryStatsV3* output) {
         allocatorReservedBytes.load(std::memory_order_relaxed);
     output->allocator_cached_bytes =
         allocatorCachedBytes.load(std::memory_order_relaxed);
+    output->allocator_peak_reserved_bytes =
+        allocatorPeakReservedBytes.load(std::memory_order_relaxed);
+    output->allocator_peak_cached_bytes =
+        allocatorPeakCachedBytes.load(std::memory_order_relaxed);
 }
 
 extern "C" void __swan_memory_stats_reset_peak(void) {
@@ -671,6 +694,12 @@ extern "C" void __swan_memory_stats_reset_peak(void) {
     peakManagedBytes.store(liveManagedBytes.load(std::memory_order_relaxed),
                            std::memory_order_relaxed);
     peakObjects.store(liveObjects.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    allocatorPeakReservedBytes.store(
+        allocatorReservedBytes.load(std::memory_order_relaxed),
+        std::memory_order_relaxed);
+    allocatorPeakCachedBytes.store(
+        allocatorCachedBytes.load(std::memory_order_relaxed),
+        std::memory_order_relaxed);
 }
 
 extern "C" void __swan_destroy(void* object) {
