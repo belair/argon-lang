@@ -1294,7 +1294,7 @@ int main() {
         receiver.name = "receiver";
         receiver.statements.push_back({
             swanc::mir::StatementKind::Assign, 3, swanc::ir::Opcode::GetIndex,
-            {2, 5}, {swanc::ir::TypeKind::Int, "Int"}
+            {2, 4}, {swanc::ir::TypeKind::Int, "Int"}
         });
         receiver.terminator.kind = swanc::mir::TerminatorKind::Return;
         receiver.terminator.returnValue = 3;
