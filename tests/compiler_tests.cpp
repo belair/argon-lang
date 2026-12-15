@@ -1082,7 +1082,8 @@ int main() {
                     [&](const swanc::cmm::InternalOperation& operation) {
                         return operation.function == function.name &&
                                operation.local == local.id &&
-                               operation.kind == swanc::cmm::InternalOperationKind::Retain;
+                               (operation.kind == swanc::cmm::InternalOperationKind::Retain ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
                     });
                 assert(!retained);
             }
