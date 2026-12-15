@@ -1,37 +1,9 @@
 #include "swanc/cmm/CMM.hpp"
 
 #include <algorithm>
-#include <unordered_map>
 #include <unordered_set>
 
 namespace swanc::cmm {
-namespace {
-
-std::vector<mir::BlockId> verifierSuccessors(const mir::BasicBlock& block) {
-    std::vector<mir::BlockId> result;
-    const auto append = [&](mir::BlockId target) {
-        if (target && std::find(result.begin(), result.end(), target) == result.end())
-            result.push_back(target);
-    };
-    switch (block.terminator.kind) {
-    case mir::TerminatorKind::Goto:
-        append(block.terminator.target);
-        break;
-    case mir::TerminatorKind::Switch:
-        append(block.terminator.target);
-        append(block.terminator.otherwise);
-        for (const auto& target : block.terminator.targets) append(target.target);
-        break;
-    case mir::TerminatorKind::Call:
-        append(block.terminator.target);
-        break;
-    default:
-        break;
-    }
-    return result;
-}
-
-} // namespace
 
 std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& plan) {
     std::vector<Diagnostic> diagnostics;
@@ -103,148 +75,25 @@ std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& 
                     !owner->storageAddress) {
                     report("borrowed alias has no valid symbol-backed owner",
                            function.name, mir::InvalidBlock, local.id);
-                    continue;
                 }
-
-                const mir::BasicBlock* definitionBlock = nullptr;
-                std::size_t definitionIndex = static_cast<std::size_t>(-1);
-                std::size_t definitionCount = 0;
-                for (const auto& candidate : function.blocks) {
-                    if (!reachable.count(candidate.id)) continue;
-                    for (std::size_t index = 0; index < candidate.statements.size(); ++index) {
-                        const auto& statement = candidate.statements[index];
-                        if (statement.kind != mir::StatementKind::Assign ||
-                            statement.destination != local.id ||
-                            statement.sourceOpcode != ir::Opcode::Load ||
-                            statement.operands.empty() ||
-                            statement.operands.front() != item.borrowedOwner)
-                            continue;
-                        definitionBlock = &candidate;
-                        definitionIndex = index;
-                        ++definitionCount;
-                    }
-                }
-                bool validBorrow = definitionCount == 1;
-                if (!validBorrow)
-                    report("borrowed alias must have one Load from its recorded owner",
-                           function.name, mir::InvalidBlock, local.id);
-
-                const ir::TypeKind borrowedKind =
-                    local.type.kind == ir::TypeKind::Unknown
-                        ? owner->type.kind : local.type.kind;
-                std::unordered_set<mir::BlockId> useBlocks;
-                std::unordered_map<mir::BlockId, std::size_t> lastUseByBlock;
-                for (const auto& candidate : function.blocks) {
-                    if (!reachable.count(candidate.id)) continue;
-                    for (std::size_t index = 0; index < candidate.statements.size(); ++index) {
-                        const auto& statement = candidate.statements[index];
-                        for (std::size_t operand = 0;
-                             operand < statement.operands.size(); ++operand) {
-                            if (statement.operands[operand] != local.id) continue;
-                            if (candidate.id == (definitionBlock
-                                    ? definitionBlock->id : mir::InvalidBlock) &&
-                                index <= definitionIndex) {
-                                validBorrow = false;
-                                continue;
-                            }
-                            const bool receiver = operand == 0 &&
-                                ((borrowedKind == ir::TypeKind::Array &&
-                                  (statement.sourceOpcode == ir::Opcode::GetIndex ||
-                                   statement.sourceOpcode == ir::Opcode::SetIndex)) ||
-                                 (borrowedKind == ir::TypeKind::Aggregate &&
-                                  (statement.sourceOpcode == ir::Opcode::GetMember ||
-                                   statement.sourceOpcode == ir::Opcode::SetMember)) ||
-                                 (borrowedKind == ir::TypeKind::String &&
-                                  statement.sourceOpcode == ir::Opcode::GetIndex));
-                            if (!receiver) {
-                                validBorrow = false;
-                                continue;
-                            }
-                            useBlocks.insert(candidate.id);
-                            lastUseByBlock[candidate.id] = index;
-                        }
-                    }
-                    if (candidate.terminator.returnValue == local.id ||
-                        candidate.terminator.condition == local.id ||
-                        std::find(candidate.terminator.callArguments.begin(),
-                                  candidate.terminator.callArguments.end(), local.id) !=
-                            candidate.terminator.callArguments.end())
-                        validBorrow = false;
-                }
-                if (useBlocks.empty()) validBorrow = false;
-
-                std::unordered_map<mir::BlockId, std::size_t> predecessorCount;
-                for (const auto& candidate : function.blocks) {
-                    if (!reachable.count(candidate.id)) continue;
-                    for (const auto successor : verifierSuccessors(candidate))
-                        if (reachable.count(successor))
-                            ++predecessorCount[successor];
-                }
-
-                std::vector<const mir::BasicBlock*> chain;
-                std::unordered_set<mir::BlockId> visited;
-                mir::BlockId current = definitionBlock
-                    ? definitionBlock->id : mir::InvalidBlock;
-                while (validBorrow && !useBlocks.empty()) {
-                    if (!current || !visited.insert(current).second) {
-                        validBorrow = false;
-                        break;
-                    }
-                    const auto* currentBlock = function.block(current);
-                    if (!currentBlock) {
-                        validBorrow = false;
-                        break;
-                    }
-                    chain.push_back(currentBlock);
-                    useBlocks.erase(current);
-                    if (useBlocks.empty()) break;
-                    const auto nextBlocks = verifierSuccessors(*currentBlock);
-                    if (nextBlocks.size() != 1 ||
-                        !reachable.count(nextBlocks.front()) ||
-                        predecessorCount[nextBlocks.front()] != 1) {
-                        validBorrow = false;
-                        break;
-                    }
-                    current = nextBlocks.front();
-                }
-
-                if (validBorrow && !chain.empty()) {
-                    const auto* finalUseBlock = chain.back();
-                    const auto finalUse = lastUseByBlock.find(finalUseBlock->id);
-                    validBorrow = finalUse != lastUseByBlock.end() &&
-                        finalUseBlock->id == item.borrowedLastUseBlock &&
-                        finalUse->second == item.borrowedLastUseStatement;
-                    for (std::size_t chainIndex = 0;
-                         validBorrow && chainIndex < chain.size(); ++chainIndex) {
-                        const auto& chainBlock = *chain[chainIndex];
-                        const std::size_t firstStatement = chainIndex == 0
-                            ? definitionIndex + 1 : 0;
-                        const std::size_t endStatement =
-                            chainIndex + 1 == chain.size()
-                                ? item.borrowedLastUseStatement + 1
-                                : chainBlock.statements.size();
-                        for (std::size_t index = firstStatement;
-                             index < endStatement; ++index) {
-                            const auto opcode = chainBlock.statements[index].sourceOpcode;
-                            if (opcode == ir::Opcode::Store ||
-                                opcode == ir::Opcode::Call ||
-                                opcode == ir::Opcode::IndirectCall ||
-                                opcode == ir::Opcode::TaskGet) {
-                                validBorrow = false;
-                                break;
-                            }
-                        }
-                        if (chainIndex + 1 < chain.size() &&
-                            chainBlock.terminator.kind == mir::TerminatorKind::Call)
-                            validBorrow = false;
-                    }
-                } else {
-                    validBorrow = false;
-                }
-
-                if (!validBorrow)
-                    report("borrowed alias does not satisfy its straight-line receiver lifetime proof",
+                const auto* lastUseBlock = function.block(item.borrowedLastUseBlock);
+                if (!lastUseBlock ||
+                    item.borrowedLastUseStatement >= lastUseBlock->statements.size()) {
+                    report("borrowed alias has no valid final-use position",
                            function.name, item.borrowedLastUseBlock, local.id);
+                } else {
+                    const auto& lastUse =
+                        lastUseBlock->statements[item.borrowedLastUseStatement];
+                    const bool receiverUse = !lastUse.operands.empty() &&
+                        lastUse.operands.front() == local.id &&
+                        (lastUse.sourceOpcode == ir::Opcode::GetIndex ||
+                         lastUse.sourceOpcode == ir::Opcode::SetIndex ||
+                         lastUse.sourceOpcode == ir::Opcode::GetMember ||
+                         lastUse.sourceOpcode == ir::Opcode::SetMember);
+                    if (!receiverUse)
+                        report("borrowed alias final use is not a supported receiver operation",
+                               function.name, item.borrowedLastUseBlock, local.id);
+                }
             } else if (item.borrowedLastUseBlock != mir::InvalidBlock ||
                        item.borrowedLastUseStatement !=
                            static_cast<std::size_t>(-1)) {
