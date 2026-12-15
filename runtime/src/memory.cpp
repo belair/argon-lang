@@ -117,6 +117,8 @@ struct alignas(std::max_align_t) ObjectHeader {
     std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistry;
     ObjectHeader* quotaPrevious{nullptr};
     ObjectHeader* quotaNext{nullptr};
+    std::size_t allocationCapacity{0};
+    std::uint8_t allocationClass{0}; // zero denotes a direct large allocation
 };
 
 void QuotaAllocationRegistry::add(ObjectHeader* header) noexcept {
@@ -341,6 +343,90 @@ std::atomic<std::uint64_t> peakObjects{0};
 std::atomic<std::uint64_t> allocationFailures{0};
 std::atomic<std::uint64_t> invalidReferenceOperations{0};
 std::atomic<std::uint64_t> referenceOverflows{0};
+std::atomic<std::uint64_t> allocatorReservedBytes{0};
+std::atomic<std::uint64_t> allocatorCachedBytes{0};
+
+// Small allocations use bounded per-thread caches. Blocks are returned to
+// the freeing thread, so cross-thread destruction requires no remote-free
+// queue or allocator-global lock. Cache destructors return retained blocks
+// to malloc when a worker thread exits.
+constexpr std::array<std::size_t, 14> AllocationSizeClasses{{
+    96, 128, 192, 256, 384, 512, 768, 1024,
+    1536, 2048, 3072, 4096, 6144, 8192
+}};
+constexpr std::size_t AllocationCacheCapacity = 4;
+
+struct ThreadAllocationCache {
+    std::array<std::array<void*, AllocationCacheCapacity>,
+               AllocationSizeClasses.size()> blocks{};
+    std::array<std::size_t, AllocationSizeClasses.size()> counts{};
+
+    ~ThreadAllocationCache() {
+        for (std::size_t classIndex = 0;
+             classIndex < AllocationSizeClasses.size(); ++classIndex) {
+            const auto capacity = AllocationSizeClasses[classIndex];
+            for (std::size_t i = 0; i < counts[classIndex]; ++i) {
+                std::free(blocks[classIndex][i]);
+                allocatorCachedBytes.fetch_sub(capacity, std::memory_order_relaxed);
+                allocatorReservedBytes.fetch_sub(capacity, std::memory_order_relaxed);
+            }
+        }
+    }
+};
+
+ThreadAllocationCache& threadAllocationCache() {
+    thread_local ThreadAllocationCache cache;
+    return cache;
+}
+
+std::uint8_t allocationClassFor(std::size_t requestedBytes) noexcept {
+    for (std::size_t i = 0; i < AllocationSizeClasses.size(); ++i)
+        if (requestedBytes <= AllocationSizeClasses[i])
+            return static_cast<std::uint8_t>(i + 1);
+    return 0;
+}
+
+std::size_t allocationClassCapacity(std::uint8_t allocationClass,
+                                    std::size_t directSize) noexcept {
+    return allocationClass == 0
+        ? directSize
+        : AllocationSizeClasses[static_cast<std::size_t>(allocationClass - 1)];
+}
+
+void* acquireAllocationBlock(std::size_t requestedBytes,
+                             std::uint8_t& allocationClass,
+                             std::size_t& capacity) noexcept {
+    allocationClass = allocationClassFor(requestedBytes);
+    capacity = allocationClassCapacity(allocationClass, requestedBytes);
+    if (allocationClass != 0) {
+        auto& cache = threadAllocationCache();
+        const std::size_t index = static_cast<std::size_t>(allocationClass - 1);
+        if (cache.counts[index] != 0) {
+            void* block = cache.blocks[index][--cache.counts[index]];
+            allocatorCachedBytes.fetch_sub(capacity, std::memory_order_relaxed);
+            return block;
+        }
+    }
+    void* block = std::malloc(capacity);
+    if (block) allocatorReservedBytes.fetch_add(capacity, std::memory_order_relaxed);
+    return block;
+}
+
+void recycleAllocationBlock(void* block, std::uint8_t allocationClass,
+                            std::size_t capacity) noexcept {
+    if (!block) return;
+    if (allocationClass != 0) {
+        auto& cache = threadAllocationCache();
+        const std::size_t index = static_cast<std::size_t>(allocationClass - 1);
+        if (cache.counts[index] < AllocationCacheCapacity) {
+            cache.blocks[index][cache.counts[index]++] = block;
+            allocatorCachedBytes.fetch_add(capacity, std::memory_order_relaxed);
+            return;
+        }
+    }
+    std::free(block);
+    allocatorReservedBytes.fetch_sub(capacity, std::memory_order_relaxed);
+}
 
 void updatePeak(std::atomic<std::uint64_t>& peak, std::uint64_t value) {
     auto observed = peak.load(std::memory_order_relaxed);
@@ -401,7 +487,11 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     }
 
     const auto size = static_cast<std::size_t>(requestedSize);
-    void* allocation = std::malloc(sizeof(ObjectHeader) + size);
+    const std::size_t requestedBlockBytes = sizeof(ObjectHeader) + size;
+    std::uint8_t allocationClass = 0;
+    std::size_t allocationCapacity = 0;
+    void* allocation = acquireAllocationBlock(
+        requestedBlockBytes, allocationClass, allocationCapacity);
     if (!allocation) {
         if (context) swan_runtime_release_memory(context, allocationCharge);
         if (taskEntered)
@@ -414,6 +504,8 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     auto* header = new (allocation) ObjectHeader{};
     header->size = size;
     header->destroy = destroy;
+    header->allocationCapacity = allocationCapacity;
+    header->allocationClass = allocationClass;
     header->quotaAllocationRegistry = std::move(quotaAllocationRegistry);
     if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->add(header);
     void* payload = static_cast<void*>(header + 1);
@@ -425,8 +517,10 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
         const bool inserted = insertAllocationEntry(shard, payload, header);
         if (!inserted) {
             if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
+            const auto failedClass = header->allocationClass;
+            const auto failedCapacity = header->allocationCapacity;
             header->~ObjectHeader();
-            std::free(allocation);
+            recycleAllocationBlock(allocation, failedClass, failedCapacity);
             if (taskEntered)
                 reportAllocationFailure(context, "Managed allocation registry collision");
             if (taskEntered) swan_runtime_task_leave(context);
@@ -435,8 +529,10 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
         }
     } catch (...) {
         if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
+        const auto failedClass = header->allocationClass;
+        const auto failedCapacity = header->allocationCapacity;
         header->~ObjectHeader();
-        std::free(allocation);
+        recycleAllocationBlock(allocation, failedClass, failedCapacity);
         if (taskEntered)
             reportAllocationFailure(context, "Managed allocation registry failed");
         if (taskEntered) swan_runtime_task_leave(context);
@@ -522,8 +618,10 @@ extern "C" void __swan_release(void* object) {
     liveObjects.fetch_sub(1, std::memory_order_relaxed);
     if (header->destroy) header->destroy(object);
     if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
+    const auto allocationClass = header->allocationClass;
+    const auto allocationCapacity = header->allocationCapacity;
     header->~ObjectHeader();
-    std::free(header);
+    recycleAllocationBlock(header, allocationClass, allocationCapacity);
 }
 extern "C" void __swan_memory_stats(SwanMemoryStats* output) {
     if (!output) return;
