@@ -149,6 +149,9 @@ int main() {
     __swan_memory_stats_v3(&afterV3);
     assert(afterV3.allocator_cached_bytes <= afterV3.allocator_reserved_bytes);
     assert(afterV3.allocator_reserved_bytes == afterV3.allocator_cached_bytes);
+    // Two retained blocks per size class, summed across the 14 documented
+    // classes, is the maximum cache footprint for this single test thread.
+    assert(afterV3.allocator_cached_bytes <= 56896);
     assert(afterV3.allocator_peak_reserved_bytes >=
            afterV3.allocator_reserved_bytes);
     assert(afterV3.allocator_peak_cached_bytes >=
