@@ -1,0 +1,212 @@
+# Swan Compiler-Managed Memory and Multicore Runtime Architecture
+
+Status: proposed target architecture and staged migration plan  
+Scope: compiler ownership/lifetime analysis, allocation, event storage, task scheduling, and memory observability.
+
+## Goals
+
+1. Remove mandatory per-object reference counting from ordinary Swan values.
+2. Make object lifetime decisions in the compiler wherever static analysis can prove them.
+3. Preserve safe behavior for aliases, escaping values, async suspension, and concurrent tasks.
+4. Execute explicitly parallel work across a bounded pool of CPU workers without a global interpreter lock.
+5. Reduce per-allocation metadata and allocator contention.
+6. Keep memory measurements honest by separating payload, allocator overhead, runtime overhead, and process RSS.
+7. Preserve compatibility during migration; no runtime ABI or generated-code contract is removed until all compiler call sites and tests have migrated.
+
+## Current repository baseline
+
+The existing compiler already contains a MIR-level CMM pipeline with ownership, lifetime, borrow, escape, initialization, aggregate-layout, storage-planning, operation-generation, verification, and lowering stages. It also has a source-level CMM preprocessing/binding-lifetime pass. These are useful foundations, not proof that reference counting has already been eliminated.
+
+The current runtime's managed object header contains an atomic reference count. Generated CMM operations still lower retain/release operations to `__swan_retain` and `__swan_release`. Context quota accounting additionally creates a separately allocated quota-lease object and registry entry for each live managed allocation. Those are priority costs to remove after compiler lifetime semantics are proven.
+
+The event log is already a compact contiguous byte stream with one-byte tags, little-endian fixed-width fields, and bounded length-prefixed text. Keep and harden this implementation rather than introducing another event representation. The current format is a typed event stream, not a universal serialization format.
+
+The runtime currently exposes task-lifetime registration and bounded channels, but the public runtime surface inspected here does not establish a general worker-pool scheduler or work-stealing executor. Do not describe Swan as automatically using every CPU core until the scheduler and language-level parallel construct are implemented and tested.
+
+## Target architecture
+
+### 1. Compiler Managed Memory (CMM)
+
+CMM is the default memory-lifetime system. It is a compiler pipeline, not a runtime collector and not a synonym for reference counting.
+
+Pipeline:
+
+1. **Ownership analysis** classifies values as trivial, owned, borrowed, or unknown.
+2. **Borrow analysis** proves non-owning uses and rejects borrows that escape their valid lifetime.
+3. **Lifetime analysis** computes live ranges across the control-flow graph, including exceptional exits and async suspension.
+4. **Escape analysis** distinguishes stack/region candidates from values that must outlive the current frame.
+5. **Initialization analysis** tracks initialized and moved-from states along every control-flow edge.
+6. **Storage planning** selects registers, stack slots, async frames, regions, or heap storage.
+7. **Drop planning** emits deterministic destruction at last-use/lifetime boundaries and on every exit edge.
+8. **CMM verification** checks ownership, initialization, alias, frame-layout, and cleanup invariants before lowering.
+9. **LLVM lowering** emits direct storage operations and destructor calls. Ordinary owned values must not need runtime retain/decrement traffic.
+
+Rules:
+
+- Trivial scalar values have no drop operation.
+- A uniquely owned local is destroyed at its proven last-use or scope boundary.
+- Moves transfer ownership; the source becomes unavailable until reinitialized.
+- Borrows never extend the owner's lifetime.
+- Returning or storing a value beyond its current frame promotes storage only when the value is owned; an escaping borrow is a compile-time error unless safely reborrowed from a longer-lived owner.
+- Values live across suspension are placed in an async frame, with cleanup attached to cancellation, failure, and completion paths.
+- Closures capture values by explicit inferred capture mode: borrow when proven safe, move when ownership transfers. A closure that outlives a borrowed capture must be rejected or require an explicit owned capture.
+- Recursive and cyclic object graphs cannot be made safe merely by inserting ordinary destructor calls. The language must either disallow owning cycles, provide explicit weak/non-owning edges, or introduce a separately specified cycle-management facility. Do not silently retain reference counting as a hidden fallback.
+- Unknown foreign/FFI ownership is handled by explicit ABI annotations or safe wrapper types; unknown must not be treated as trivial.
+
+### 2. Allocation and storage hierarchy
+
+Use the cheapest valid storage class:
+
+1. **Registers/SSA values** for trivial, non-address-taken values.
+2. **Stack slots** for non-escaping values, with lifetime-based slot reuse.
+3. **Async frames** only for values live across suspension.
+4. **Regions/arenas** for groups of values whose lifetimes end together.
+5. **Heap allocations** for values that genuinely escape their owning frame or require stable shared identity.
+
+Heap allocator design:
+
+- Introduce size classes for common small allocations and page/span-backed slabs.
+- Use thread-local allocation caches/regions to avoid a global lock on the common path.
+- Refill caches from shared spans in batches.
+- Keep large allocations on a separate direct path.
+- Keep allocator metadata out of user payloads and make header size explicit and measurable.
+- Do not add a per-object heap-allocated tracking node.
+- Use intrusive metadata only when its lifetime and synchronization can be proven; avoid an intrusive global list if it creates teardown races or serializes every allocation.
+- Keep quota accounting as an atomic charge/release operation. The allocation header should carry the minimum information required for deterministic accounting, or allocations should be charged/released by an owning region in batches.
+- Make allocation failure and quota exhaustion deterministic and testable.
+
+### 3. Concurrency and multicore execution
+
+Swan's runtime target is multicore-first, with no global interpreter lock.
+
+- A bounded worker pool is initialized lazily on first parallel work.
+- Default worker count is the number of usable logical CPUs, with a configuration override.
+- Logical tasks are lightweight queue entries/fibers, not one operating-system thread per task.
+- Use work-stealing deques so idle workers can take independent tasks from busy workers.
+- Keep task state, cancellation, panic propagation, and shutdown deterministic.
+- Worker-local allocation regions reduce allocator contention.
+- Shared mutable state requires synchronization or an ownership transfer; thread-safety must be represented in the type/semantic system.
+- A normal sequential loop remains sequential. Parallel execution is explicit through a construct/API such as `parallel for`, task groups, or parallel iterators. The compiler may parallelize a loop only when independence and side-effect constraints are proven.
+- Avoid oversubscription, unbounded task creation, false sharing, and hidden serialization.
+- Host/UI callbacks that require main-thread affinity remain on the owning thread; they must not be run arbitrarily by worker threads.
+
+The implementation should begin with a runtime executor API and tests. Language syntax and compiler lowering follow only after cancellation, task ownership, and shutdown semantics are stable.
+
+### 4. Compact event and message representation
+
+Retain the existing packed event-log design:
+
+- One-byte tag followed by a tag-specific payload.
+- Explicit little-endian encoding for multibyte integers.
+- Length-prefixed bounded text.
+- Zero-copy event views while the backing buffer remains alive.
+- Validate all lengths and tags before advancing the iterator.
+- Add a format version at the containing protocol/container boundary before persisting or exchanging streams across versions.
+- Add batch append/read APIs and reusable capacity growth where a runtime-owned buffer is introduced.
+- Keep the current caller-owned fixed-capacity API valid.
+
+Do not assume every event is nine bytes. The target is low average overhead for common events; payload size is tag-dependent.
+
+### 5. Strings and collections
+
+- Use compact string representations with inline storage for short strings where ABI and mutation semantics allow.
+- Prefer contiguous arrays/vectors for sequential data.
+- Use open-addressed hash tables for maps when tombstone/load-factor behavior is measured and tested.
+- Separate capacity from length and avoid per-element allocations for ordinary arrays.
+- Keep ownership/drop behavior explicit for nested managed elements.
+- Avoid changing public collection layout without an ABI/versioning plan.
+
+### 6. Runtime initialization and footprint
+
+- Initialize scheduler, allocator caches, registries, and optional subsystems lazily.
+- Keep the core runtime independent of UI and optional host integrations.
+- Avoid static initialization dependencies across translation units.
+- Keep LLVM compiler memory separate from the managed runtime heap and report it separately.
+- Provide a production fast path with diagnostics disabled only where safety checks are not required for correctness; retain bounds, ownership, and synchronization guarantees.
+
+### 7. Memory accounting and diagnostics
+
+Expose separate counters for:
+
+- live user payload bytes and objects;
+- managed allocation bytes including object headers;
+- allocator-reserved/committed bytes and fragmentation;
+- per-thread/region cached bytes;
+- runtime metadata and scheduler bytes;
+- peak values for each category;
+- process peak RSS as an external process metric.
+
+Existing `live_bytes` currently counts payload bytes, while context quota reservation includes the object header. Preserve compatibility or version the stats API; do not silently redefine an existing field. Add explicit fields and document exactly what each measures.
+
+## Required safety invariants
+
+- No object is destroyed while a valid owner or borrow can still access it.
+- A moved-from value cannot be read or dropped as though it still owns the resource.
+- Every owned initialized value is destroyed exactly once on all control-flow exits.
+- No borrowed pointer is stored into a longer-lived location unless the owner is proven to outlive that location.
+- Async cancellation and task failure execute the same ownership cleanup guarantees as normal completion.
+- Cross-thread transfer is allowed only for values proven safe to transfer; shared access requires a safe synchronization contract.
+- Runtime teardown waits for workers/tasks and detaches context-owned resources before freeing context memory.
+- Any conservative fallback must preserve correctness and be visible in diagnostics/metrics; it must not quietly reintroduce per-object reference counting.
+
+## Migration plan
+
+### Phase 0 — Establish the baseline
+
+- Add architecture and ABI documentation.
+- Audit every generated retain/release site and classify it as ownership transfer, borrow, shared alias, replacement, or destruction.
+- Add compiler tests for branch joins, loops, early returns, recursive calls, closures, async suspension/cancellation, aggregates, and FFI.
+- Add runtime counters that expose actual header/metadata costs.
+
+### Phase 1 — Make CMM authoritative
+
+- Strengthen initialization/move/borrow verification.
+- Ensure all cleanup edges are generated and independently verified.
+- Replace retain/release generation for statically proven unique ownership with direct ownership transfer and drop calls.
+- Keep the legacy refcount runtime path temporarily for explicitly shared/legacy ABI values only.
+- Add a compiler mode that fails if ordinary owned values still lower to retain/release.
+
+### Phase 2 — Remove per-object quota leases
+
+- Replace the per-object `shared_ptr<QuotaLease>` and hash-set node with compact allocation/region accounting.
+- Prove context teardown synchronization and pointer lifetime before changing the registry.
+- Test allocations racing with context shutdown, cross-thread final destruction, quota exhaustion, and context-address reuse.
+
+### Phase 3 — Region and size-class allocation
+
+- Implement thread-local region/size-class fast paths.
+- Add batch refill and remote-free handling.
+- Benchmark allocation-heavy, mixed-size, cross-thread, and long-lived workloads.
+- Compare peak RSS, allocator-reserved bytes, payload bytes, throughput, and tail latency.
+
+### Phase 4 — Multicore executor
+
+- Implement bounded workers, task queues, work stealing, cancellation, structured task groups, and deterministic shutdown.
+- Add stress tests for task races, panic propagation, nested parallelism, worker starvation, and context teardown.
+- Add explicit parallel loop/task APIs and compiler lowering.
+- Demonstrate scaling on independent workloads; do not infer parallelism from LLVM code generation.
+
+### Phase 5 — Data representation and runtime footprint
+
+- Optimize strings, arrays, maps, lazy context initialization, and optional runtime components.
+- Add ABI/versioning policy for public layouts.
+- Measure each change independently.
+
+## Benchmark and acceptance criteria
+
+Every phase must retain correctness tests and use reproducible benchmarks. Report:
+
+- compile time separately from runtime;
+- single-thread and multicore runtime separately;
+- throughput and scaling efficiency;
+- peak RSS and allocator-reserved memory;
+- live payload and managed allocation bytes;
+- allocation count and average/maximum allocation size;
+- runtime metadata overhead;
+- identical output/checksum for equivalent workloads.
+
+Do not advertise a performance improvement from one run. Use warmups and repeated samples, publish median and dispersion, pin or record CPU/runtime configuration, and compile each benchmark workload in its own language.
+
+## Compatibility policy
+
+No public ABI is removed in the first CMM migration. Legacy retain/release entry points remain until all supported generated code, libraries, and FFI boundaries have migrated. The compiler and runtime must be version-compatible, and old objects must never be interpreted using a new header layout.
