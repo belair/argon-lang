@@ -344,6 +344,24 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                     if (proven) {
                         item.ownership = OwnershipKind::Borrowed;
                         item.needsDrop = false;
+                        // Keep the backing storage alive through the alias's
+                        // final use. Lifetime planners consume this dependency
+                        // when computing destruction and storage-dead points.
+                        for (const auto& block : function.blocks) {
+                            if (!reachable.count(block.id)) continue;
+                            const auto definition = std::find_if(
+                                block.statements.begin(), block.statements.end(),
+                                [&](const mir::Statement& statement) {
+                                    return statement.kind == mir::StatementKind::Assign &&
+                                           statement.destination == local.id &&
+                                           statement.sourceOpcode == ir::Opcode::Load &&
+                                           !statement.operands.empty();
+                                });
+                            if (definition != block.statements.end()) {
+                                item.borrowedOwner = definition->operands.front();
+                                break;
+                            }
+                        }
                     }
                 }
             }
