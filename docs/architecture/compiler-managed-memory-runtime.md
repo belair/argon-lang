@@ -102,8 +102,8 @@ Retain the existing packed event-log design:
 - Zero-copy event views while the backing buffer remains alive.
 - Validate all lengths and tags before advancing the iterator.
 - Add a format version at the containing protocol/container boundary before persisting or exchanging streams across versions.
-- Add batch append/read APIs and reusable capacity growth where a runtime-owned buffer is introduced.
-- Keep the current caller-owned fixed-capacity API valid.
+- Batch append and batch iteration are now exposed by the event-log API. Batch append validates the complete encoded stream before copying; batch iteration commits cursor progress only after a valid batch is decoded.
+- Add reusable capacity growth only where a runtime-owned buffer is introduced; keep the current caller-owned fixed-capacity API valid.
 
 Do not assume every event is nine bytes. The target is low average overhead for common events; payload size is tag-dependent.
 
