@@ -860,5 +860,20 @@ int main() {
     swan_runtime_get_metrics(unbounded, &unboundedMetrics);
     assert(unboundedMetrics.steps_consumed == UINT64_MAX);
     swan_runtime_destroy(unbounded);
+
+    // Batched generated metrics retain saturating uint64_t semantics.
+    SwanRuntimeContext* generatedUnbounded = swan_runtime_create(nullptr);
+    assert(generatedUnbounded);
+    assert(swan_runtime_generated_enter(
+        generatedUnbounded, "overflow", "overflow.swan", 1, 1));
+    assert(swan_runtime_generated_block_poll(
+        generatedUnbounded, 0, UINT64_MAX, "overflow.swan", 2, 1));
+    assert(swan_runtime_generated_block_poll(
+        generatedUnbounded, 0, 1, "overflow.swan", 3, 1));
+    SwanRuntimeMetrics generatedUnboundedMetrics{};
+    swan_runtime_get_metrics(generatedUnbounded, &generatedUnboundedMetrics);
+    assert(generatedUnboundedMetrics.steps_consumed == UINT64_MAX);
+    swan_runtime_generated_leave(generatedUnbounded);
+    swan_runtime_destroy(generatedUnbounded);
     return 0;
 }
