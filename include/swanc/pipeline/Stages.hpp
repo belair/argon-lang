@@ -39,7 +39,8 @@ public:
         LLVMModuleResult& module,
         LLVMObjectResult& output,
         const std::string& targetTriple = {},
-        const std::string& cpu = "generic"
+        const std::string& cpu = "generic",
+        unsigned optimizationLevel = 2
     );
 };
 }
