@@ -1059,5 +1059,36 @@ int main() {
                swanc::cmm::source::StorageClass::Heap);
     }
 
+    // CMM should treat a same-block aggregate load used only as an
+    // indexing receiver as a borrow of its owning storage. This removes the
+    // runtime retain operation without transferring or duplicating ownership.
+    {
+        const auto borrowedReceiver = compiler.compile(
+            "fn readElement() -> Int\n"
+            "    let values = [10, 20, 30]\n"
+            "    return values[1]\n",
+            "cmm-borrowed-array-receiver.swan");
+        assert(borrowedReceiver.ok());
+        bool foundArrayLoad = false;
+        for (const auto& function : borrowedReceiver.mirModule.functions) {
+            if (function.name != "readElement") continue;
+            for (const auto& local : function.locals) {
+                if (local.originOpcode != swanc::ir::Opcode::Load ||
+                    local.type.kind != swanc::ir::TypeKind::Array) continue;
+                foundArrayLoad = true;
+                const bool retained = std::any_of(
+                    borrowedReceiver.cmmPlan.operations.begin(),
+                    borrowedReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == function.name &&
+                               operation.local == local.id &&
+                               operation.kind == swanc::cmm::InternalOperationKind::Retain;
+                    });
+                assert(!retained);
+            }
+        }
+        assert(foundArrayLoad);
+    }
+
     return 0;
 }
