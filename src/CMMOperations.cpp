@@ -723,6 +723,17 @@ void LifetimeBoundaryPlanner::run(const mir::Module& module, Plan& plan) {
         for (const auto& blockFacts : flow.blocks)
             liveOut[blockFacts.block] = std::unordered_set<mir::LocalId>(
                 blockFacts.liveOut.begin(), blockFacts.liveOut.end());
+        auto borrowedOwnerFor = [&](mir::LocalId local) {
+            const auto* item = localFacts(facts, local);
+            return item ? item->borrowedOwner : mir::InvalidLocal;
+        };
+        auto addBorrowDependency = [&](std::unordered_set<mir::LocalId>& live,
+                                       mir::LocalId local) {
+            if (!local) return;
+            live.insert(local);
+            const auto owner = borrowedOwnerFor(local);
+            if (owner) live.insert(owner);
+        };
 
         for (auto argument : function.arguments) {
             const auto* declaration = function.local(argument);
@@ -751,9 +762,12 @@ void LifetimeBoundaryPlanner::run(const mir::Module& module, Plan& plan) {
             }
 
             auto live = liveOut[block.id];
-            if (block.terminator.condition) live.insert(block.terminator.condition);
-            if (block.terminator.returnValue) live.insert(block.terminator.returnValue);
-            for (auto argument : block.terminator.callArguments) live.insert(argument);
+            if (block.terminator.condition)
+                addBorrowDependency(live, block.terminator.condition);
+            if (block.terminator.returnValue)
+                addBorrowDependency(live, block.terminator.returnValue);
+            for (auto argument : block.terminator.callArguments)
+                addBorrowDependency(live, argument);
             for (std::size_t reverse = block.statements.size(); reverse > 0; --reverse) {
                 const std::size_t index = reverse - 1;
                 const auto& statement = block.statements[index];
@@ -778,7 +792,7 @@ void LifetimeBoundaryPlanner::run(const mir::Module& module, Plan& plan) {
                 }
                 for (auto operand : statement.operands) {
                     if (!liveAfter.count(operand)) endStorage(operand);
-                    live.insert(operand);
+                    addBorrowDependency(live, operand);
                 }
             }
         }
