@@ -136,6 +136,9 @@ void runGroup(const std::shared_ptr<ParallelGroup>& group,
         }
     } catch (...) {
         group->failed.store(true, std::memory_order_release);
+        if (group->context)
+            swan_runtime_set_error(group->context, SWAN_RUNTIME_ERROR_HOST,
+                                   "Parallel callback threw an exception", 0, 0);
     }
     activeExecutorCallback = previousExecutor;
 
