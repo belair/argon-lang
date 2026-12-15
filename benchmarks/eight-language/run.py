@@ -118,6 +118,12 @@ def main():
                 if len(observed) != 1:
                     raise RuntimeError(f"non-deterministic checksum across repetitions: {sorted(observed)}")
                 checksum = observed.pop()
+                if workload == "pi_chunk_sort":
+                    expected_checksum = Path(str(root.parent.parent / "benchmark-data" / "pi_digits_9m.txt") + ".checksum").read_text().strip()
+                    if checksum != expected_checksum:
+                        raise RuntimeError(f"independent pi checksum mismatch: expected {expected_checksum}, got {checksum}")
+                elif workload == "repeated_sort_2m" and checksum != "8004094332906":
+                    raise RuntimeError(f"independent repeated-sort checksum mismatch: expected 8004094332906, got {checksum}")
                 previous = checksums[workload]
                 if language == "Swan":
                     previous[language] = checksum

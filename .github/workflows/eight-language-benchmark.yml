@@ -48,6 +48,7 @@ jobs:
       - name: Generate pi benchmark input
         working-directory: swan
         run: |
+          mkdir -p benchmark-data
           g++ -O3 benchmarks/eight-language/generate_pi_digits.cpp -lmpfr -lgmp -o /tmp/generate_pi_digits
           /tmp/generate_pi_digits benchmark-data/pi_digits_9m.txt
       - name: Run benchmark suite
