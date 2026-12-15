@@ -834,9 +834,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    b.CreateCondBr(blockSucceeded, pollAcceptedBlock, runtimeFailureBlock);
 
    b.SetInsertPoint(pollAcceptedBlock);
-   auto* resetPollCount = b.CreateLoad(
-    i32RuntimeType, runtimePollIntervalSlot, "swan.runtime.poll.reset");
-   b.CreateStore(resetPollCount, runtimePollCountdownSlot);
+   auto* nextPollInterval = b.CreateCall(
+    runtimeGeneratedPollIntervalFunction, {runtimeContext},
+    "swan.runtime.poll.next.interval");
+   b.CreateStore(nextPollInterval, runtimePollIntervalSlot);
+   b.CreateStore(nextPollInterval, runtimePollCountdownSlot);
    b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
                  runtimePendingStepsSlot);
    b.CreateBr(instructionBlock);
