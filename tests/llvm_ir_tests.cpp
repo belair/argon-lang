@@ -248,10 +248,16 @@ int main() {
     bool sawHotLoopFastBlock = false;
     bool sawGuardInsidePollBlock = false;
     bool sawGuardInsideFastBlock = false;
+    bool sawNarrowPendingStepCounter = false;
     for (const auto& block : *loweredHotLoop) {
         sawHotLoopPollBlock |= block.getName().contains(".runtime.poll");
         sawHotLoopFastBlock |= block.getName().contains(".runtime.fast");
         for (const auto& instruction : block) {
+            if (const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction);
+                allocation && allocation->getName() == "swan.runtime.pending.steps") {
+                sawNarrowPendingStepCounter =
+                    allocation->getAllocatedType()->isIntegerTy(32);
+            }
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction() ||
                 call->getCalledFunction()->getName() !=
@@ -262,6 +268,7 @@ int main() {
     }
     assert(sawHotLoopPollBlock && sawHotLoopFastBlock);
     assert(sawGuardInsidePollBlock && !sawGuardInsideFastBlock);
+    assert(sawNarrowPendingStepCounter);
     assert(llvm_backend::Optimizer::run(generatedHotLoop, 2).ready());
     auto* optimizedHotLoop = generatedHotLoop.module->getFunction("hot_loop");
     assert(optimizedHotLoop);
