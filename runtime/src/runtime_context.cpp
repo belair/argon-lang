@@ -651,8 +651,8 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
     return 1;
 }
 
-extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t amount) {
-    if (!context || !swan_runtime_check(context)) return 0;
+namespace {
+int32_t consumeStepsAfterCheck(SwanRuntimeContext* context, uint64_t amount) {
     if (!context->config.max_steps) {
         // The unlimited case still contributes to runtime metrics, but does
         // not need a compare/exchange retry on every generated basic block.
@@ -678,6 +678,31 @@ extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint6
         if (context->steps.compare_exchange_weak(current, current + amount,
             std::memory_order_relaxed, std::memory_order_relaxed)) return 1;
     }
+}
+}
+
+extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t amount) {
+    if (!context || !swan_runtime_check(context)) return 0;
+    return consumeStepsAfterCheck(context, amount);
+}
+
+extern "C" int32_t swan_runtime_generated_block_enter(
+    SwanRuntimeContext* context, uint64_t steps, const char* fileName,
+    uint32_t line, uint32_t column) {
+    if (!context) return 1;
+    // One generated call performs the safepoint poll, source-location update,
+    // and instruction-budget charge in the same order as the former three
+    // calls. The task registration established by generated_enter pins the
+    // context for the duration of this operation.
+    if (context->slowSafepoint.load(std::memory_order_acquire)) {
+        if (!swan_runtime_safepoint(context)) return 0;
+    } else if (!swan_runtime_check(context)) {
+        return 0;
+    }
+    if (!steps) return 1;
+    if (!swan_runtime_generated_update_frame_location(
+            context, fileName, line, column)) return 0;
+    return consumeStepsAfterCheck(context, steps);
 }
 
 extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
