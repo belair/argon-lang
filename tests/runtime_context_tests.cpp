@@ -672,6 +672,7 @@ int main() {
 
     // Generated safepoints use the atomic fast path without debugger hooks,
     // but switch to the synchronized path as soon as a hook is installed.
+    assert(swan_runtime_generated_poll_interval(nullptr) == 256);
     SwanRuntimeContext* generatedSafepointContext = swan_runtime_create(nullptr);
     assert(generatedSafepointContext);
     assert(swan_runtime_generated_enter(
