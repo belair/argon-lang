@@ -28,8 +28,8 @@ jobs:
       - name: Install toolchains
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build llvm-dev clang lld golang-go python3 python3-pip nodejs
-          python3 -m pip install --user psutil mpmath
+          sudo apt-get install -y build-essential cmake ninja-build llvm-dev clang lld golang-go python3 python3-pip nodejs libmpfr-dev libgmp-dev
+          python3 -m pip install --user psutil
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Build Swan compiler
@@ -47,7 +47,9 @@ jobs:
           python3 --version
       - name: Generate pi benchmark input
         working-directory: swan
-        run: python3 benchmarks/eight-language/generate_pi_digits.py --output benchmark-data/pi_digits_9m.txt
+        run: |
+          g++ -O3 benchmarks/eight-language/generate_pi_digits.cpp -lmpfr -lgmp -o /tmp/generate_pi_digits
+          /tmp/generate_pi_digits benchmark-data/pi_digits_9m.txt
       - name: Run benchmark suite
         working-directory: swan
         run: |
