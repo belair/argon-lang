@@ -216,8 +216,12 @@ int32_t updateGeneratedFrameLocationUnchecked(
         generatedLocationLine == line &&
         generatedLocationColumn == column)
         return 1;
-    if (!updateGeneratedFrameLocationUnchecked(
-            context, fileName, line, column)) return 0;
+    if (!updateFrameLocationUnchecked(context, fileName, line, column))
+        return 0;
+    generatedLocationContext = context;
+    copyText(generatedLocationFile, fileName);
+    generatedLocationLine = line;
+    generatedLocationColumn = column;
     return 1;
 }
 
@@ -759,24 +763,31 @@ extern "C" int32_t swan_runtime_generated_block_poll(
 
     // Completed blocks have already executed, so account for them even if
     // this poll observes cancellation or a timeout. The current block is
-    // charged only after the poll succeeds.
-    addGeneratedSteps(context, completedSteps);
-    if (!updateFrameLocationUnchecked(context, fileName, line, column))
-        return 0;
-    generatedLocationContext = context;
-    copyText(generatedLocationFile, fileName);
-    generatedLocationLine = line;
-    generatedLocationColumn = column;
-
-    if (context->slowSafepoint.load(std::memory_order_acquire)) {
-        if (!swan_runtime_safepoint(context)) return 0;
-    } else if (!swan_runtime_check(context)) {
+    // charged only after the poll succeeds. The common success path combines
+    // both counters into one atomic update.
+    if (!updateGeneratedFrameLocationUnchecked(
+            context, fileName, line, column)) {
+        addGeneratedSteps(context, completedSteps);
         return 0;
     }
 
-    if (context->config.max_steps)
+    const bool accepted = context->slowSafepoint.load(std::memory_order_acquire)
+        ? swan_runtime_safepoint(context) != 0
+        : swan_runtime_check(context) != 0;
+    if (!accepted) {
+        addGeneratedSteps(context, completedSteps);
+        return 0;
+    }
+
+    if (context->config.max_steps) {
+        addGeneratedSteps(context, completedSteps);
         return currentSteps ? consumeStepsAfterCheck(context, currentSteps) : 1;
-    addGeneratedSteps(context, currentSteps);
+    }
+    const uint64_t totalSteps =
+        completedSteps > std::numeric_limits<uint64_t>::max() - currentSteps
+            ? std::numeric_limits<uint64_t>::max()
+            : completedSteps + currentSteps;
+    addGeneratedSteps(context, totalSteps);
     return 1;
 }
 
