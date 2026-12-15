@@ -201,8 +201,8 @@ int main() {
     auto* loweredCalculate = generated.module->getFunction("calculate");
     bool sawGeneratedEnter = false;
     bool sawGeneratedLeave = false;
-    bool sawGeneratedSafepoint = false;
-    bool sawGeneratedStepCharge = false;
+    bool sawGeneratedPollInterval = false;
+    bool sawGeneratedBlockGuard = false;
     for (const auto& block : *loweredCalculate) {
         for (const auto& instruction : block) {
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
@@ -210,12 +210,15 @@ int main() {
             const auto name = call->getCalledFunction()->getName();
             sawGeneratedEnter |= name == "swan_runtime_generated_enter";
             sawGeneratedLeave |= name == "swan_runtime_generated_leave";
-            sawGeneratedSafepoint |= name == "swan_runtime_generated_safepoint";
-            sawGeneratedStepCharge |= name == "swan_runtime_generated_consume_steps";
+            sawGeneratedPollInterval |= name == "swan_runtime_generated_poll_interval";
+            if (name == "swan_runtime_generated_block_enter") {
+                sawGeneratedBlockGuard = true;
+                assert(call->arg_size() == 6);
+            }
         }
     }
     assert(sawGeneratedEnter && sawGeneratedLeave);
-    assert(sawGeneratedSafepoint && sawGeneratedStepCharge);
+    assert(sawGeneratedPollInterval && sawGeneratedBlockGuard);
 
     ir::Module entryModule;
     entryModule.imports.push_back("swanui");
