@@ -164,6 +164,7 @@ Existing `live_bytes` currently counts payload bytes, while context quota reserv
 - Strengthen initialization/move/borrow verification.
 - Perform compile-time reference accounting over SSA values and CFG edges; make ownership transfers and last-owner cleanup explicit in the plan.
 - Elide runtime retain operations for compiler-proven short-lived receiver borrows whose source storage remains unchanged through their final use. The initial implementation deliberately limits this proof to one basic block.
+- Record the backing storage local for each such borrow and feed that dependency into both destruction liveness and storage-lifetime planning. The owner therefore remains alive through the alias's final receiver use; a regression test rejects destruction before that use.
 - Reject that borrow optimization if the loaded alias has any reachable use in another basic block; cross-block lifetimes remain owned until a CFG-wide proof is implemented. A compiler regression test covers this boundary.
 - Ensure all cleanup edges are generated and independently verified.
 - Replace retain/release generation for statically proven unique ownership with direct ownership transfer and drop calls.
