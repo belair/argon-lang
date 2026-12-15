@@ -18,7 +18,10 @@ namespace {
 struct ObjectHeader;
 
 struct QuotaAllocationRegistry {
+    explicit QuotaAllocationRegistry(SwanRuntimeContext* owner) : context(owner) {}
+
     std::mutex mutex;
+    SwanRuntimeContext* context{nullptr};
     ObjectHeader* head{nullptr};
 
     void add(ObjectHeader* header) noexcept;
@@ -77,7 +80,7 @@ std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistryFor(SwanRuntimeC
         }
 
         if (!registry) {
-            registry = std::make_shared<QuotaAllocationRegistry>();
+            registry = std::make_shared<QuotaAllocationRegistry>(context);
             auto* cleanupData = new (std::nothrow) QuotaAllocationCleanupData{
                 context, registry
             };
@@ -107,12 +110,9 @@ struct alignas(std::max_align_t) ObjectHeader {
     std::atomic<std::size_t> references{1};
     std::size_t size{0};
     void (*destroy)(void*){nullptr};
-    SwanRuntimeContext* quotaContext{nullptr};
-    std::uint64_t quotaBytes{0};
     std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistry;
     ObjectHeader* quotaPrevious{nullptr};
     ObjectHeader* quotaNext{nullptr};
-    bool quotaRegistered{false};
 };
 
 void QuotaAllocationRegistry::add(ObjectHeader* header) noexcept {
@@ -122,13 +122,13 @@ void QuotaAllocationRegistry::add(ObjectHeader* header) noexcept {
     header->quotaNext = head;
     if (head) head->quotaPrevious = header;
     head = header;
-    header->quotaRegistered = true;
 }
 
 void QuotaAllocationRegistry::release(ObjectHeader* header) noexcept {
     if (!header) return;
     std::lock_guard<std::mutex> lock(mutex);
-    if (header->quotaRegistered) {
+    const bool linked = header->quotaPrevious || header->quotaNext || head == header;
+    if (linked) {
         if (header->quotaPrevious)
             header->quotaPrevious->quotaNext = header->quotaNext;
         else
@@ -137,11 +137,12 @@ void QuotaAllocationRegistry::release(ObjectHeader* header) noexcept {
             header->quotaNext->quotaPrevious = header->quotaPrevious;
         header->quotaPrevious = nullptr;
         header->quotaNext = nullptr;
-        header->quotaRegistered = false;
     }
-    SwanRuntimeContext* owner = header->quotaContext;
-    header->quotaContext = nullptr;
-    if (owner) swan_runtime_release_memory(owner, header->quotaBytes);
+    if (context) {
+        const auto charge = static_cast<std::uint64_t>(
+            header->size + sizeof(ObjectHeader));
+        swan_runtime_release_memory(context, charge);
+    }
 }
 
 void detachQuotaRegistry(void* data) {
@@ -163,14 +164,17 @@ void detachQuotaRegistry(void* data) {
     std::lock_guard<std::mutex> lock(registry->mutex);
     ObjectHeader* header = registry->head;
     registry->head = nullptr;
+    SwanRuntimeContext* owner = registry->context;
+    registry->context = nullptr;
     while (header) {
         ObjectHeader* next = header->quotaNext;
         header->quotaPrevious = nullptr;
         header->quotaNext = nullptr;
-        header->quotaRegistered = false;
-        SwanRuntimeContext* owner = header->quotaContext;
-        header->quotaContext = nullptr;
-        if (owner) swan_runtime_release_memory(owner, header->quotaBytes);
+        if (owner) {
+            const auto charge = static_cast<std::uint64_t>(
+                header->size + sizeof(ObjectHeader));
+            swan_runtime_release_memory(owner, charge);
+        }
         header = next;
     }
 }
@@ -298,8 +302,6 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     auto* header = new (allocation) ObjectHeader{};
     header->size = size;
     header->destroy = destroy;
-    header->quotaContext = context;
-    header->quotaBytes = allocationCharge;
     header->quotaAllocationRegistry = std::move(quotaAllocationRegistry);
     if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->add(header);
     void* payload = static_cast<void*>(header + 1);
