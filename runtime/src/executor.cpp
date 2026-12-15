@@ -264,6 +264,7 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
     // explicit grain opts into parallel execution whenever it creates >1 chunk.
     const bool shouldStartWorkers =
         adaptiveGrain ? chunkCount >= executor->concurrency : chunkCount > 1;
+    std::size_t backgroundWorkers = 0;
 
     {
         std::lock_guard<std::mutex> lock(executor->stateMutex);
@@ -275,6 +276,10 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
             executor->stateChanged.notify_all();
             return 0;
         }
+        // Capture the stable pool size under the state lock. A concurrent
+        // first large submission may initialize the pool after a tiny call
+        // elects to run serially; that call must not race on vector growth.
+        backgroundWorkers = executor->workers.size();
     }
 
     bool callerRegistered = false;
@@ -306,7 +311,6 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
     group->userData = userData;
     group->grain = grain;
 
-    const std::size_t backgroundWorkers = executor->workers.size();
     {
         // Pair queue publication with the condition-variable mutex so a
         // worker cannot miss the transition from an empty queue to nonempty.
