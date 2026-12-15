@@ -200,7 +200,7 @@ The first runtime executor API is now implemented:
 
 - `swan_runtime_executor_create` creates a bounded executor configuration; worker threads are started lazily on the first parallel operation. A zero worker count selects detected logical CPUs, capped at 256.
 - `swan_runtime_executor_parallel_for` is a synchronous structured parallel loop. The submitting thread participates, and background workers use per-worker deques with work stealing. Workers dynamically claim bounded index ranges, avoiding one queue allocation per loop iteration.
-- A zero grain selects an adaptive chunk size. Empty ranges are no-ops, invalid ranges fail, and range reservation is overflow-safe at the `uint64_t` boundary.
+- A zero grain selects an adaptive chunk size. Tiny adaptive ranges run on the submitting thread without starting a hardware-sized pool; larger ranges lazily start workers when the chunk count justifies it. Empty ranges are no-ops, invalid ranges fail, and range reservation is overflow-safe at the `uint64_t` boundary.
 - Passing a runtime context registers the caller and worker tasks, propagates the context to worker TLS, checks cancellation between chunks, and makes context teardown wait for active work.
 - Callback exceptions are contained at the C ABI and reported as a failed operation. Executor destruction waits for active calls; self-destruction from one of its callbacks is rejected to avoid deadlock.
 - Tests cover exactly-once index execution, deterministic reduction, observed parallel overlap, nested parallel loops, cancellation/context teardown, callback failure recovery, self-destruction rejection, single-worker mode, and automatic worker selection.
