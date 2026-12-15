@@ -202,6 +202,10 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
     context->failed.store(true, std::memory_order_release);
 }
 
+int32_t updateFrameLocationUnchecked(
+    SwanRuntimeContext* context, const char* fileName,
+    uint32_t line, uint32_t column);
+
 int32_t updateGeneratedFrameLocationUnchecked(
     SwanRuntimeContext* context, const char* fileName,
     uint32_t line, uint32_t column) {
