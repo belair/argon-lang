@@ -1126,6 +1126,27 @@ int main() {
     }
 
 
+    // Fresh owned aggregate construction can move directly into its final
+    // symbol-backed slot. CMM must transfer that initial ownership instead
+    // of emitting an unnecessary retain/release pair for the temporary.
+    {
+        const auto movedFreshArray = compiler.compile(
+            "fn makeArray() -> Array<Int>\n"
+            "    let values = [10, 20, 30]\n"
+            "    return values\n",
+            "cmm-fresh-array-transfer.swan");
+        assert(movedFreshArray.ok());
+        bool foundTransfer = false;
+        for (const auto& operation : movedFreshArray.cmmPlan.operations) {
+            if (operation.function == "makeArray" &&
+                operation.kind == swanc::cmm::InternalOperationKind::Transfer) {
+                foundTransfer = true;
+                break;
+            }
+        }
+        assert(foundTransfer);
+    }
+
     // A Load that is consumed in a later basic block is not eligible for the
     // same-block receiver-borrow optimization. Its lifetime crosses a CFG edge,
     // so CMM must retain the conservative owned classification.
