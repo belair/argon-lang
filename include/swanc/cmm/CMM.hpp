@@ -38,6 +38,8 @@ struct LocalFacts {
     bool borrowedEscape{false};
     // Source storage whose lifetime must cover every use of this borrowed alias.
     mir::LocalId borrowedOwner{mir::InvalidLocal};
+    mir::BlockId borrowedLastUseBlock{mir::InvalidBlock};
+    std::size_t borrowedLastUseStatement{static_cast<std::size_t>(-1)};
     std::vector<mir::BlockId> liveBlocks;
 };
 
