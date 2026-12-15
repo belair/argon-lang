@@ -677,6 +677,8 @@ int main() {
     assert(swan_runtime_generated_enter(
         generatedSafepointContext, "generated", "generated.swan", 1, 1));
     assert(swan_runtime_generated_safepoint(generatedSafepointContext));
+    assert(swan_runtime_generated_block_enter(
+        generatedSafepointContext, 3, "generated.swan", 2, 1));
     const int32_t debugCallsBeforeGenerated = debugCalls.load();
     swan_runtime_set_debugger_hook(
         generatedSafepointContext, debugHook, nullptr);
