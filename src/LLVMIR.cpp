@@ -424,8 +424,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    c, "swan.runtime.entry", fi, sourceEntryBlock);
   llvm::IRBuilder<> runtimeAllocaBuilder(
    &fi->getEntryBlock(), fi->getEntryBlock().begin());
-  auto* runtimePollIntervalSlot = runtimeAllocaBuilder.CreateAlloca(
-   i32RuntimeType, nullptr, "swan.runtime.poll.interval");
   auto* runtimePollCountdownSlot = runtimeAllocaBuilder.CreateAlloca(
    i32RuntimeType, nullptr, "swan.runtime.poll.countdown");
   auto* runtimePendingStepsSlot = runtimeAllocaBuilder.CreateAlloca(
@@ -488,7 +486,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   auto* runtimePollInterval = b.CreateCall(
    runtimeGeneratedPollIntervalFunction, {runtimeContext},
    "swan.runtime.poll.interval.value");
-  b.CreateStore(runtimePollInterval, runtimePollIntervalSlot);
   b.CreateStore(runtimePollInterval, runtimePollCountdownSlot);
   b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
                 runtimePendingStepsSlot);
@@ -837,7 +834,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    auto* nextPollInterval = b.CreateCall(
     runtimeGeneratedPollIntervalFunction, {runtimeContext},
     "swan.runtime.poll.next.interval");
-   b.CreateStore(nextPollInterval, runtimePollIntervalSlot);
    b.CreateStore(nextPollInterval, runtimePollCountdownSlot);
    b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
                  runtimePendingStepsSlot);
