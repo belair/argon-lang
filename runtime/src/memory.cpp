@@ -331,8 +331,12 @@ AllocationShard& allocationShard(void* object) noexcept {
     return allocationShards()[hash % AllocationShardCount];
 }
 std::atomic<std::uint64_t> liveBytes{0};
+std::atomic<std::uint64_t> liveHeaderBytes{0};
+std::atomic<std::uint64_t> liveManagedBytes{0};
 std::atomic<std::uint64_t> liveObjects{0};
 std::atomic<std::uint64_t> peakBytes{0};
+std::atomic<std::uint64_t> peakHeaderBytes{0};
+std::atomic<std::uint64_t> peakManagedBytes{0};
 std::atomic<std::uint64_t> peakObjects{0};
 std::atomic<std::uint64_t> allocationFailures{0};
 std::atomic<std::uint64_t> invalidReferenceOperations{0};
@@ -441,8 +445,17 @@ extern "C" void* __swan_allocate(std::uint64_t requestedSize, void (*destroy)(vo
     }
 
     const auto bytes = liveBytes.fetch_add(size, std::memory_order_relaxed) + size;
+    const auto headerBytes =
+        liveHeaderBytes.fetch_add(sizeof(ObjectHeader), std::memory_order_relaxed) +
+        sizeof(ObjectHeader);
+    const auto managedBytes =
+        liveManagedBytes.fetch_add(size + sizeof(ObjectHeader),
+                                   std::memory_order_relaxed) +
+        size + sizeof(ObjectHeader);
     const auto objects = liveObjects.fetch_add(1, std::memory_order_relaxed) + 1;
     updatePeak(peakBytes, bytes);
+    updatePeak(peakHeaderBytes, headerBytes);
+    updatePeak(peakManagedBytes, managedBytes);
     updatePeak(peakObjects, objects);
     if (taskEntered) swan_runtime_task_leave(context);
     return payload;
@@ -503,6 +516,9 @@ extern "C" void __swan_release(void* object) {
     }
 
     liveBytes.fetch_sub(header->size, std::memory_order_relaxed);
+    liveHeaderBytes.fetch_sub(sizeof(ObjectHeader), std::memory_order_relaxed);
+    liveManagedBytes.fetch_sub(header->size + sizeof(ObjectHeader),
+                               std::memory_order_relaxed);
     liveObjects.fetch_sub(1, std::memory_order_relaxed);
     if (header->destroy) header->destroy(object);
     if (header->quotaAllocationRegistry) header->quotaAllocationRegistry->release(header);
@@ -521,8 +537,30 @@ extern "C" void __swan_memory_stats(SwanMemoryStats* output) {
     output->reference_overflows = referenceOverflows.load(std::memory_order_relaxed);
 }
 
+extern "C" void __swan_memory_stats_v2(SwanMemoryStatsV2* output) {
+    if (!output) return;
+    output->version = 2;
+    output->struct_size = static_cast<std::uint32_t>(sizeof(SwanMemoryStatsV2));
+    output->live_payload_bytes = liveBytes.load(std::memory_order_relaxed);
+    output->live_header_bytes = liveHeaderBytes.load(std::memory_order_relaxed);
+    output->live_managed_bytes = liveManagedBytes.load(std::memory_order_relaxed);
+    output->peak_payload_bytes = peakBytes.load(std::memory_order_relaxed);
+    output->peak_header_bytes = peakHeaderBytes.load(std::memory_order_relaxed);
+    output->peak_managed_bytes = peakManagedBytes.load(std::memory_order_relaxed);
+    output->live_objects = liveObjects.load(std::memory_order_relaxed);
+    output->peak_objects = peakObjects.load(std::memory_order_relaxed);
+    output->allocation_failures = allocationFailures.load(std::memory_order_relaxed);
+    output->invalid_reference_operations =
+        invalidReferenceOperations.load(std::memory_order_relaxed);
+    output->reference_overflows = referenceOverflows.load(std::memory_order_relaxed);
+}
+
 extern "C" void __swan_memory_stats_reset_peak(void) {
     peakBytes.store(liveBytes.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    peakHeaderBytes.store(liveHeaderBytes.load(std::memory_order_relaxed),
+                          std::memory_order_relaxed);
+    peakManagedBytes.store(liveManagedBytes.load(std::memory_order_relaxed),
+                           std::memory_order_relaxed);
     peakObjects.store(liveObjects.load(std::memory_order_relaxed), std::memory_order_relaxed);
 }
 
