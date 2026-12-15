@@ -1,6 +1,7 @@
 #include "swan/runtime.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -56,6 +57,18 @@ thread_local const char* generatedLocationFilePointer = nullptr;
 thread_local char generatedLocationFile[160]{};
 thread_local uint32_t generatedLocationLine = 0;
 thread_local uint32_t generatedLocationColumn = 0;
+
+// Nested runtime operations on a generated task (allocations, channels,
+// callbacks) repeatedly acquire the same context task lifetime. Keep a small
+// allocation-free per-thread cache so nested entries do not revisit the global
+// context registry, context mutex, or thread-id map. The outermost entry still
+// performs the full lifetime registration used by destruction.
+struct TaskRegistrationCacheEntry {
+    SwanRuntimeContext* context{nullptr};
+    uint64_t generation{0};
+    uint32_t depth{0};
+};
+thread_local std::array<TaskRegistrationCacheEntry, 8> taskRegistrationCache{};
 
 
 
@@ -515,6 +528,29 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
 
 extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
     if (!context) return 0;
+
+    // A live outer registration pins this context until its matching leave.
+    // Nested operations therefore need only a bounded TLS depth update and an
+    // atomic cancellation check; no shared lock or hash-table access is needed.
+    TaskRegistrationCacheEntry* cached = nullptr;
+    TaskRegistrationCacheEntry* freeEntry = nullptr;
+    for (auto& entry : taskRegistrationCache) {
+        if (entry.context == context && entry.depth != 0) {
+            cached = &entry;
+            break;
+        }
+        if (!freeEntry && entry.depth == 0) freeEntry = &entry;
+    }
+    if (cached) {
+        if (cached->generation != context->generation ||
+            context->destroying.load(std::memory_order_acquire) ||
+            context->cancelled.load(std::memory_order_acquire) ||
+            cached->depth == std::numeric_limits<uint32_t>::max())
+            return 0;
+        ++cached->depth;
+        return 1;
+    }
+
     bool registered = false;
     {
         // Validate liveness while holding the registry lock, then acquire the
@@ -522,7 +558,8 @@ extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
         // is visible before teardown can mark the context as destroying.
         auto& registry = contextRegistry();
         std::lock_guard<std::mutex> registryLock(registry.mutex);
-        if (registry.live.find(context) == registry.live.end()) return 0;
+        const auto live = registry.live.find(context);
+        if (live == registry.live.end()) return 0;
         std::lock_guard<std::mutex> contextLock(context->mutex);
         if (context->destroying.load(std::memory_order_acquire) ||
             context->cancelled.load(std::memory_order_acquire) ||
@@ -534,8 +571,6 @@ extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
             ++context->activeTasks;
             registered = true;
         } catch (...) {
-            // Record the failure while both lifetime locks still protect the
-            // context; reporting after unlock could race final destruction.
             if (context->error.kind == SWAN_RUNTIME_ERROR_NONE) {
                 context->error = {};
                 context->error.kind = SWAN_RUNTIME_ERROR_HOST;
@@ -545,13 +580,25 @@ extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
                 context->failed.store(true, std::memory_order_release);
             }
         }
+        if (registered && freeEntry) {
+            freeEntry->context = context;
+            freeEntry->generation = live->second;
+            freeEntry->depth = 1;
+        }
     }
-    if (!registered) return 0;
-    return 1;
+    return registered ? 1 : 0;
 }
 
 extern "C" void swan_runtime_task_leave(SwanRuntimeContext* context) {
     if (!context) return;
+    for (auto& entry : taskRegistrationCache) {
+        if (entry.context != context || entry.depth == 0) continue;
+        if (--entry.depth != 0) return;
+        entry.context = nullptr;
+        entry.generation = 0;
+        break;
+    }
+    // Only the outermost leave releases the shared lifetime registration.
     std::lock_guard<std::mutex> lock(context->mutex);
     const auto found = context->activeTaskThreads.find(std::this_thread::get_id());
     if (found == context->activeTaskThreads.end() || found->second == 0) return;
