@@ -3,7 +3,7 @@ name: Seven-language performance benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [benchmarks/eight-language-suite]
+    branches: [benchmarks/eight-language-suite, benchmarks/eight-language-sorting-work]
     paths:
       - "benchmarks/eight-language/**"
       - ".github/workflows/eight-language-benchmark.yml"
@@ -45,6 +45,9 @@ jobs:
           go version
           node --version
           python3 --version
+      - name: Generate pi benchmark input
+        working-directory: swan
+        run: python3 benchmarks/eight-language/generate_pi_digits.py --output benchmark-data/pi_digits_9m.txt
       - name: Run benchmark suite
         working-directory: swan
         run: |
