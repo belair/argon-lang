@@ -774,7 +774,7 @@ extern "C" int32_t swan_runtime_generated_block_enter(
     }
 
     if (context->config.max_steps)
-        return consumeStepsAfterCheck(context, currentSteps);
+        return currentSteps ? consumeStepsAfterCheck(context, currentSteps) : 1;
     addGeneratedSteps(context, currentSteps);
     return 1;
 }
