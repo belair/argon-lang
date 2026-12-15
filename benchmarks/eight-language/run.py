@@ -69,6 +69,14 @@ def measured_run(command, timeout):
     try:
         import psutil
         process = psutil.Process(proc.pid)
+        try:
+            initial_rss = process.memory_info().rss
+            for child in process.children(recursive=True):
+                try: initial_rss += child.memory_info().rss
+                except psutil.Error: pass
+            rss.append(initial_rss / (1024 * 1024))
+        except psutil.Error:
+            pass
         def sample():
             while not stop.is_set():
                 try:
