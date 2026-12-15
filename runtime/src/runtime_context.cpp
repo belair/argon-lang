@@ -706,6 +706,33 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
 }
 
 namespace {
+int32_t checkGeneratedAtLocation(SwanRuntimeContext* context,
+                                 const char* fileName,
+                                 uint32_t line, uint32_t column) {
+    if (!context || context->failed.load(std::memory_order_acquire)) return 0;
+    if (context->cancelled.load(std::memory_order_acquire)) {
+        if (!updateGeneratedFrameLocationUnchecked(context, fileName, line, column))
+            return 0;
+        setError(context, SWAN_RUNTIME_ERROR_CANCELLED, "Execution cancelled", 0, 0);
+        return 0;
+    }
+    if (context->config.timeout_ns) {
+        const uint64_t currentTime = context->now();
+        if (currentTime >= context->startedAt &&
+            currentTime - context->startedAt >= context->config.timeout_ns) {
+            if (!updateGeneratedFrameLocationUnchecked(context, fileName, line, column))
+                return 0;
+            context->cancelled.store(true, std::memory_order_release);
+            setError(context, SWAN_RUNTIME_ERROR_TIMEOUT,
+                     "Execution deadline exceeded", 0, 0);
+            return 0;
+        }
+    }
+    return 1;
+}
+}
+
+namespace {
 int32_t consumeStepsAfterCheck(SwanRuntimeContext* context, uint64_t amount) {
     if (!context->config.max_steps) {
         // The unlimited case still contributes to runtime metrics, but does
@@ -776,17 +803,21 @@ extern "C" int32_t swan_runtime_generated_block_poll(
 
     // Completed blocks have already executed, so account for them even if
     // this poll observes cancellation or a timeout. The current block is
-    // charged only after the poll succeeds. The common success path combines
-    // both counters into one atomic update.
-    if (!updateGeneratedFrameLocationUnchecked(
-            context, fileName, line, column)) {
+    // charged only after the poll succeeds. Normal execution checks status
+    // without taking the frame mutex; source metadata is updated only when an
+    // error needs a precise location. Debugger/pause safepoints still publish
+    // the location before entering host debugger code.
+    const bool slowSafepoint =
+        context->slowSafepoint.load(std::memory_order_acquire);
+    if (slowSafepoint &&
+        !updateGeneratedFrameLocationUnchecked(context, fileName, line, column)) {
         addGeneratedSteps(context, completedSteps);
         return 0;
     }
 
-    const bool accepted = context->slowSafepoint.load(std::memory_order_acquire)
+    const bool accepted = slowSafepoint
         ? swan_runtime_safepoint(context) != 0
-        : swan_runtime_check(context) != 0;
+        : checkGeneratedAtLocation(context, fileName, line, column) != 0;
     if (!accepted) {
         addGeneratedSteps(context, completedSteps);
         return 0;
