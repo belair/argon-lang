@@ -1658,16 +1658,28 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
    case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
    case ir::Terminator::Kind::Return: {
-    // A nested call can fail on its final instruction. Poll once more before
-    // returning so the caller cannot accidentally publish a success value.
-    auto* returnGuard = b.CreateCall(
-     runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.return.guard");
+    // Flush completed blocks and perform the final runtime poll before a
+    // value can escape to the caller.
+    llvm::Value* returnSourceFile = f.sourceFile.empty()
+     ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
+     : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
+        f.sourceFile, "swan.runtime.return.file"));
+    auto* completedReturnSteps = b.CreateLoad(
+     i64Type, runtimePendingStepsSlot, "swan.runtime.return.steps");
+    auto* returnGuard = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
+     runtimeContext, completedReturnSteps,
+     llvm::ConstantInt::get(i64Type, 0), returnSourceFile,
+     llvm::ConstantInt::get(i32RuntimeType, t.location.line),
+     llvm::ConstantInt::get(i32RuntimeType, t.location.column)
+    }, "swan.runtime.return.guard");
     auto* returnAccepted = b.CreateICmpNE(
      returnGuard, llvm::ConstantInt::get(i32RuntimeType, 0));
     auto* returnBlock = llvm::BasicBlock::Create(
      c, bb.name + ".runtime.return", fi);
     b.CreateCondBr(returnAccepted, returnBlock, runtimeFailureBlock);
     b.SetInsertPoint(returnBlock);
+    b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
+                  runtimePendingStepsSlot);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
@@ -1689,11 +1701,32 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     } else fail(r.diagnostics, "Undefined return value", t.location);
     break;
    }
-   case ir::Terminator::Kind::Unreachable:
+   case ir::Terminator::Kind::Unreachable: {
+    auto* completedUnreachableSteps = b.CreateLoad(
+     i64Type, runtimePendingStepsSlot, "swan.runtime.unreachable.steps");
+    llvm::Value* unreachableSourceFile = f.sourceFile.empty()
+     ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
+     : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
+        f.sourceFile, "swan.runtime.unreachable.file"));
+    auto* unreachableGuard = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
+     runtimeContext, completedUnreachableSteps,
+     llvm::ConstantInt::get(i64Type, 0), unreachableSourceFile,
+     llvm::ConstantInt::get(i32RuntimeType, t.location.line),
+     llvm::ConstantInt::get(i32RuntimeType, t.location.column)
+    }, "swan.runtime.unreachable.guard");
+    auto* unreachableAccepted = b.CreateICmpNE(
+     unreachableGuard, llvm::ConstantInt::get(i32RuntimeType, 0));
+    auto* unreachableBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.unreachable", fi);
+    b.CreateCondBr(unreachableAccepted, unreachableBlock,
+                   runtimeFailureBlock);
+    b.SetInsertPoint(unreachableBlock);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
-    b.CreateUnreachable();break;
+    b.CreateUnreachable();
+    break;
+   }
    case ir::Terminator::Kind::None:fail(r.diagnostics,"Unterminated block '"+bb.name+"'");break;
    }
   }
