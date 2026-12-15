@@ -1203,9 +1203,8 @@ int main() {
         assert(foundTransfer);
     }
 
-    // A Load that is consumed in a later basic block is not eligible for the
-    // same-block receiver-borrow optimization. Its lifetime crosses a CFG edge,
-    // so CMM must retain the conservative owned classification.
+    // A Load may borrow across a straight-line CFG chain when every use is
+    // a supported receiver operation and its backing storage is not invalidated.
     {
         swanc::mir::Module module;
         swanc::mir::Function function;
@@ -1248,8 +1247,78 @@ int main() {
         assert(analysis.functions.size() == 1);
         assert(analysis.functions.front().locals.size() == 4);
         assert(analysis.functions.front().locals[1].ownership ==
+               swanc::cmm::OwnershipKind::Borrowed);
+        assert(!analysis.functions.front().locals[1].needsDrop);
+        assert(analysis.functions.front().locals[1].borrowedOwner == 1);
+        assert(analysis.functions.front().locals[1].borrowedLastUseBlock == 2);
+        assert(analysis.functions.front().locals[1].borrowedLastUseStatement == 0);
+    }
+
+    // A branch is not a straight-line chain: the proof must conservatively
+    // retain ownership rather than assuming one path's last use covers all.
+    {
+        swanc::mir::Module module;
+        swanc::mir::Function function;
+        function.name = "branchedBorrow";
+        function.nextLocal = 6;
+        function.locals = {
+            {1, "owner", {swanc::ir::TypeKind::Array, "Array<Int>"}, false,
+             false, swanc::ir::InvalidSymbol, true, swanc::ir::Opcode::ArrayConstruct},
+            {2, "alias", {swanc::ir::TypeKind::Array, "Array<Int>"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Load},
+            {3, "element", {swanc::ir::TypeKind::Int, "Int"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::GetIndex},
+            {4, "condition", {swanc::ir::TypeKind::Bool, "Bool"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Constant},
+            {5, "other", {swanc::ir::TypeKind::Int, "Int"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Constant}
+        };
+        swanc::mir::BasicBlock entry;
+        entry.id = 1;
+        entry.name = "entry";
+        entry.statements.push_back({
+            swanc::mir::StatementKind::Assign, 2, swanc::ir::Opcode::Load,
+            {1}, {swanc::ir::TypeKind::Array, "Array<Int>"}
+        });
+        entry.statements.push_back({
+            swanc::mir::StatementKind::Assign, 4, swanc::ir::Opcode::Constant,
+            {}, {swanc::ir::TypeKind::Bool, "Bool"}
+        });
+        entry.terminator.kind = swanc::mir::TerminatorKind::Switch;
+        entry.terminator.condition = 4;
+        entry.terminator.target = 2;
+        entry.terminator.otherwise = 3;
+
+        swanc::mir::BasicBlock receiver;
+        receiver.id = 2;
+        receiver.name = "receiver";
+        receiver.statements.push_back({
+            swanc::mir::StatementKind::Assign, 3, swanc::ir::Opcode::GetIndex,
+            {2, 5}, {swanc::ir::TypeKind::Int, "Int"}
+        });
+        receiver.terminator.kind = swanc::mir::TerminatorKind::Return;
+        receiver.terminator.returnValue = 3;
+
+        swanc::mir::BasicBlock alternate;
+        alternate.id = 3;
+        alternate.name = "alternate";
+        alternate.statements.push_back({
+            swanc::mir::StatementKind::Assign, 5, swanc::ir::Opcode::Constant,
+            {}, {swanc::ir::TypeKind::Int, "Int"}
+        });
+        alternate.terminator.kind = swanc::mir::TerminatorKind::Return;
+        alternate.terminator.returnValue = 5;
+
+        function.blocks = {entry, receiver, alternate};
+        module.functions.push_back(function);
+        swanc::cmm::AnalysisResult analysis;
+        swanc::cmm::OwnershipAnalysis::run(module, analysis);
+        assert(analysis.functions.size() == 1);
+        assert(analysis.functions.front().locals[1].ownership ==
                swanc::cmm::OwnershipKind::Owned);
         assert(analysis.functions.front().locals[1].needsDrop);
+        assert(analysis.functions.front().locals[1].borrowedOwner ==
+               swanc::mir::InvalidLocal);
     }
 
     return 0;
