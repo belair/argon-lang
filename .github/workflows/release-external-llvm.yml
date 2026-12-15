@@ -180,6 +180,16 @@ jobs:
           Add-Content $env:GITHUB_ENV "SWAN_XML2_DIR=$xmlRoot/share/libxml2"
           Add-Content $env:GITHUB_ENV "SWAN_VCPKG_ROOT=$vcpkgRoot"
 
+      - name: Save Windows LLVM and vcpkg dependency cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            llvm-sdk
+            vcpkg/installed
+            vcpkg-binary-cache
+          key: swan-windows-deps-aef33c91d5785e64599d36ba8f63a54d7031e817ceb597081248325a9f8e0902-vcpkg-2025.10.17-v3
+
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
