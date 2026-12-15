@@ -1,6 +1,7 @@
 #include "swan/runtime.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <chrono>
@@ -39,7 +40,14 @@ struct ExecutorWorker {
     std::thread thread;
 };
 
-thread_local const void* activeExecutorCallback = nullptr;
+thread_local std::array<const void*, 64> activeExecutorCallbacks{};
+thread_local std::size_t activeExecutorDepth = 0;
+
+bool executorActiveOnCurrentThread(const void* executor) noexcept {
+    for (std::size_t i = 0; i < activeExecutorDepth; ++i)
+        if (activeExecutorCallbacks[i] == executor) return true;
+    return false;
+}
 
 } // namespace
 
@@ -118,8 +126,15 @@ void runGroup(const std::shared_ptr<ParallelGroup>& group,
         previousContext = swan_runtime_set_current(group->context);
     }
 
-    const void* previousExecutor = activeExecutorCallback;
-    activeExecutorCallback = executor;
+    if (activeExecutorDepth == activeExecutorCallbacks.size()) {
+        group->failed.store(true, std::memory_order_release);
+        if (taskRegistered) {
+            swan_runtime_set_current(previousContext);
+            swan_runtime_task_leave(group->context);
+        }
+        return;
+    }
+    activeExecutorCallbacks[activeExecutorDepth++] = executor;
     try {
         while (!group->failed.load(std::memory_order_acquire)) {
             if (group->context && !swan_runtime_check(group->context)) {
@@ -140,7 +155,7 @@ void runGroup(const std::shared_ptr<ParallelGroup>& group,
             swan_runtime_set_error(group->context, SWAN_RUNTIME_ERROR_HOST,
                                    "Parallel callback threw an exception", 0, 0);
     }
-    activeExecutorCallback = previousExecutor;
+    activeExecutorCallbacks[--activeExecutorDepth] = nullptr;
 
     if (taskRegistered) {
         swan_runtime_set_current(previousContext);
@@ -332,7 +347,7 @@ extern "C" std::int32_t swan_runtime_executor_destroy(
     if (!executor) return 1;
     // Destruction from a callback would wait for the call that is executing
     // that callback. Reject it instead of deadlocking the worker pool.
-    if (activeExecutorCallback == executor) return 0;
+    if (executorActiveOnCurrentThread(executor)) return 0;
 
     {
         std::unique_lock<std::mutex> lock(executor->stateMutex);
