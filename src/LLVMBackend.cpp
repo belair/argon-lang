@@ -214,7 +214,9 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             llvm::Metadata* loopOperands[] = {nullptr, unrollHint};
             auto* loopId = llvm::MDNode::getDistinct(*result.context, loopOperands);
             loopId->replaceOperandWith(0, loopId);
-            for (auto* latch : loop->getLoopLatches())
+            llvm::SmallVector<llvm::BasicBlock*, 4> latches;
+            loop->getLoopLatches(latches);
+            for (auto* latch : latches)
                 latch->getTerminator()->setMetadata(llvm::LLVMContext::MD_loop, loopId);
         }
     }
