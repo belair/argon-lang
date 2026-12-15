@@ -1133,6 +1133,7 @@ int main() {
         swanc::mir::Module module;
         swanc::mir::Function function;
         function.name = "crossBlockBorrow";
+        function.nextLocal = 5;
         function.locals = {
             {1, "owner", {swanc::ir::TypeKind::Array, "Array<Int>"}, false,
              false, swanc::ir::InvalidSymbol, true, swanc::ir::Opcode::ArrayConstruct},
