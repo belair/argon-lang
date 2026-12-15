@@ -4,7 +4,7 @@ This suite compares Swan, C, C++, Rust, JavaScript, Python and Go on one GitHub-
 
 ## Implemented workloads
 
-1. **Array-style indexed arithmetic:** 10,000,000 deterministic index-derived arithmetic updates. This is an arithmetic/index-pattern workload, not a heap-array allocation benchmark.
+1. **Indexed array reads:** each language initializes the same 256-element integer array and performs 10,000,000 indexed reads using the same deterministic index sequence.
 2. **Nested-loop arithmetic:** 1,000 × 1,000 × 1,000 inner operations with a checked checksum.
 3. **Integer counting:** count from 1 through 1,000,000,000 and calculate the checked sum.
 
