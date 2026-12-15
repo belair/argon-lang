@@ -439,6 +439,16 @@ void DestructionPlanner::run(const mir::Module& module, Plan& plan) {
         // with replacement-release uses included so their source values cannot
         // be destroyed or have their frame slots reused before the release.
         std::unordered_map<mir::BlockId, LiveSet> blockUse, blockDef, liveIn, liveOut;
+        auto borrowedOwnerFor = [&](mir::LocalId local) {
+            const auto* item = localFacts(facts, local);
+            return item ? item->borrowedOwner : mir::InvalidLocal;
+        };
+        auto addBorrowDependency = [&](LiveSet& live, mir::LocalId local) {
+            if (!local) return;
+            live.insert(local);
+            const auto owner = borrowedOwnerFor(local);
+            if (owner) live.insert(owner);
+        };
         for (const auto& block : function.blocks) {
             if (!reachableBlocks.count(block.id)) continue;
             LiveSet defined;
@@ -454,9 +464,13 @@ void DestructionPlanner::run(const mir::Module& module, Plan& plan) {
                 }
                 if (index == block.statements.size()) break;
                 const auto& statement = block.statements[index];
-                for (mir::LocalId operand : statement.operands)
-                    if (operand && !defined.count(operand))
-                        blockUse[block.id].insert(operand);
+                for (mir::LocalId operand : statement.operands) {
+                    if (!operand || defined.count(operand)) continue;
+                    blockUse[block.id].insert(operand);
+                    const auto owner = borrowedOwnerFor(operand);
+                    if (owner && !defined.count(owner))
+                        blockUse[block.id].insert(owner);
+                }
                 if (statement.kind == mir::StatementKind::Assign &&
                     statement.destination) {
                     defined.insert(statement.destination);
@@ -464,16 +478,25 @@ void DestructionPlanner::run(const mir::Module& module, Plan& plan) {
                 }
             }
             if (block.terminator.condition &&
-                !defined.count(block.terminator.condition))
+                !defined.count(block.terminator.condition)) {
                 blockUse[block.id].insert(block.terminator.condition);
+                const auto owner = borrowedOwnerFor(block.terminator.condition);
+                if (owner && !defined.count(owner)) blockUse[block.id].insert(owner);
+            }
             if (block.terminator.returnValue &&
-                !defined.count(block.terminator.returnValue))
+                !defined.count(block.terminator.returnValue)) {
                 blockUse[block.id].insert(block.terminator.returnValue);
+                const auto owner = borrowedOwnerFor(block.terminator.returnValue);
+                if (owner && !defined.count(owner)) blockUse[block.id].insert(owner);
+            }
             if (block.terminator.callDestination)
                 blockDef[block.id].insert(block.terminator.callDestination);
-            for (mir::LocalId argument : block.terminator.callArguments)
-                if (argument && !defined.count(argument))
-                    blockUse[block.id].insert(argument);
+            for (mir::LocalId argument : block.terminator.callArguments) {
+                if (!argument || defined.count(argument)) continue;
+                blockUse[block.id].insert(argument);
+                const auto owner = borrowedOwnerFor(argument);
+                if (owner && !defined.count(owner)) blockUse[block.id].insert(owner);
+            }
         }
 
         auto appendLiveSuccessors = [](const mir::BasicBlock& block,
@@ -610,9 +633,12 @@ void DestructionPlanner::run(const mir::Module& module, Plan& plan) {
         for (const auto& block : function.blocks) {
             if (!reachableBlocks.count(block.id)) continue;
             auto live = liveOut[block.id];
-            if (block.terminator.condition) live.insert(block.terminator.condition);
-            if (block.terminator.returnValue) live.insert(block.terminator.returnValue);
-            for (auto argument : block.terminator.callArguments) live.insert(argument);
+            if (block.terminator.condition)
+                addBorrowDependency(live, block.terminator.condition);
+            if (block.terminator.returnValue)
+                addBorrowDependency(live, block.terminator.returnValue);
+            for (auto argument : block.terminator.callArguments)
+                addBorrowDependency(live, argument);
             const mir::LocalId transferred = block.terminator.kind == mir::TerminatorKind::Return
                 ? block.terminator.returnValue : mir::InvalidLocal;
 
@@ -665,7 +691,7 @@ void DestructionPlanner::run(const mir::Module& module, Plan& plan) {
                             }
                         }
                     }
-                    live.insert(operand);
+                    addBorrowDependency(live, operand);
                 }
             }
 
