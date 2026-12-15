@@ -42,6 +42,8 @@ int main() {
     assert(allocatedV3.allocator_reserved_bytes >=
            allocatedV3.managed.live_managed_bytes);
     assert(allocatedV3.allocator_cached_bytes == 0);
+    assert(allocatedV3.allocator_peak_reserved_bytes >=
+           allocatedV3.allocator_reserved_bytes);
 
     __swan_retain(object);
     __swan_release(object);
@@ -52,6 +54,8 @@ int main() {
     __swan_memory_stats_v3(&cachedV3);
     assert(cachedV3.managed.live_managed_bytes == 0);
     assert(cachedV3.allocator_cached_bytes > 0);
+    assert(cachedV3.allocator_peak_cached_bytes >=
+           cachedV3.allocator_cached_bytes);
     const auto reservedBeforeReuse = cachedV3.allocator_reserved_bytes;
     const auto cachedBeforeReuse = cachedV3.allocator_cached_bytes;
     void* reused = __swan_allocate(sizeof(std::size_t), nullptr);
@@ -145,6 +149,10 @@ int main() {
     __swan_memory_stats_v3(&afterV3);
     assert(afterV3.allocator_cached_bytes <= afterV3.allocator_reserved_bytes);
     assert(afterV3.allocator_reserved_bytes == afterV3.allocator_cached_bytes);
+    assert(afterV3.allocator_peak_reserved_bytes >=
+           afterV3.allocator_reserved_bytes);
+    assert(afterV3.allocator_peak_cached_bytes >=
+           afterV3.allocator_cached_bytes);
     assert(after.peak_objects >= 1);
     assert(after.peak_bytes >= 1);
     assert(after.allocation_failures == 0);
