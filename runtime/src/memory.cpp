@@ -653,6 +653,17 @@ extern "C" void __swan_memory_stats_v2(SwanMemoryStatsV2* output) {
     output->reference_overflows = referenceOverflows.load(std::memory_order_relaxed);
 }
 
+extern "C" void __swan_memory_stats_v3(SwanMemoryStatsV3* output) {
+    if (!output) return;
+    output->version = 3;
+    output->struct_size = static_cast<std::uint32_t>(sizeof(SwanMemoryStatsV3));
+    __swan_memory_stats_v2(&output->managed);
+    output->allocator_reserved_bytes =
+        allocatorReservedBytes.load(std::memory_order_relaxed);
+    output->allocator_cached_bytes =
+        allocatorCachedBytes.load(std::memory_order_relaxed);
+}
+
 extern "C" void __swan_memory_stats_reset_peak(void) {
     peakBytes.store(liveBytes.load(std::memory_order_relaxed), std::memory_order_relaxed);
     peakHeaderBytes.store(liveHeaderBytes.load(std::memory_order_relaxed),
