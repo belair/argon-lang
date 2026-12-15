@@ -8,6 +8,7 @@ on:
       - "benchmarks/eight-language/**"
       - "src/LLVMIR.cpp"
       - "runtime/src/runtime_context.cpp"
+      - "tests/runtime_context_tests.cpp"
       - ".github/workflows/eight-language-benchmark.yml"
 
 permissions:
