@@ -221,7 +221,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  auto* runtimeGeneratedPollIntervalFunction = runtimeFunction(
   "swan_runtime_generated_poll_interval", i32RuntimeType, {bytePointerType}, {});
  auto* runtimeGeneratedBlockEnterFunction = runtimeFunction(
-  "swan_runtime_generated_block_enter", i32RuntimeType, generatedBlockParameters, {});
+  "swan_runtime_generated_block_poll", i32RuntimeType, generatedBlockParameters, {});
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedPollIntervalFunction ||
