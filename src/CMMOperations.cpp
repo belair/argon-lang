@@ -691,6 +691,20 @@ void DestructionPlanner::run(const mir::Module& module, Plan& plan) {
                             }
                         }
                     }
+                    const auto borrowedOwner = borrowedOwnerFor(operand);
+                    if (borrowedOwner && !liveAfter.count(borrowedOwner)) {
+                        auto* ownerFacts = localFacts(facts, borrowedOwner);
+                        const auto* ownerDeclaration = function.local(borrowedOwner);
+                        if (ownerFacts && ownerDeclaration &&
+                            ownerFacts->ownership == OwnershipKind::Owned &&
+                            ownerDeclaration->storageAddress &&
+                            ownerFacts->storage == StorageKind::Heap &&
+                            ownerFacts->escape == EscapeKind::UnknownCall) {
+                            addOperation(plan, function, block.id, index + 1,
+                                         borrowedOwner, InternalOperationKind::Release,
+                                         statement.sourceIndex + 1);
+                        }
+                    }
                     addBorrowDependency(live, operand);
                 }
             }
@@ -792,6 +806,9 @@ void LifetimeBoundaryPlanner::run(const mir::Module& module, Plan& plan) {
                 }
                 for (auto operand : statement.operands) {
                     if (!liveAfter.count(operand)) endStorage(operand);
+                    const auto borrowedOwner = borrowedOwnerFor(operand);
+                    if (borrowedOwner && !liveAfter.count(borrowedOwner))
+                        endStorage(borrowedOwner);
                     addBorrowDependency(live, operand);
                 }
             }
