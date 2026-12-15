@@ -137,7 +137,7 @@ Expose separate counters for:
 - peak values for each category;
 - process peak RSS as an external process metric.
 
-Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while context quota reservation includes the object header. The additive `SwanMemoryStatsV2` / `__swan_memory_stats_v2` API reports live and peak payload bytes, header bytes, and combined managed-allocation bytes, alongside object and error counters. `SwanMemoryStatsV3` / `__swan_memory_stats_v3` adds allocator block-capacity bytes reserved from malloc and the subset currently retained in thread-local caches. Those allocator counters exclude malloc's own metadata, external fragmentation, unrelated runtime metadata, and process RSS. Version and structure-size fields let callers validate each returned layout. The legacy stats structure and semantics remain unchanged.
+Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while context quota reservation includes the object header. The additive `SwanMemoryStatsV2` / `__swan_memory_stats_v2` API reports live and peak payload bytes, header bytes, and combined managed-allocation bytes, alongside object and error counters. `SwanMemoryStatsV3` / `__swan_memory_stats_v3` adds current and peak allocator block-capacity bytes reserved from malloc, plus current and peak bytes retained in thread-local caches. Those allocator counters exclude malloc's own metadata, external fragmentation, unrelated runtime metadata, and process RSS. Version and structure-size fields let callers validate each returned layout. The legacy stats structure and semantics remain unchanged.
 
 ## Required safety invariants
 
