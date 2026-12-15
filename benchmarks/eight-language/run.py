@@ -19,7 +19,7 @@ LANGS = {
     "Python": ("python", ".py"),
     "Go": ("go", ".go"),
 }
-WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion")
+WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion", "pi_chunk_sort")
 COMPILE = {
     "Swan": lambda src, exe: [os.environ["SWANC"], "-O3", str(src), "-o", str(exe)],
     "C": lambda src, exe: ["clang", "-O3", "-march=native", str(src), "-o", str(exe)],
@@ -40,8 +40,9 @@ def timed_compile(command):
         raise RuntimeError((p.stdout + p.stderr)[-5000:])
     return elapsed
 
-def measured_run(command, timeout):
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def measured_run(command, timeout, stdin_path=None):
+    input_handle = open(stdin_path, "rb") if stdin_path else None
+    proc = subprocess.Popen(command, stdin=input_handle, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     rss, stop = [], threading.Event()
     try:
         import psutil
@@ -69,6 +70,7 @@ def measured_run(command, timeout):
     finally:
         stop.set()
         if thread: thread.join(timeout=1)
+        if input_handle: input_handle.close()
     elapsed = time.perf_counter() - start
     if proc.returncode:
         raise RuntimeError((stdout + stderr)[-5000:])
@@ -110,7 +112,8 @@ def main():
                     command = RUN[language](source, executable)
                 samples = []
                 for _ in range(args.repetitions):
-                    samples.append(measured_run(command, args.timeout))
+                    input_path = (root.parent.parent / "benchmark-data" / "pi_digits_9m.txt") if workload == "pi_chunk_sort" else None
+                    samples.append(measured_run(command, args.timeout, input_path))
                 observed = {sample[3] for sample in samples}
                 if len(observed) != 1:
                     raise RuntimeError(f"non-deterministic checksum across repetitions: {sorted(observed)}")
@@ -168,7 +171,7 @@ def main():
         report += [f"- **{f['workload']} / {f['language']}**: {f['error']}" for f in failures]
         report.append("")
     payload = {
-        "suite": "swan-seven-language-v1",
+        "suite": "swan-seven-language-v2",
         "host": {"platform": platform.platform(), "machine": platform.machine(), "processor": platform.processor(), "python": sys.version, "cpu_count": os.cpu_count()},
         "languages": list(LANGS), "workloads": list(WORKLOADS), "repetitions": args.repetitions,
         "results": rows, "failures": failures,
