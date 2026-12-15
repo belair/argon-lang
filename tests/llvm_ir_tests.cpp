@@ -297,6 +297,7 @@ int main() {
 
     ir::Function builtinMain;
     builtinMain.name = "main";
+    builtinMain.sourceFile = "builtin.swan";
     builtinMain.returnType = {ir::TypeKind::Void, "void"};
     ir::BasicBlock builtinEntry;
     builtinEntry.id = 1;
@@ -324,6 +325,8 @@ int main() {
     panicCall.location.column = 8;
     builtinEntry.instructions.push_back(panicCall);
     builtinEntry.terminator.kind = ir::Terminator::Kind::Return;
+    builtinEntry.terminator.location.line = 12;
+    builtinEntry.terminator.location.column = 8;
     builtinMain.blocks.push_back(builtinEntry);
     builtinSource.functions.push_back(builtinMain);
 
@@ -348,23 +351,25 @@ int main() {
         }
     }
     assert(sawSourceAwarePanicCall);
-    auto* updateLocationFunction =
-        builtinGenerated.module->getFunction("swan_runtime_generated_update_frame_location");
-    assert(updateLocationFunction && updateLocationFunction->arg_size() == 4);
-    bool sawInstructionSourceLocation = false;
+    auto* blockGuardFunction =
+        builtinGenerated.module->getFunction("swan_runtime_generated_block_enter");
+    assert(blockGuardFunction && blockGuardFunction->arg_size() == 6);
+    bool sawReturnSourceLocation = false;
     for (const auto& block : *builtinGenerated.module->getFunction("main")) {
         for (const auto& instruction : block) {
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
-            if (!call || call->getCalledFunction() != updateLocationFunction ||
-                call->arg_size() != 4) continue;
-            const auto* line = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(2));
-            const auto* column = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(3));
-            if (line && column && line->getZExtValue() == 12 &&
+            if (!call || call->getCalledFunction() != blockGuardFunction ||
+                call->arg_size() != 6) continue;
+            const auto* line = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(4));
+            const auto* column = llvm::dyn_cast<llvm::ConstantInt>(call->getArgOperand(5));
+            const bool hasFile = !llvm::isa<llvm::ConstantPointerNull>(
+                call->getArgOperand(3));
+            if (hasFile && line && column && line->getZExtValue() == 12 &&
                 column->getZExtValue() == 8)
-                sawInstructionSourceLocation = true;
+                sawReturnSourceLocation = true;
         }
     }
-    assert(sawInstructionSourceLocation);
+    assert(sawReturnSourceLocation);
     assert(builtinGenerated.module->getFunction("main")->getReturnType()->isIntegerTy(32));
     auto* builtinLoweredMain = builtinGenerated.module->getFunction("main");
     assert(builtinLoweredMain->getEntryBlock().getName() == "swan.runtime.entry");
