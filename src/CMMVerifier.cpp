@@ -71,13 +71,14 @@ std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& 
                        mir::InvalidBlock, local.id);
             if (item.borrowedOwner != mir::InvalidLocal) {
                 const auto* owner = function.local(item.borrowedOwner);
-                if (item.ownership != OwnershipKind::Borrowed || !owner ||
-                    !owner->storageAddress) {
+                if (item.ownership != OwnershipKind::Borrowed || item.needsDrop ||
+                    local.originOpcode != ir::Opcode::Load || !owner ||
+                    owner->id == local.id || !owner->storageAddress) {
                     report("borrowed alias has no valid symbol-backed owner",
                            function.name, mir::InvalidBlock, local.id);
                 }
                 const auto* lastUseBlock = function.block(item.borrowedLastUseBlock);
-                if (!lastUseBlock ||
+                if (!lastUseBlock || !reachable.count(item.borrowedLastUseBlock) ||
                     item.borrowedLastUseStatement >= lastUseBlock->statements.size()) {
                     report("borrowed alias has no valid final-use position",
                            function.name, item.borrowedLastUseBlock, local.id);
