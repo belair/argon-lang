@@ -1,7 +1,7 @@
 from std import sort
 extern fn getchar_unlocked() -> int
 extern fn printf(format str, value int) -> int
-extern fn __swan_array_new(count Int, elementSize Int, retain Pointer, release Pointer) -> Array<Int>
+extern fn __swan_array_new(count Int, elementSize Int, retain optional, release optional) -> Array<Int>
 fn main() -> int
     var values Array<Int> = __swan_array_new(1000000, 8, null, null)
     var index int = 0

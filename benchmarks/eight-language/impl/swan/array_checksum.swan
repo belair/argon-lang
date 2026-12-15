@@ -1,5 +1,5 @@
 extern fn printf(format str, value int) -> int
-extern fn __swan_array_new(count Int, elementSize Int, retain Pointer, release Pointer) -> Array<Int>
+extern fn __swan_array_new(count Int, elementSize Int, retain optional, release optional) -> Array<Int>
 fn main() -> int
     var values Array<Int> = __swan_array_new(256, 8, null, null)
     var i int = 0
