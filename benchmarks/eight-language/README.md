@@ -7,8 +7,9 @@ This suite compares Swan, C, C++, Rust, JavaScript, Python and Go on one GitHub-
 1. **Indexed array reads:** each language initializes the same 256-element integer array and performs 10,000,000 indexed reads using the same deterministic index sequence.
 2. **Nested-loop arithmetic:** 1,000 × 1,000 × 1,000 inner operations with a checked checksum.
 3. **Integer counting:** count from 1 through 1,000,000,000 and calculate the checked sum.
+4. **Pi chunk sorting:** generate the first 9,000,000 decimal digits of pi, group them into 1,000,000 consecutive 9-digit integers (preserving leading zeroes during parsing), and sort the integers in ascending order.
 
-Each language implements the same loop bounds, arithmetic and checksum. The harness rejects mismatched checksums and does not rank failed implementations. Large sorting workloads (including pi-derived chunks and repeated 2-million-element sorts) are not included yet: Swan's currently exposed source-level array API does not provide a practical dynamic-capacity constructor for those data sizes. They must not be represented by smaller or semantically different substitutes.
+Each language implements the same loop bounds, arithmetic and checksum. The harness rejects mismatched checksums and does not rank failed implementations. The pi workload is generated once per CI run with mpmath and passed as identical standard input to all seven implementations. Swan uses the runtime's managed dynamic-array allocator and its in-place heapsort; each other language uses its standard/native sort implementation. The repeated 2-million-element, five-distribution sort workload is being added separately and is not yet part of a complete suite.
 
 ## Metrics
 
