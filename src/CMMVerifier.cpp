@@ -129,6 +129,9 @@ std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& 
                     report("borrowed alias must have one Load from its recorded owner",
                            function.name, mir::InvalidBlock, local.id);
 
+                const ir::TypeKind borrowedKind =
+                    local.type.kind == ir::TypeKind::Unknown
+                        ? owner->type.kind : local.type.kind;
                 std::unordered_set<mir::BlockId> useBlocks;
                 std::unordered_map<mir::BlockId, std::size_t> lastUseByBlock;
                 for (const auto& candidate : function.blocks) {
@@ -145,13 +148,13 @@ std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& 
                                 continue;
                             }
                             const bool receiver = operand == 0 &&
-                                ((local.type.kind == ir::TypeKind::Array &&
+                                ((borrowedKind == ir::TypeKind::Array &&
                                   (statement.sourceOpcode == ir::Opcode::GetIndex ||
                                    statement.sourceOpcode == ir::Opcode::SetIndex)) ||
-                                 (local.type.kind == ir::TypeKind::Aggregate &&
+                                 (borrowedKind == ir::TypeKind::Aggregate &&
                                   (statement.sourceOpcode == ir::Opcode::GetMember ||
                                    statement.sourceOpcode == ir::Opcode::SetMember)) ||
-                                 (local.type.kind == ir::TypeKind::String &&
+                                 (borrowedKind == ir::TypeKind::String &&
                                   statement.sourceOpcode == ir::Opcode::GetIndex));
                             if (!receiver) {
                                 validBorrow = false;
