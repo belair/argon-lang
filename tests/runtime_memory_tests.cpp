@@ -112,6 +112,15 @@ int main() {
     }
     for (auto& worker : workers) worker.join();
 
+    // A final release may occur on a different thread than allocation. The
+    // freeing thread owns the cache entry and flushes it when that thread exits.
+    void* crossThreadFree = __swan_allocate(24, nullptr);
+    assert(crossThreadFree);
+    std::thread remoteFree([crossThreadFree] {
+        __swan_release(crossThreadFree);
+    });
+    remoteFree.join();
+
     // Allocation/release churn catches leaks and runaway live-byte accounting.
     __swan_memory_stats_reset_peak();
     for (int i = 0; i < 20000; ++i) {
