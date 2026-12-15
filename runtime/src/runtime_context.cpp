@@ -160,6 +160,10 @@ struct SwanRuntimeContext {
     std::atomic<uint64_t> randomState{0};
     uint64_t startedAt{0};
     mutable std::mutex mutex;
+    // Allocation registry traffic is independent of frames, errors, and pause
+    // coordination. Keep it off the main context mutex to reduce contention
+    // between allocator-heavy workers and runtime control operations.
+    mutable std::mutex allocationMutex;
     std::condition_variable pauseChanged;
     std::condition_variable safepointsDrained;
     uint64_t activeSafepoints{0};
@@ -380,7 +384,7 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     }
     std::unordered_set<void*> allocations;
     {
-        std::lock_guard<std::mutex> lock(context->mutex);
+        std::lock_guard<std::mutex> lock(context->allocationMutex);
         allocations.swap(context->allocations);
     }
     for (void* allocation : allocations) {
@@ -982,7 +986,7 @@ extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes)
             result = header + 1;
             bool registered = false;
             try {
-                std::lock_guard<std::mutex> lock(context->mutex);
+                std::lock_guard<std::mutex> lock(context->allocationMutex);
                 registered = context->allocations.insert(result).second;
             } catch (...) {
                 registered = false;
@@ -1008,7 +1012,7 @@ extern "C" void swan_runtime_free(SwanRuntimeContext* context, void* allocation)
     uint64_t bytes = 0;
     RuntimeAllocationHeader* header = nullptr;
     {
-        std::lock_guard<std::mutex> lock(context->mutex);
+        std::lock_guard<std::mutex> lock(context->allocationMutex);
         const auto found = context->allocations.find(allocation);
         owned = found != context->allocations.end();
         if (owned) {
