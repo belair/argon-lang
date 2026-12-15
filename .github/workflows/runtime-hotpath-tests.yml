@@ -1,0 +1,36 @@
+name: Runtime hot-path validation
+
+on:
+  push:
+    branches: [benchmarks/eight-language-suite]
+    paths:
+      - "runtime/src/runtime_context.cpp"
+      - "runtime/include/swan/runtime.h"
+      - "tests/runtime_context_tests.cpp"
+      - ".github/workflows/runtime-hotpath-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-context:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Swan
+        uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes clang cmake ninja-build llvm-dev lld
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Release
+      - name: Build runtime context tests
+        run: cmake --build build --target swan_runtime_context_tests --parallel 2
+      - name: Run runtime context tests
+        run: ctest --test-dir build -R '^swan_runtime_context_tests$' --output-on-failure
