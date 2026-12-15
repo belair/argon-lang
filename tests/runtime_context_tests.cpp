@@ -672,7 +672,7 @@ int main() {
 
     // Generated code batches ordinary polls and switches to per-block polling
     // when a debugger hook is active at function entry.
-    assert(swan_runtime_generated_poll_interval(nullptr) == 256);
+    assert(swan_runtime_generated_poll_interval(nullptr) == 1024);
     SwanRuntimeContext* generatedSafepointContext = swan_runtime_create(nullptr);
     assert(generatedSafepointContext);
     assert(swan_runtime_generated_enter(
@@ -682,7 +682,7 @@ int main() {
     assert(swan_runtime_generated_update_frame_location(
         generatedSafepointContext, "generated.swan", 2, 1));
     assert(swan_runtime_generated_safepoint(generatedSafepointContext));
-    assert(swan_runtime_generated_poll_interval(generatedSafepointContext) == 256);
+    assert(swan_runtime_generated_poll_interval(generatedSafepointContext) == 1024);
     assert(swan_runtime_generated_block_poll(
         generatedSafepointContext, 0, 3, "generated.swan", 2, 1));
     assert(swan_runtime_generated_enter(
@@ -737,7 +737,7 @@ int main() {
     assert(batchedCancelContext);
     assert(swan_runtime_generated_enter(
         batchedCancelContext, "batched", "batched.swan", 1, 1));
-    assert(swan_runtime_generated_poll_interval(batchedCancelContext) == 256);
+    assert(swan_runtime_generated_poll_interval(batchedCancelContext) == 1024);
     // Simulate 255 already-executed, unpolled IR steps arriving at a poll.
     swan_runtime_cancel(batchedCancelContext);
     assert(!swan_runtime_generated_block_poll(
