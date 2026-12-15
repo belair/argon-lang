@@ -48,6 +48,8 @@ typedef struct SwanMemoryStatsV3 {
     SwanMemoryStatsV2 managed;
     uint64_t allocator_reserved_bytes;
     uint64_t allocator_cached_bytes;
+    uint64_t allocator_peak_reserved_bytes;
+    uint64_t allocator_peak_cached_bytes;
 } SwanMemoryStatsV3;
 
 void __swan_memory_stats(SwanMemoryStats* output);
