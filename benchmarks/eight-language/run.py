@@ -115,7 +115,9 @@ def main():
     root = Path(__file__).resolve().parent
     out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
     os.environ["SWAN_BENCH_PI_FILE"] = str((out / "data" / "pi_chunks.bin").resolve())
+    print("[data] generating the 1,000,000 pi-derived chunks", flush=True)
     prepare_pi_chunks(Path(os.environ["SWAN_BENCH_PI_FILE"]))
+    print(f"[data] ready: {Path(os.environ['SWAN_BENCH_PI_FILE']).stat().st_size} bytes", flush=True)
     rows, failures, checksums = [], [], {}
     build = out / "build"; build.mkdir(exist_ok=True)
 
@@ -130,15 +132,20 @@ def main():
             compile_seconds = None
             try:
                 if language in COMPILE:
+                    print(f"[{workload}] {language}: compiling", flush=True)
                     compile_seconds = timed_compile(COMPILE[language](source, executable))
                     command = [str(executable)]
                 else:
                     command = RUN[language](source, executable)
-                samples = [measured_run(command, args.timeout) for _ in range(args.repetitions)]
+                samples = []
+                for repetition in range(args.repetitions):
+                    print(f"[{workload}] {language}: run {repetition + 1}/{args.repetitions}", flush=True)
+                    samples.append(measured_run(command, args.timeout))
                 observed = {sample[3] for sample in samples}
                 if len(observed) != 1:
                     raise RuntimeError(f"non-deterministic checksum across repetitions: {sorted(observed)}")
                 checksum = observed.pop()
+                print(f"[{workload}] {language}: checksum={checksum}", flush=True)
                 previous = checksums[workload]
                 if language == "Swan":
                     previous[language] = checksum
@@ -162,6 +169,7 @@ def main():
                     "peak_rss_samples_mb": peaks,
                 })
             except Exception as exc:
+                print(f"[{workload}] {language}: FAILED: {exc}", flush=True)
                 failures.append({"workload": workload, "language": language, "error": str(exc)})
                 rows.append({"workload": workload, "language": language, "compile_seconds": compile_seconds,
                              "runtime_seconds": None, "min_rss_mb": None, "peak_rss_mb": None,
