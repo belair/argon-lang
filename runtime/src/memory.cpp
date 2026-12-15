@@ -51,37 +51,7 @@ struct QuotaRegistryCleanupData {
     std::shared_ptr<QuotaLeaseRegistry> registry;
 };
 
-void detachQuotaRegistry(void* data) {
-    auto* holder = static_cast<QuotaRegistryCleanupData*>(data);
-    if (!holder) return;
-    SwanRuntimeContext* context = holder->context;
-    auto registry = std::move(holder->registry);
-    delete holder;
-    {
-        auto& registries = quotaRegistryMap();
-        std::lock_guard<std::mutex> lock(registries.mutex);
-        const auto found = registries.entries.find(context);
-        if (found != registries.entries.end() && found->second.lock() == registry)
-            registries.entries.erase(found);
-    }
-    // The intrusive list stores links in each allocation header, avoiding
-    // both a separately allocated quota-lease object and a hash-set node per
-    // managed object. The registry lock serializes final object release with
-    // context teardown, so the context pointer cannot outlive its owner.
-    std::lock_guard<std::mutex> lock(registry->mutex);
-    ObjectHeader* header = registry->head;
-    registry->head = nullptr;
-    while (header) {
-        ObjectHeader* next = header->quotaNext;
-        header->quotaPrevious = nullptr;
-        header->quotaNext = nullptr;
-        header->quotaRegistered = false;
-        SwanRuntimeContext* owner = header->quotaContext;
-        header->quotaContext = nullptr;
-        if (owner) swan_runtime_release_memory(owner, header->quotaBytes);
-        header = next;
-    }
-}
+void detachQuotaRegistry(void* data);
 
 std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context) {
     if (!context) return {};
@@ -172,6 +142,37 @@ void QuotaLeaseRegistry::release(ObjectHeader* header) noexcept {
     SwanRuntimeContext* owner = header->quotaContext;
     header->quotaContext = nullptr;
     if (owner) swan_runtime_release_memory(owner, header->quotaBytes);
+}
+
+void detachQuotaRegistry(void* data) {
+    auto* holder = static_cast<QuotaRegistryCleanupData*>(data);
+    if (!holder) return;
+    SwanRuntimeContext* context = holder->context;
+    auto registry = std::move(holder->registry);
+    delete holder;
+    {
+        auto& registries = quotaRegistryMap();
+        std::lock_guard<std::mutex> lock(registries.mutex);
+        const auto found = registries.entries.find(context);
+        if (found != registries.entries.end() && found->second.lock() == registry)
+            registries.entries.erase(found);
+    }
+    // The intrusive list lives in complete ObjectHeader instances. The
+    // registry lock serializes context teardown with each object's final
+    // release and clears quota ownership before the context is destroyed.
+    std::lock_guard<std::mutex> lock(registry->mutex);
+    ObjectHeader* header = registry->head;
+    registry->head = nullptr;
+    while (header) {
+        ObjectHeader* next = header->quotaNext;
+        header->quotaPrevious = nullptr;
+        header->quotaNext = nullptr;
+        header->quotaRegistered = false;
+        SwanRuntimeContext* owner = header->quotaContext;
+        header->quotaContext = nullptr;
+        if (owner) swan_runtime_release_memory(owner, header->quotaBytes);
+        header = next;
+    }
 }
 
 // A small C++-runtime-independent lock. The generated Swan executable links
