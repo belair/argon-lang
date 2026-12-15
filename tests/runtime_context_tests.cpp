@@ -465,7 +465,9 @@ int main() {
     // Releasing an inner task must not make the context destroyable early.
     SwanRuntimeContext* nestedTaskContext = swan_runtime_create(nullptr);
     assert(nestedTaskContext);
+    assert(swan_runtime_set_current(nestedTaskContext) == nullptr);
     assert(swan_runtime_task_enter(nestedTaskContext));
+    assert(swan_runtime_current() == nestedTaskContext);
     assert(swan_runtime_task_enter(nestedTaskContext));
     swan_runtime_task_leave(nestedTaskContext);
     swan_runtime_destroy(nestedTaskContext);
