@@ -260,8 +260,36 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                             !sourceDeclaration || !sourceDeclaration->storageAddress)
                             continue;
 
+                        // The optimization is intentionally basic-block local.
+                        // A use in any other reachable block means the loaded
+                        // value may remain live across a branch/join; treating
+                        // it as a local borrow here would suppress the retain
+                        // needed by that cross-block lifetime.
+                        bool usedOutsideBlock = false;
+                        for (const auto& otherBlock : function.blocks) {
+                            if (otherBlock.id == block.id ||
+                                !reachable.count(otherBlock.id)) continue;
+                            for (const auto& otherStatement : otherBlock.statements) {
+                                if (std::find(otherStatement.operands.begin(),
+                                              otherStatement.operands.end(), local.id) !=
+                                    otherStatement.operands.end()) {
+                                    usedOutsideBlock = true;
+                                    break;
+                                }
+                            }
+                            if (usedOutsideBlock ||
+                                otherBlock.terminator.returnValue == local.id ||
+                                otherBlock.terminator.condition == local.id ||
+                                std::find(otherBlock.terminator.callArguments.begin(),
+                                          otherBlock.terminator.callArguments.end(), local.id) !=
+                                    otherBlock.terminator.callArguments.end()) {
+                                usedOutsideBlock = true;
+                                break;
+                            }
+                        }
+
                         bool used = false;
-                        bool validUses = true;
+                        bool validUses = !usedOutsideBlock;
                         std::size_t lastUse = definitionIndex;
                         for (std::size_t index = definitionIndex + 1;
                              index < block.statements.size(); ++index) {
