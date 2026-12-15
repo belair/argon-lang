@@ -68,9 +68,10 @@ void swan_event_iterator_init(SwanEventIterator *iterator, const uint8_t *data,
                               size_t size);
 /* Returns 1 for an event, 0 at end, and -1 for a malformed/truncated stream. */
 int swan_event_iterator_next(SwanEventIterator *iterator, SwanEventView *event);
-/* Decode up to capacity events. Returns 1 when events were produced, 0 at end,
- * and -1 for invalid input or a malformed batch. On error the iterator and
- * count are unchanged; returned text views point into the original byte stream. */
+/* Decode up to capacity events. Returns 1 when events were produced, 0
+ * when no event was produced (end of stream or zero capacity), and -1 for
+ * invalid input or malformed data. On error the iterator is unchanged and
+ * count is zero; returned text views point into the original byte stream. */
 int swan_event_iterator_next_batch(SwanEventIterator *iterator,
                                    SwanEventView *events, size_t capacity,
                                    size_t *count);
