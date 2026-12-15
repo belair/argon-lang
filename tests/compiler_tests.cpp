@@ -1091,5 +1091,38 @@ int main() {
         assert(foundArrayLoad);
     }
 
+    // Aggregate field access also borrows its receiver when the owner remains
+    // in the source slot through the final member read.
+    {
+        const auto borrowedAggregateReceiver = compiler.compile(
+            "struct Player\n"
+            "    health int\n"
+            "fn readHealth() -> Int\n"
+            "    let player = Player(5)\n"
+            "    return player.health\n",
+            "cmm-borrowed-aggregate-receiver.swan");
+        assert(borrowedAggregateReceiver.ok());
+        bool foundAggregateLoad = false;
+        for (const auto& function : borrowedAggregateReceiver.mirModule.functions) {
+            if (function.name != "readHealth") continue;
+            for (const auto& local : function.locals) {
+                if (local.originOpcode != swanc::ir::Opcode::Load ||
+                    local.type.kind != swanc::ir::TypeKind::Aggregate) continue;
+                foundAggregateLoad = true;
+                const bool retained = std::any_of(
+                    borrowedAggregateReceiver.cmmPlan.operations.begin(),
+                    borrowedAggregateReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == function.name &&
+                               operation.local == local.id &&
+                               (operation.kind == swanc::cmm::InternalOperationKind::Retain ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
+                    });
+                assert(!retained);
+            }
+        }
+        assert(foundAggregateLoad);
+    }
+
     return 0;
 }
