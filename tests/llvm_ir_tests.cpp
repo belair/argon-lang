@@ -261,6 +261,17 @@ int main() {
     }
     assert(sawHotLoopPollBlock && sawHotLoopFastBlock);
     assert(sawGuardInsidePollBlock && !sawGuardInsideFastBlock);
+    assert(llvm_backend::Optimizer::run(generatedHotLoop, 2).ready());
+    auto* optimizedHotLoop = generatedHotLoop.module->getFunction("hot_loop");
+    assert(optimizedHotLoop);
+    for (const auto& block : *optimizedHotLoop) {
+        for (const auto& instruction : block) {
+            const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction);
+            if (!allocation) continue;
+            assert(allocation->getName() != "swan.runtime.poll.countdown");
+            assert(allocation->getName() != "swan.runtime.pending.steps");
+        }
+    }
 
     ir::Module entryModule;
     entryModule.imports.push_back("swanui");
