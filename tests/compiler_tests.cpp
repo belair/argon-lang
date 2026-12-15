@@ -1087,6 +1087,42 @@ int main() {
                                 operation.kind == swanc::cmm::InternalOperationKind::Release);
                     });
                 assert(!retained);
+
+                const auto functionFacts = std::find_if(
+                    borrowedReceiver.cmmPlan.analysis.functions.begin(),
+                    borrowedReceiver.cmmPlan.analysis.functions.end(),
+                    [&](const swanc::cmm::FunctionFacts& candidate) {
+                        return candidate.name == function.name;
+                    });
+                assert(functionFacts != borrowedReceiver.cmmPlan.analysis.functions.end());
+                const auto& aliasFacts =
+                    functionFacts->locals[static_cast<std::size_t>(local.id - 1)];
+                assert(aliasFacts.borrowedOwner != swanc::mir::InvalidLocal);
+
+                bool foundReceiverUse = false;
+                for (const auto& block : function.blocks) {
+                    for (std::size_t statementIndex = 0;
+                         statementIndex < block.statements.size(); ++statementIndex) {
+                        const auto& statement = block.statements[statementIndex];
+                        if (statement.sourceOpcode != swanc::ir::Opcode::GetIndex ||
+                            std::find(statement.operands.begin(), statement.operands.end(),
+                                      local.id) == statement.operands.end())
+                            continue;
+                        foundReceiverUse = true;
+                        const bool ownerDestroyedBeforeReceiver = std::any_of(
+                            borrowedReceiver.cmmPlan.operations.begin(),
+                            borrowedReceiver.cmmPlan.operations.end(),
+                            [&](const swanc::cmm::InternalOperation& operation) {
+                                return operation.function == function.name &&
+                                       operation.block == block.id &&
+                                       operation.local == aliasFacts.borrowedOwner &&
+                                       operation.kind == swanc::cmm::InternalOperationKind::Destroy &&
+                                       operation.statementIndex <= statementIndex;
+                            });
+                        assert(!ownerDestroyedBeforeReceiver);
+                    }
+                }
+                assert(foundReceiverUse);
             }
         }
         assert(foundArrayLoad);
