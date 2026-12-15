@@ -11,30 +11,18 @@
 #include <new>
 #include <thread>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 namespace {
 
-struct QuotaLease;
+struct ObjectHeader;
 
 struct QuotaLeaseRegistry {
     std::mutex mutex;
-    std::unordered_set<QuotaLease*> leases;
+    ObjectHeader* head{nullptr};
 
-    bool add(QuotaLease* lease) noexcept {
-        try {
-            std::lock_guard<std::mutex> lock(mutex);
-            return leases.insert(lease).second;
-        } catch (...) {
-            return false;
-        }
-    }
-
-    void remove(QuotaLease* lease) noexcept {
-        std::lock_guard<std::mutex> lock(mutex);
-        leases.erase(lease);
-    }
+    void add(ObjectHeader* header) noexcept;
+    void release(ObjectHeader* header) noexcept;
 };
 
 struct QuotaRegistryMap {
@@ -56,31 +44,7 @@ struct QuotaRegistryCacheEntry {
 };
 thread_local std::array<QuotaRegistryCacheEntry, 4> quotaRegistryCache{};
 
-struct QuotaLease {
-    QuotaLease(SwanRuntimeContext* owner, std::uint64_t amount,
-               std::shared_ptr<QuotaLeaseRegistry> ownerRegistry)
-        : context(owner), bytes(amount), registry(std::move(ownerRegistry)) {}
 
-    ~QuotaLease() {
-        if (registry) registry->remove(this);
-    }
-
-    void release() noexcept {
-        // Context teardown and object release serialize on this lease. The
-        // registry owns no lease objects, so freeing an object unregisters
-        // its lease immediately instead of retaining one cleanup closure per
-        // allocation until the run ends.
-        std::lock_guard<std::mutex> lock(mutex);
-        SwanRuntimeContext* owner = context;
-        context = nullptr;
-        if (owner) swan_runtime_release_memory(owner, bytes);
-    }
-
-    SwanRuntimeContext* context;
-    std::uint64_t bytes;
-    std::shared_ptr<QuotaLeaseRegistry> registry;
-    std::mutex mutex;
-};
 
 struct QuotaRegistryCleanupData {
     SwanRuntimeContext* context;
@@ -100,13 +64,23 @@ void detachQuotaRegistry(void* data) {
         if (found != registries.entries.end() && found->second.lock() == registry)
             registries.entries.erase(found);
     }
-    // Holding the registry lock prevents a lease from being destroyed while
-    // its raw pointer is visited. Lease release itself only takes its own
-    // mutex and updates the still-live context's atomic accounting.
+    // The intrusive list stores links in each allocation header, avoiding
+    // both a separately allocated quota-lease object and a hash-set node per
+    // managed object. The registry lock serializes final object release with
+    // context teardown, so the context pointer cannot outlive its owner.
     std::lock_guard<std::mutex> lock(registry->mutex);
-    for (QuotaLease* lease : registry->leases)
-        if (lease) lease->release();
-    registry->leases.clear();
+    ObjectHeader* header = registry->head;
+    registry->head = nullptr;
+    while (header) {
+        ObjectHeader* next = header->quotaNext;
+        header->quotaPrevious = nullptr;
+        header->quotaNext = nullptr;
+        header->quotaRegistered = false;
+        SwanRuntimeContext* owner = header->quotaContext;
+        header->quotaContext = nullptr;
+        if (owner) swan_runtime_release_memory(owner, header->quotaBytes);
+        header = next;
+    }
 }
 
 std::shared_ptr<QuotaLeaseRegistry> quotaRegistryFor(SwanRuntimeContext* context) {
@@ -163,8 +137,42 @@ struct alignas(std::max_align_t) ObjectHeader {
     std::atomic<std::size_t> references{1};
     std::size_t size{0};
     void (*destroy)(void*){nullptr};
-    std::shared_ptr<QuotaLease> quotaLease;
+    SwanRuntimeContext* quotaContext{nullptr};
+    std::uint64_t quotaBytes{0};
+    std::shared_ptr<QuotaLeaseRegistry> quotaRegistry;
+    ObjectHeader* quotaPrevious{nullptr};
+    ObjectHeader* quotaNext{nullptr};
+    bool quotaRegistered{false};
 };
+
+void QuotaLeaseRegistry::add(ObjectHeader* header) noexcept {
+    if (!header) return;
+    std::lock_guard<std::mutex> lock(mutex);
+    header->quotaPrevious = nullptr;
+    header->quotaNext = head;
+    if (head) head->quotaPrevious = header;
+    head = header;
+    header->quotaRegistered = true;
+}
+
+void QuotaLeaseRegistry::release(ObjectHeader* header) noexcept {
+    if (!header) return;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (header->quotaRegistered) {
+        if (header->quotaPrevious)
+            header->quotaPrevious->quotaNext = header->quotaNext;
+        else
+            head = header->quotaNext;
+        if (header->quotaNext)
+            header->quotaNext->quotaPrevious = header->quotaPrevious;
+        header->quotaPrevious = nullptr;
+        header->quotaNext = nullptr;
+        header->quotaRegistered = false;
+    }
+    SwanRuntimeContext* owner = header->quotaContext;
+    header->quotaContext = nullptr;
+    if (owner) swan_runtime_release_memory(owner, header->quotaBytes);
+}
 
 // A small C++-runtime-independent lock. The generated Swan executable links
 // this runtime as a static archive; using pthread-backed shared_mutex here
