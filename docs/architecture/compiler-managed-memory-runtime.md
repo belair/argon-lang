@@ -137,7 +137,7 @@ Expose separate counters for:
 - peak values for each category;
 - process peak RSS as an external process metric.
 
-Existing `live_bytes` currently counts payload bytes, while context quota reservation includes the object header. Preserve compatibility or version the stats API; do not silently redefine an existing field. Add explicit fields and document exactly what each measures.
+Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while context quota reservation includes the object header. The additive `SwanMemoryStatsV2` / `__swan_memory_stats_v2` API now reports live and peak payload bytes, header bytes, and combined managed-allocation bytes, alongside object and error counters. Its version and structure-size fields allow callers to validate the returned layout. This is still not allocator-reserved/committed memory, malloc overhead, runtime metadata, or process RSS; those require separate instrumentation and must not be inferred from managed bytes. The legacy stats structure and semantics remain unchanged.
 
 ## Required safety invariants
 
