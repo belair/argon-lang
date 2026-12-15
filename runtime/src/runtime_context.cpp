@@ -202,6 +202,21 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
     context->failed.store(true, std::memory_order_release);
 }
 
+int32_t updateGeneratedFrameLocationUnchecked(
+    SwanRuntimeContext* context, const char* fileName,
+    uint32_t line, uint32_t column) {
+    if (!context) return 1;
+    if (generatedLocationContext == context &&
+        ((fileName && std::strcmp(generatedLocationFile, fileName) == 0) ||
+         (!fileName && generatedLocationFile[0] == '\0')) &&
+        generatedLocationLine == line &&
+        generatedLocationColumn == column)
+        return 1;
+    if (!updateGeneratedFrameLocationUnchecked(
+            context, fileName, line, column)) return 0;
+    return 1;
+}
+
 int32_t updateFrameLocationUnchecked(
     SwanRuntimeContext* context, const char* fileName,
     uint32_t line, uint32_t column) {
@@ -397,19 +412,8 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
     uint32_t line, uint32_t column) {
     if (!context) return 1;
     if (!swan_runtime_check(context)) return 0;
-    if (generatedLocationContext == context &&
-        ((fileName && std::strcmp(generatedLocationFile, fileName) == 0) ||
-         (!fileName && generatedLocationFile[0] == '\0')) &&
-        generatedLocationLine == line &&
-        generatedLocationColumn == column)
-        return 1;
-    if (!updateFrameLocationUnchecked(context, fileName, line, column))
-        return 0;
-    generatedLocationContext = context;
-    copyText(generatedLocationFile, fileName);
-    generatedLocationLine = line;
-    generatedLocationColumn = column;
-    return 1;
+    return updateGeneratedFrameLocationUnchecked(
+        context, fileName, line, column);
 }
 
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
