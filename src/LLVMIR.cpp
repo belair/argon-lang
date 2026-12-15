@@ -781,8 +781,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const std::uint64_t blockSteps = bb.instructions.size();
    if (!bb.instructions.empty()) {
     const auto& firstInstruction = bb.instructions.front();
-    if (!f.sourceFile.empty())
-     sourceFile = b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
+    // Reuse the function's interned source-file constant for every poll site
+    // instead of emitting one duplicate global string per basic block.
+    sourceFile = runtimeFrameFileName;
     sourceLine = firstInstruction.location.line;
     sourceColumn = firstInstruction.location.column;
    }
