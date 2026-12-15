@@ -697,7 +697,10 @@ int main() {
     swan_runtime_set_debugger_hook(
         generatedSafepointContext, debugHook, nullptr);
     assert(swan_runtime_generated_poll_interval(generatedSafepointContext) == 1);
-    assert(swan_runtime_generated_safepoint(generatedSafepointContext));
+    // A debugger enabled after function entry must be observed by the next
+    // bounded generated poll, not only by the standalone safepoint API.
+    assert(swan_runtime_generated_block_poll(
+        generatedSafepointContext, 0, 0, "generated.swan", 6, 1));
     assert(debugCalls.load() == debugCallsBeforeGenerated + 1);
     swan_runtime_set_debugger_hook(generatedSafepointContext, nullptr, nullptr);
     swan_runtime_cancel(generatedSafepointContext);
