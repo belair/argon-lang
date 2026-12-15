@@ -52,6 +52,7 @@ thread_local uint64_t generatedMainOwnedGeneration = 0;
 // a location update at each basic block; most adjacent blocks share a span.
 // Cache only the generated wrapper so the public host API retains full checks.
 thread_local SwanRuntimeContext* generatedLocationContext = nullptr;
+thread_local const char* generatedLocationFilePointer = nullptr;
 thread_local char generatedLocationFile[160]{};
 thread_local uint32_t generatedLocationLine = 0;
 thread_local uint32_t generatedLocationColumn = 0;
@@ -211,14 +212,22 @@ int32_t updateGeneratedFrameLocationUnchecked(
     uint32_t line, uint32_t column) {
     if (!context) return 1;
     if (generatedLocationContext == context &&
-        ((fileName && std::strcmp(generatedLocationFile, fileName) == 0) ||
-         (!fileName && generatedLocationFile[0] == '\0')) &&
+        (generatedLocationFilePointer == fileName ||
+         ((fileName && std::strcmp(generatedLocationFile, fileName) == 0) ||
+          (!fileName && generatedLocationFile[0] == '\0'))) &&
         generatedLocationLine == line &&
-        generatedLocationColumn == column)
+        generatedLocationColumn == column) {
+        // Generated LLVM reuses one interned filename pointer throughout a
+        // function. Avoid a string comparison on repeated loop polls; retain
+        // the content fallback for callers that supply equivalent paths from
+        // distinct buffers.
+        generatedLocationFilePointer = fileName;
         return 1;
+    }
     if (!updateFrameLocationUnchecked(context, fileName, line, column))
         return 0;
     generatedLocationContext = context;
+    generatedLocationFilePointer = fileName;
     copyText(generatedLocationFile, fileName);
     generatedLocationLine = line;
     generatedLocationColumn = column;
