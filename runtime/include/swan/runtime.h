@@ -84,6 +84,8 @@ void __swan_iterator_next(void* iterator, void* output);
 /* Runtime contexts provide per-execution limits and deterministic teardown. */
 typedef struct SwanRuntimeContext SwanRuntimeContext;
 typedef struct SwanRuntimeChannel SwanRuntimeChannel;
+typedef struct SwanRuntimeExecutor SwanRuntimeExecutor;
+typedef void (*SwanRuntimeParallelForCallback)(uint64_t index, void* user_data);
 typedef void (*SwanRuntimeCleanup)(void* user_data);
 typedef void (*SwanRuntimeCallback)(void* user_data);
 typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
@@ -266,6 +268,22 @@ int32_t swan_runtime_channel_receive(SwanRuntimeContext* context,
                                      SwanRuntimeChannel* channel, void** message,
                                      uint64_t timeout_ns);
 uint64_t swan_runtime_channel_size(SwanRuntimeChannel* channel);
+
+/* Bounded work-stealing executor. worker_count=0 selects the detected logical
+ * CPU count; the submitting thread participates, so total parallelism never
+ * exceeds the reported worker count. A zero grain selects an adaptive chunk.
+ * Callbacks for distinct indices may run concurrently. Passing a context
+ * enables cancellation checks, task-lifetime registration, and runtime
+ * allocation context propagation. Executor destruction waits for active
+ * parallel_for calls and must not be called from one of its callbacks. */
+SwanRuntimeExecutor* swan_runtime_executor_create(uint32_t worker_count);
+uint32_t swan_runtime_executor_worker_count(const SwanRuntimeExecutor* executor);
+int32_t swan_runtime_executor_parallel_for(
+    SwanRuntimeExecutor* executor, SwanRuntimeContext* context,
+    uint64_t begin, uint64_t end, uint64_t grain,
+    SwanRuntimeParallelForCallback callback, void* user_data);
+/* Returns zero when called from one of this executor's active callbacks. */
+int32_t swan_runtime_executor_destroy(SwanRuntimeExecutor* executor);
 
 
 #ifdef __cplusplus
