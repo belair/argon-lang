@@ -54,8 +54,8 @@ jobs:
           python3 benchmarks/eight-language/run.py \
             --swan-compiler "$GITHUB_WORKSPACE/swan/build/swanc" \
             --output "$GITHUB_WORKSPACE/benchmark-results" \
-            --repetitions 3 \
-            --timeout 600
+            --repetitions 1 \
+            --timeout 300
       - name: Upload raw results and report
         if: always()
         uses: actions/upload-artifact@v4
