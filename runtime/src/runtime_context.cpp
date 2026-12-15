@@ -92,7 +92,8 @@ bool isLiveGeneration(SwanRuntimeContext* context, uint64_t generation) {
 
 bool isCapabilityWhitespace(char value) {
     return value == ' ' || value == '\t' || value == '\r' ||
-           value == '\n' || value == '\f' || value == '\v';
+           value == '
+' || value == '\f' || value == '\v';
 }
 
 uint64_t runtimeCapabilitiesFromEnvironment() {
@@ -733,7 +734,9 @@ int32_t checkGeneratedAtLocation(SwanRuntimeContext* context,
 }
 
 namespace {
-int32_t consumeStepsAfterCheck(SwanRuntimeContext* context, uint64_t amount,\n                               const char* fileName = nullptr,\n                               uint32_t line = 0, uint32_t column = 0) {
+int32_t consumeStepsAfterCheck(SwanRuntimeContext* context, uint64_t amount,
+                               const char* fileName = nullptr,
+                               uint32_t line = 0, uint32_t column = 0) {
     if (!context->config.max_steps) {
         // The unlimited case still contributes to runtime metrics, but does
         // not need a compare/exchange retry on every generated basic block.
@@ -827,7 +830,8 @@ extern "C" int32_t swan_runtime_generated_block_poll(
 
     if (context->config.max_steps) {
         addGeneratedSteps(context, completedSteps);
-        return currentSteps ? consumeStepsAfterCheck(\n            context, currentSteps, fileName, line, column) : 1;
+        return currentSteps ? consumeStepsAfterCheck(
+            context, currentSteps, fileName, line, column) : 1;
     }
     const uint64_t totalSteps =
         completedSteps > std::numeric_limits<uint64_t>::max() - currentSteps
@@ -1124,7 +1128,8 @@ extern "C" void swan_runtime_log_at(SwanRuntimeContext* context, int32_t level, 
                        fileName ? fileName : "", line, column); }
         catch (...) { setError(context, SWAN_RUNTIME_ERROR_HOST, "Log handler threw an exception", 0, 0); }
     } else {
-        std::fprintf(stderr, "[swan:%llu:%llu:%llu:%d] %s:%u:%u: %s\n",
+        std::fprintf(stderr, "[swan:%llu:%llu:%llu:%d] %s:%u:%u: %s
+",
             static_cast<unsigned long long>(context->config.run_id),
             static_cast<unsigned long long>(traceId),
             static_cast<unsigned long long>(spanId), level,
