@@ -241,6 +241,10 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                     loadedKind == ir::TypeKind::String;
                 if (borrowableReceiver) {
                     bool proven = false;
+                    mir::LocalId provenOwner = mir::InvalidLocal;
+                    mir::BlockId provenLastUseBlock = mir::InvalidBlock;
+                    std::size_t provenLastUseStatement =
+                        static_cast<std::size_t>(-1);
                     for (const auto& block : function.blocks) {
                         if (!reachable.count(block.id)) continue;
                         std::size_t definitionIndex = block.statements.size();
@@ -338,6 +342,9 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                         }
                         if (!sourceInvalidated) {
                             proven = true;
+                            provenOwner = sourceStorage;
+                            provenLastUseBlock = block.id;
+                            provenLastUseStatement = lastUse;
                             break;
                         }
                     }
@@ -347,21 +354,9 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                         // Keep the backing storage alive through the alias's
                         // final use. Lifetime planners consume this dependency
                         // when computing destruction and storage-dead points.
-                        for (const auto& block : function.blocks) {
-                            if (!reachable.count(block.id)) continue;
-                            const auto definition = std::find_if(
-                                block.statements.begin(), block.statements.end(),
-                                [&](const mir::Statement& statement) {
-                                    return statement.kind == mir::StatementKind::Assign &&
-                                           statement.destination == local.id &&
-                                           statement.sourceOpcode == ir::Opcode::Load &&
-                                           !statement.operands.empty();
-                                });
-                            if (definition != block.statements.end()) {
-                                item.borrowedOwner = definition->operands.front();
-                                break;
-                            }
-                        }
+                        item.borrowedOwner = provenOwner;
+                        item.borrowedLastUseBlock = provenLastUseBlock;
+                        item.borrowedLastUseStatement = provenLastUseStatement;
                     }
                 }
             }
