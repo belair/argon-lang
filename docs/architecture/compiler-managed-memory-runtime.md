@@ -137,7 +137,7 @@ Expose separate counters for:
 - peak values for each category;
 - process peak RSS as an external process metric.
 
-Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while context quota reservation includes the object header. The additive `SwanMemoryStatsV2` / `__swan_memory_stats_v2` API now reports live and peak payload bytes, header bytes, and combined managed-allocation bytes, alongside object and error counters. Its version and structure-size fields allow callers to validate the returned layout. This is still not allocator-reserved/committed memory, malloc overhead, runtime metadata, or process RSS; those require separate instrumentation and must not be inferred from managed bytes. The legacy stats structure and semantics remain unchanged.
+Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while context quota reservation includes the object header. The additive `SwanMemoryStatsV2` / `__swan_memory_stats_v2` API reports live and peak payload bytes, header bytes, and combined managed-allocation bytes, alongside object and error counters. `SwanMemoryStatsV3` / `__swan_memory_stats_v3` adds allocator block-capacity bytes reserved from malloc and the subset currently retained in thread-local caches. Those allocator counters exclude malloc's own metadata, external fragmentation, unrelated runtime metadata, and process RSS. Version and structure-size fields let callers validate each returned layout. The legacy stats structure and semantics remain unchanged.
 
 ## Required safety invariants
 
@@ -180,8 +180,16 @@ Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while co
 
 ### Phase 3 — Region and size-class allocation
 
-- Implement thread-local region/size-class fast paths.
-- Add batch refill and remote-free handling.
+The first bounded small-object allocator path is implemented:
+
+- Adds size classes from 96 bytes through 8 KiB for the complete allocation block (header plus payload); larger objects use the direct malloc/free path.
+- Uses four cached blocks per size class per thread. Allocation and same-thread free reuse blocks without a global allocator lock; cross-thread final frees enter the freeing thread's cache, so no remote-free queue is required.
+- Thread exit flushes its cache to malloc. Cache capacity is bounded per thread, and excess freed blocks are returned immediately rather than allowing unbounded retention.
+- Quota accounting continues to charge requested payload plus the Swan object header, not class padding. The V3 memory stats separately report block-capacity bytes reserved by this allocator and bytes held in thread-local caches.
+- Tests cover same-class reuse without increasing reserved bytes, bounded cache accounting, multi-thread allocation/free churn, and zero live managed bytes after release.
+
+Remaining allocator work includes region/arena APIs, batch refill, cache-pressure tuning, allocator-reserved fragmentation studies, and repeatable mixed-size/cross-thread benchmarks. The current counters report block capacities requested from malloc, not malloc's internal overhead or process RSS.
+
 - Benchmark allocation-heavy, mixed-size, cross-thread, and long-lived workloads.
 - Compare peak RSS, allocator-reserved bytes, payload bytes, throughput, and tail latency.
 
