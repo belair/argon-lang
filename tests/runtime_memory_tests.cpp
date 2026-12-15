@@ -66,6 +66,35 @@ int main() {
     assert(reusedV3.allocator_cached_bytes < cachedBeforeReuse);
     __swan_release(reused);
 
+    // Exercise every documented size class at its exact block-capacity
+    // boundary, including the largest cached class.
+    constexpr std::size_t sizeClasses[] = {
+        96, 128, 192, 256, 384, 512, 768, 1024,
+        1536, 2048, 3072, 4096, 6144, 8192
+    };
+    const auto headerBytes = static_cast<std::size_t>(allocatedV2.live_header_bytes);
+    for (const auto capacity : sizeClasses) {
+        assert(capacity > headerBytes);
+        const auto payloadBytes = capacity - headerBytes;
+        void* firstBlock = __swan_allocate(payloadBytes, nullptr);
+        void* secondBlock = __swan_allocate(payloadBytes, nullptr);
+        assert(firstBlock && secondBlock);
+        __swan_release(firstBlock);
+        __swan_release(secondBlock);
+
+        SwanMemoryStatsV3 classCached{};
+        __swan_memory_stats_v3(&classCached);
+        const auto reservedForClass = classCached.allocator_reserved_bytes;
+        firstBlock = __swan_allocate(payloadBytes, nullptr);
+        secondBlock = __swan_allocate(payloadBytes, nullptr);
+        assert(firstBlock && secondBlock);
+        SwanMemoryStatsV3 classReused{};
+        __swan_memory_stats_v3(&classReused);
+        assert(classReused.allocator_reserved_bytes == reservedForClass);
+        __swan_release(firstBlock);
+        __swan_release(secondBlock);
+    }
+
     void* second = __swan_allocate(16, destroyObject);
     assert(second);
     __swan_destroy(second);
