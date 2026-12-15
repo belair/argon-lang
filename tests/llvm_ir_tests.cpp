@@ -239,6 +239,7 @@ int main() {
     hotLoopBlock.terminator.first = 1;
     hotLoop.blocks.push_back(hotLoopBlock);
     hotLoopModule.functions.push_back(hotLoop);
+    hotLoopModule.exports.push_back("hot_loop");
     auto generatedHotLoop = llvm_backend::IRGenerator{}.generate(hotLoopModule);
     assert(generatedHotLoop.ok());
     auto* loweredHotLoop = generatedHotLoop.module->getFunction("hot_loop");
