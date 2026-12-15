@@ -1110,8 +1110,9 @@ int main() {
         assert(foundBorrowedArrayAlias);
     }
 
-    // Aggregate field access also borrows its receiver when the owner remains
-    // in the source slot through the final member read.
+    // Aggregate field access uses the same owner-lifetime rule as array
+    // indexing. Validate the stable CMM plan because returned MIR is rebuilt
+    // after cleanup lowering.
     {
         const auto borrowedAggregateReceiver = compiler.compile(
             "struct Player\n"
@@ -1121,28 +1122,45 @@ int main() {
             "    return player.health\n",
             "cmm-borrowed-aggregate-receiver.swan");
         assert(borrowedAggregateReceiver.ok());
-        bool foundAggregateLoad = false;
-        for (const auto& function : borrowedAggregateReceiver.mirModule.functions) {
-            if (function.name != "readHealth") continue;
-            for (const auto& local : function.locals) {
-                if (local.originOpcode != swanc::ir::Opcode::Load ||
-                    local.type.kind != swanc::ir::TypeKind::Aggregate) continue;
-                foundAggregateLoad = true;
+        bool foundBorrowedAggregateAlias = false;
+        for (const auto& functionFacts :
+             borrowedAggregateReceiver.cmmPlan.analysis.functions) {
+            if (functionFacts.name != "readHealth") continue;
+            for (const auto& aliasFacts : functionFacts.locals) {
+                if (aliasFacts.borrowedOwner == swanc::mir::InvalidLocal) continue;
+                foundBorrowedAggregateAlias = true;
+                assert(aliasFacts.ownership == swanc::cmm::OwnershipKind::Borrowed);
+                assert(aliasFacts.borrowedLastUseBlock != swanc::mir::InvalidBlock);
+                assert(aliasFacts.borrowedLastUseStatement !=
+                       static_cast<std::size_t>(-1));
                 const bool retained = std::any_of(
                     borrowedAggregateReceiver.cmmPlan.operations.begin(),
                     borrowedAggregateReceiver.cmmPlan.operations.end(),
                     [&](const swanc::cmm::InternalOperation& operation) {
-                        return operation.function == function.name &&
-                               operation.local == local.id &&
+                        return operation.function == functionFacts.name &&
+                               operation.local == aliasFacts.local &&
                                (operation.kind == swanc::cmm::InternalOperationKind::Retain ||
                                 operation.kind == swanc::cmm::InternalOperationKind::Release);
                     });
                 assert(!retained);
+                const bool ownerEndedBeforeFinalUse = std::any_of(
+                    borrowedAggregateReceiver.cmmPlan.operations.begin(),
+                    borrowedAggregateReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == functionFacts.name &&
+                               operation.block == aliasFacts.borrowedLastUseBlock &&
+                               operation.local == aliasFacts.borrowedOwner &&
+                               operation.statementIndex <=
+                                   aliasFacts.borrowedLastUseStatement &&
+                               (operation.kind == swanc::cmm::InternalOperationKind::Destroy ||
+                                operation.kind == swanc::cmm::InternalOperationKind::StorageDead ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
+                    });
+                assert(!ownerEndedBeforeFinalUse);
             }
         }
-        assert(foundAggregateLoad);
+        assert(foundBorrowedAggregateAlias);
     }
-
 
     // Fresh owned aggregate construction can move directly into its final
     // symbol-backed slot. CMM must transfer that initial ownership instead
