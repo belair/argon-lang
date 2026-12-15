@@ -288,11 +288,6 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                     loadedKind == ir::TypeKind::Aggregate ||
                     loadedKind == ir::TypeKind::String;
                 if (borrowableReceiver) {
-                    bool proven = false;
-                    mir::LocalId provenOwner = mir::InvalidLocal;
-                    mir::BlockId provenLastUseBlock = mir::InvalidBlock;
-                    std::size_t provenLastUseStatement =
-                        static_cast<std::size_t>(-1);
                     const auto definition = borrowDefinitions.find(local.id);
                     if (definition == borrowDefinitions.end() ||
                         definition->second.count != 1)
@@ -408,23 +403,15 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                                 chainBlock.terminator.kind == mir::TerminatorKind::Call)
                                 sourceInvalidated = true;
                         }
-                        if (!sourceInvalidated) {
-                            proven = true;
-                            provenOwner = sourceStorage;
-                            provenLastUseBlock = finalUseBlock->id;
-                            provenLastUseStatement = lastUse;
-                            break;
-                        }
-                    }
-                    if (proven) {
+                    if (!sourceInvalidated) {
                         item.ownership = OwnershipKind::Borrowed;
                         item.needsDrop = false;
                         // Keep the backing storage alive through the alias's
                         // final use. Lifetime planners consume this dependency
                         // when computing destruction and storage-dead points.
-                        item.borrowedOwner = provenOwner;
-                        item.borrowedLastUseBlock = provenLastUseBlock;
-                        item.borrowedLastUseStatement = provenLastUseStatement;
+                        item.borrowedOwner = sourceStorage;
+                        item.borrowedLastUseBlock = finalUseBlock->id;
+                        item.borrowedLastUseStatement = lastUse;
                     }
                 }
             }
