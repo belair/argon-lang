@@ -677,16 +677,18 @@ int main() {
     assert(swan_runtime_generated_enter(
         generatedSafepointContext, "generated", "generated.swan", 1, 1));
     assert(swan_runtime_generated_safepoint(generatedSafepointContext));
+    assert(swan_runtime_generated_poll_interval(generatedSafepointContext) == 256);
     assert(swan_runtime_generated_block_enter(
-        generatedSafepointContext, 3, "generated.swan", 2, 1));
+        generatedSafepointContext, 0, 3, "generated.swan", 2, 1));
     assert(swan_runtime_generated_enter(
         generatedSafepointContext, "generated_nested", "generated.swan", 3, 1));
     assert(swan_runtime_generated_block_enter(
-        generatedSafepointContext, 2, "generated.swan", 4, 1));
+        generatedSafepointContext, 0, 2, "generated.swan", 4, 1));
     swan_runtime_generated_leave(generatedSafepointContext);
     const int32_t debugCallsBeforeGenerated = debugCalls.load();
     swan_runtime_set_debugger_hook(
         generatedSafepointContext, debugHook, nullptr);
+    assert(swan_runtime_generated_poll_interval(generatedSafepointContext) == 1);
     assert(swan_runtime_generated_safepoint(generatedSafepointContext));
     assert(debugCalls.load() == debugCallsBeforeGenerated + 1);
     swan_runtime_set_debugger_hook(generatedSafepointContext, nullptr, nullptr);
@@ -704,10 +706,11 @@ int main() {
     assert(limitedStepContext);
     assert(swan_runtime_generated_enter(
         limitedStepContext, "limited", "limited.swan", 1, 1));
+    assert(swan_runtime_generated_poll_interval(limitedStepContext) == 1);
     assert(swan_runtime_generated_block_enter(
-        limitedStepContext, 3, "limited.swan", 2, 1));
+        limitedStepContext, 0, 3, "limited.swan", 2, 1));
     assert(!swan_runtime_generated_block_enter(
-        limitedStepContext, 3, "limited.swan", 3, 1));
+        limitedStepContext, 0, 3, "limited.swan", 3, 1));
     assert(swan_runtime_get_error(limitedStepContext, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT);
     swan_runtime_generated_leave(limitedStepContext);
@@ -721,12 +724,12 @@ int main() {
     assert(batchedCancelContext);
     assert(swan_runtime_generated_enter(
         batchedCancelContext, "batched", "batched.swan", 1, 1));
-    for (uint32_t i = 0; i < 255; ++i)
-        assert(swan_runtime_generated_block_enter(
-            batchedCancelContext, 1, "batched.swan", 2, 1));
+    assert(swan_runtime_generated_poll_interval(batchedCancelContext) == 256);
+    assert(swan_runtime_generated_block_enter(
+        batchedCancelContext, 0, 255, "batched.swan", 2, 1));
     swan_runtime_cancel(batchedCancelContext);
     assert(!swan_runtime_generated_block_enter(
-        batchedCancelContext, 1, "batched.swan", 3, 1));
+        batchedCancelContext, 255, 1, "batched.swan", 3, 1));
     assert(swan_runtime_get_error(batchedCancelContext, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
     swan_runtime_generated_leave(batchedCancelContext);
