@@ -264,86 +264,130 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
                             !sourceDeclaration || !sourceDeclaration->storageAddress)
                             continue;
 
-                        // The optimization is intentionally basic-block local.
-                        // A use in any other reachable block means the loaded
-                        // value may remain live across a branch/join; treating
-                        // it as a local borrow here would suppress the retain
-                        // needed by that cross-block lifetime.
-                        bool usedOutsideBlock = false;
-                        for (const auto& otherBlock : function.blocks) {
-                            if (otherBlock.id == block.id ||
-                                !reachable.count(otherBlock.id)) continue;
-                            for (const auto& otherStatement : otherBlock.statements) {
-                                if (std::find(otherStatement.operands.begin(),
-                                              otherStatement.operands.end(), local.id) !=
-                                    otherStatement.operands.end()) {
-                                    usedOutsideBlock = true;
+                        // Permit a borrow across a straight-line CFG chain.
+                        // Branches and joins remain conservative until a full
+                        // path-sensitive proof is available.
+                        std::unordered_set<mir::BlockId> useBlocks;
+                        std::unordered_map<mir::BlockId, std::size_t> lastUseByBlock;
+                        bool validUses = true;
+                        for (const auto& useBlock : function.blocks) {
+                            if (!reachable.count(useBlock.id)) continue;
+                            for (std::size_t index = 0;
+                                 index < useBlock.statements.size(); ++index) {
+                                const auto& statement = useBlock.statements[index];
+                                for (std::size_t operand = 0;
+                                     operand < statement.operands.size(); ++operand) {
+                                    if (statement.operands[operand] != local.id) continue;
+                                    if (useBlock.id == block.id &&
+                                        index <= definitionIndex) {
+                                        validUses = false;
+                                        continue;
+                                    }
+                                    const bool receiver =
+                                        operand == 0 &&
+                                        ((loadedKind == ir::TypeKind::Array &&
+                                          (statement.sourceOpcode == ir::Opcode::GetIndex ||
+                                           statement.sourceOpcode == ir::Opcode::SetIndex)) ||
+                                         (loadedKind == ir::TypeKind::Aggregate &&
+                                          (statement.sourceOpcode == ir::Opcode::GetMember ||
+                                           statement.sourceOpcode == ir::Opcode::SetMember)) ||
+                                         (loadedKind == ir::TypeKind::String &&
+                                          statement.sourceOpcode == ir::Opcode::GetIndex));
+                                    if (!receiver) {
+                                        validUses = false;
+                                        continue;
+                                    }
+                                    useBlocks.insert(useBlock.id);
+                                    lastUseByBlock[useBlock.id] = index;
+                                }
+                            }
+                            if (useBlock.terminator.returnValue == local.id ||
+                                useBlock.terminator.condition == local.id ||
+                                std::find(useBlock.terminator.callArguments.begin(),
+                                          useBlock.terminator.callArguments.end(), local.id) !=
+                                    useBlock.terminator.callArguments.end())
+                                validUses = false;
+                        }
+                        if (!validUses || useBlocks.empty()) continue;
+
+                        std::unordered_map<mir::BlockId, std::size_t> predecessorCount;
+                        for (const auto& candidate : function.blocks) {
+                            if (!reachable.count(candidate.id)) continue;
+                            for (auto successor : successors(candidate))
+                                if (reachable.count(successor))
+                                    ++predecessorCount[successor];
+                        }
+
+                        std::vector<const mir::BasicBlock*> borrowChain;
+                        std::unordered_set<mir::BlockId> visited;
+                        mir::BlockId current = block.id;
+                        bool chainProven = true;
+                        while (chainProven) {
+                            if (!visited.insert(current).second) {
+                                chainProven = false;
+                                break;
+                            }
+                            const auto currentBlock = std::find_if(
+                                function.blocks.begin(), function.blocks.end(),
+                                [&](const mir::BasicBlock& candidate) {
+                                    return candidate.id == current;
+                                });
+                            if (currentBlock == function.blocks.end()) {
+                                chainProven = false;
+                                break;
+                            }
+                            borrowChain.push_back(&*currentBlock);
+                            useBlocks.erase(current);
+                            if (useBlocks.empty()) break;
+
+                            const auto nextBlocks = successors(*currentBlock);
+                            if (nextBlocks.size() != 1 ||
+                                !reachable.count(nextBlocks.front()) ||
+                                predecessorCount[nextBlocks.front()] != 1) {
+                                chainProven = false;
+                                break;
+                            }
+                            current = nextBlocks.front();
+                        }
+                        if (!chainProven || !useBlocks.empty() || borrowChain.empty())
+                            continue;
+
+                        const mir::BasicBlock* finalUseBlock = borrowChain.back();
+                        const auto finalUse = lastUseByBlock.find(finalUseBlock->id);
+                        if (finalUse == lastUseByBlock.end()) continue;
+                        const std::size_t lastUse = finalUse->second;
+
+                        bool sourceInvalidated = false;
+                        for (std::size_t chainIndex = 0;
+                             chainIndex < borrowChain.size() && !sourceInvalidated;
+                             ++chainIndex) {
+                            const auto& chainBlock = *borrowChain[chainIndex];
+                            const std::size_t firstStatement =
+                                chainIndex == 0 ? definitionIndex + 1 : 0;
+                            const std::size_t endStatement =
+                                chainIndex + 1 == borrowChain.size()
+                                    ? lastUse + 1 : chainBlock.statements.size();
+                            for (std::size_t index = firstStatement;
+                                 index < endStatement; ++index) {
+                                const auto opcode = chainBlock.statements[index].sourceOpcode;
+                                // Stores, calls, and task suspension may
+                                // invalidate the symbol-backed source storage.
+                                if (opcode == ir::Opcode::Store ||
+                                    opcode == ir::Opcode::Call ||
+                                    opcode == ir::Opcode::IndirectCall ||
+                                    opcode == ir::Opcode::TaskGet) {
+                                    sourceInvalidated = true;
                                     break;
                                 }
                             }
-                            if (usedOutsideBlock ||
-                                otherBlock.terminator.returnValue == local.id ||
-                                otherBlock.terminator.condition == local.id ||
-                                std::find(otherBlock.terminator.callArguments.begin(),
-                                          otherBlock.terminator.callArguments.end(), local.id) !=
-                                    otherBlock.terminator.callArguments.end()) {
-                                usedOutsideBlock = true;
-                                break;
-                            }
-                        }
-
-                        bool used = false;
-                        bool validUses = !usedOutsideBlock;
-                        std::size_t lastUse = definitionIndex;
-                        for (std::size_t index = definitionIndex + 1;
-                             index < block.statements.size(); ++index) {
-                            const auto& statement = block.statements[index];
-                            for (std::size_t operand = 0;
-                                 operand < statement.operands.size(); ++operand) {
-                                if (statement.operands[operand] != local.id) continue;
-                                used = true;
-                                lastUse = index;
-                                const bool receiver =
-                                    operand == 0 &&
-                                    ((loadedKind == ir::TypeKind::Array &&
-                                      (statement.sourceOpcode == ir::Opcode::GetIndex ||
-                                       statement.sourceOpcode == ir::Opcode::SetIndex)) ||
-                                     (loadedKind == ir::TypeKind::Aggregate &&
-                                      (statement.sourceOpcode == ir::Opcode::GetMember ||
-                                       statement.sourceOpcode == ir::Opcode::SetMember)) ||
-                                     (loadedKind == ir::TypeKind::String &&
-                                      statement.sourceOpcode == ir::Opcode::GetIndex));
-                                if (!receiver) validUses = false;
-                            }
-                        }
-                        if (block.terminator.returnValue == local.id ||
-                            block.terminator.condition == local.id ||
-                            std::find(block.terminator.callArguments.begin(),
-                                      block.terminator.callArguments.end(), local.id) !=
-                                block.terminator.callArguments.end())
-                            validUses = false;
-                        if (!used || !validUses) continue;
-
-                        bool sourceInvalidated = false;
-                        for (std::size_t index = definitionIndex + 1;
-                             index <= lastUse && index < block.statements.size(); ++index) {
-                            const auto opcode = block.statements[index].sourceOpcode;
-                            // An intervening store may rebind the source slot
-                            // through an alias; a call or suspension may
-                            // mutate it outside this block. Keep the borrow
-                            // proof conservative across all such boundaries.
-                            if (opcode == ir::Opcode::Store ||
-                                opcode == ir::Opcode::Call ||
-                                opcode == ir::Opcode::IndirectCall ||
-                                opcode == ir::Opcode::TaskGet) {
+                            if (chainIndex + 1 < borrowChain.size() &&
+                                chainBlock.terminator.kind == mir::TerminatorKind::Call)
                                 sourceInvalidated = true;
-                                break;
-                            }
                         }
                         if (!sourceInvalidated) {
                             proven = true;
                             provenOwner = sourceStorage;
-                            provenLastUseBlock = block.id;
+                            provenLastUseBlock = finalUseBlock->id;
                             provenLastUseStatement = lastUse;
                             break;
                         }
