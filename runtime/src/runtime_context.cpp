@@ -734,14 +734,18 @@ extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint6
 namespace {
 void addGeneratedSteps(SwanRuntimeContext* context, uint64_t amount) {
     if (!context || !amount) return;
-    uint64_t current = context->steps.load(std::memory_order_relaxed);
-    for (;;) {
-        const uint64_t next = amount > std::numeric_limits<uint64_t>::max() - current
-            ? std::numeric_limits<uint64_t>::max() : current + amount;
-        if (context->steps.compare_exchange_weak(
-                current, next, std::memory_order_relaxed,
-                std::memory_order_relaxed)) return;
-    }
+    // Generated code flushes metrics in batches. Use one uncontended atomic
+    // read-modify-write on the common path; pay for saturation only at the
+    // uint64_t boundary rather than running a CAS retry loop on every poll.
+    const uint64_t previous = context->steps.fetch_add(
+        amount, std::memory_order_relaxed);
+    if (amount <= std::numeric_limits<uint64_t>::max() - previous) return;
+
+    uint64_t wrapped = previous + amount;
+    while (wrapped != std::numeric_limits<uint64_t>::max() &&
+           !context->steps.compare_exchange_weak(
+               wrapped, std::numeric_limits<uint64_t>::max(),
+               std::memory_order_relaxed, std::memory_order_relaxed)) {}
 }
 }
 
