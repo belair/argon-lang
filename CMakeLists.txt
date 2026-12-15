@@ -41,7 +41,7 @@ find_package(Threads REQUIRED)
 
 enable_testing()
 
-add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/src/event_log.cpp runtime/src/runtime_context.cpp runtime/src/channel.cpp runtime/Runtime.cpp)
+add_library(swan_runtime STATIC runtime/src/memory.cpp runtime/src/event_log.cpp runtime/src/runtime_context.cpp runtime/src/channel.cpp runtime/src/executor.cpp runtime/Runtime.cpp)
 target_include_directories(swan_runtime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/runtime/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -90,6 +90,12 @@ target_link_libraries(swan_runtime_context_tests PRIVATE swan_runtime)
 target_compile_options(swan_runtime_context_tests PRIVATE -UNDEBUG)
 add_test(NAME swan_runtime_context_tests COMMAND swan_runtime_context_tests)
 set_tests_properties(swan_runtime_context_tests PROPERTIES TIMEOUT 30)
+
+add_executable(swan_runtime_executor_tests tests/runtime_executor_tests.cpp)
+target_link_libraries(swan_runtime_executor_tests PRIVATE swan_runtime)
+target_compile_options(swan_runtime_executor_tests PRIVATE -UNDEBUG)
+add_test(NAME swan_runtime_executor_tests COMMAND swan_runtime_executor_tests)
+set_tests_properties(swan_runtime_executor_tests PROPERTIES TIMEOUT 30)
 
 add_library(swanc_lexer
     src/Lexer.cpp
