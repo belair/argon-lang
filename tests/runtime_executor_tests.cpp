@@ -73,6 +73,18 @@ void rejectSelfDestroy(std::uint64_t index, void* data) {
             static_cast<SwanRuntimeExecutor*>(data)));
 }
 
+struct BlockingState {
+    std::atomic<bool> started{false};
+    std::atomic<bool> release{false};
+};
+
+void blockUntilReleased(std::uint64_t, void* data) {
+    auto& state = *static_cast<BlockingState*>(data);
+    state.started.store(true, std::memory_order_release);
+    while (!state.release.load(std::memory_order_acquire))
+        std::this_thread::yield();
+}
+
 } // namespace
 
 int main() {
@@ -131,6 +143,54 @@ int main() {
     assert(swan_runtime_executor_parallel_for(
         executor, nullptr, 0, 10, 1, countInner, &nested));
     assert(nested.innerCount.load() == 138);
+
+    // Multiple external submitters may use the same executor concurrently.
+    std::atomic<std::uint64_t> concurrentCount{0};
+    auto concurrentCallback = [](std::uint64_t, void* data) {
+        static_cast<std::atomic<std::uint64_t>*>(data)->fetch_add(
+            1, std::memory_order_relaxed);
+    };
+    std::atomic<bool> firstSubmitSucceeded{false};
+    std::atomic<bool> secondSubmitSucceeded{false};
+    std::thread firstSubmitter([&] {
+        firstSubmitSucceeded.store(swan_runtime_executor_parallel_for(
+            executor, nullptr, 0, 5000, 3, concurrentCallback, &concurrentCount));
+    });
+    std::thread secondSubmitter([&] {
+        secondSubmitSucceeded.store(swan_runtime_executor_parallel_for(
+            executor, nullptr, 0, 5000, 5, concurrentCallback, &concurrentCount));
+    });
+    firstSubmitter.join();
+    secondSubmitter.join();
+    assert(firstSubmitSucceeded.load());
+    assert(secondSubmitSucceeded.load());
+    assert(concurrentCount.load() == 10000);
+
+    // Executor destruction closes submission and drains active work before
+    // joining its workers.
+    SwanRuntimeExecutor* drainingExecutor = swan_runtime_executor_create(3);
+    assert(drainingExecutor);
+    BlockingState blocking;
+    std::atomic<bool> parallelCallReturned{false};
+    std::atomic<bool> destroyReturned{false};
+    std::thread activeCall([&] {
+        assert(swan_runtime_executor_parallel_for(
+            drainingExecutor, nullptr, 0, 3, 1, blockUntilReleased, &blocking));
+        parallelCallReturned.store(true, std::memory_order_release);
+    });
+    while (!blocking.started.load(std::memory_order_acquire))
+        std::this_thread::yield();
+    std::thread destroyer([&] {
+        assert(swan_runtime_executor_destroy(drainingExecutor));
+        destroyReturned.store(true, std::memory_order_release);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    assert(!destroyReturned.load(std::memory_order_acquire));
+    blocking.release.store(true, std::memory_order_release);
+    activeCall.join();
+    destroyer.join();
+    assert(parallelCallReturned.load(std::memory_order_acquire));
+    assert(destroyReturned.load(std::memory_order_acquire));
 
     // Context cancellation propagates into active work and the enclosing call
     // returns only after all registered worker tasks have left the context.
