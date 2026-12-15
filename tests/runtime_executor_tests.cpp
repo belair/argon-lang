@@ -79,6 +79,20 @@ void runCrossExecutorNested(std::uint64_t index, void* data) {
         state.inner, nullptr, 0, 8, 1, attemptOuterDestroy, &state));
 }
 
+struct ContextPropagationState {
+    SwanRuntimeContext* context;
+    std::atomic<std::uint64_t> calls{0};
+    std::atomic<bool> valid{true};
+};
+
+void verifyContextPropagation(std::uint64_t, void* data) {
+    auto& state = *static_cast<ContextPropagationState*>(data);
+    if (swan_runtime_current() != state.context ||
+        swan_runtime_generation(state.context) == 0)
+        state.valid.store(false, std::memory_order_release);
+    state.calls.fetch_add(1, std::memory_order_relaxed);
+}
+
 void cancelFromCallback(std::uint64_t, void* data) {
     swan_runtime_cancel(static_cast<SwanRuntimeContext*>(data));
 }
@@ -226,6 +240,12 @@ int main() {
     // returns only after all registered worker tasks have left the context.
     SwanRuntimeContext* context = swan_runtime_create(nullptr);
     assert(context);
+    ContextPropagationState propagation{context};
+    assert(swan_runtime_executor_parallel_for(
+        executor, context, 0, 1000, 3, verifyContextPropagation, &propagation));
+    assert(propagation.valid.load(std::memory_order_acquire));
+    assert(propagation.calls.load(std::memory_order_relaxed) == 1000);
+    assert(swan_runtime_current() == nullptr);
     assert(!swan_runtime_executor_parallel_for(
         executor, context, 0, 100, 1, throwFromCallback, nullptr));
     SwanRuntimeError callbackError{};
