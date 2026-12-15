@@ -187,9 +187,17 @@ Existing `SwanMemoryStats.live_bytes` continues to count payload bytes, while co
 
 ### Phase 4 — Multicore executor
 
-- Implement bounded workers, task queues, work stealing, cancellation, structured task groups, and deterministic shutdown.
-- Add stress tests for task races, panic propagation, nested parallelism, worker starvation, and context teardown.
-- Add explicit parallel loop/task APIs and compiler lowering.
+The first runtime executor API is now implemented:
+
+- `swan_runtime_executor_create` creates a bounded executor configuration; worker threads are started lazily on the first parallel operation. A zero worker count selects detected logical CPUs, capped at 256.
+- `swan_runtime_executor_parallel_for` is a synchronous structured parallel loop. The submitting thread participates, and background workers use per-worker deques with work stealing. Workers dynamically claim bounded index ranges, avoiding one queue allocation per loop iteration.
+- A zero grain selects an adaptive chunk size. Empty ranges are no-ops, invalid ranges fail, and range reservation is overflow-safe at the `uint64_t` boundary.
+- Passing a runtime context registers the caller and worker tasks, propagates the context to worker TLS, checks cancellation between chunks, and makes context teardown wait for active work.
+- Callback exceptions are contained at the C ABI and reported as a failed operation. Executor destruction waits for active calls; self-destruction from one of its callbacks is rejected to avoid deadlock.
+- Tests cover exactly-once index execution, deterministic reduction, observed parallel overlap, nested parallel loops, cancellation/context teardown, callback failure recovery, self-destruction rejection, single-worker mode, and automatic worker selection.
+
+Remaining executor work includes language syntax and compiler lowering, explicit task-group handles/futures, richer panic payload propagation, worker-local allocation regions, and broader starvation/oversubscription benchmarks. The current API is an explicit runtime primitive; it does not make ordinary sequential loops parallel automatically.
+
 - Demonstrate scaling on independent workloads; do not infer parallelism from LLVM code generation.
 
 ### Phase 5 — Data representation and runtime footprint
