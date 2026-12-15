@@ -6,10 +6,13 @@ on:
     paths:
       - "runtime/src/runtime_context.cpp"
       - "runtime/src/memory.cpp"
+      - "runtime/src/executor.cpp"
       - "runtime/include/swan/runtime.h"
       - "src/LLVMIR.cpp"
       - "tests/llvm_ir_tests.cpp"
       - "tests/runtime_context_tests.cpp"
+      - "tests/runtime_executor_tests.cpp"
+      - "CMakeLists.txt"
       - ".github/workflows/runtime-hotpath-tests.yml"
   workflow_dispatch:
 
@@ -33,9 +36,9 @@ jobs:
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_BUILD_TYPE=Release
-      - name: Build compiler and runtime context tests
-        run: cmake --build build --target swanc swan_llvm_ir_tests swan_runtime_context_tests --parallel 2
-      - name: Run LLVM and runtime context tests
+      - name: Build compiler and runtime context/executor tests
+        run: cmake --build build --target swanc swan_llvm_ir_tests swan_runtime_context_tests swan_runtime_executor_tests --parallel 2
+      - name: Run LLVM and runtime context/executor tests
         run: |
           ctest --test-dir build -R swan_llvm_ir_tests --output-on-failure
-          ctest --test-dir build -R swan_runtime_context_tests --output-on-failure
+          ctest --test-dir build -R 'swan_runtime_(context|executor)_tests' --output-on-failure
