@@ -27,7 +27,7 @@ The runtime currently exposes task-lifetime registration and bounded channels, b
 
 ### 1. Compiler Managed Memory (CMM)
 
-CMM is the default memory-lifetime system. It is a compiler pipeline, not a runtime collector and not a synonym for reference counting.
+CMM is the default memory-lifetime system. Its central model is compile-time reference accounting: the compiler tracks ownership-producing definitions, aliases, transfers, and last uses across the control-flow graph, then emits deterministic cleanup. It resembles reference counting conceptually, but the counts and lifetime decisions are resolved during compilation rather than maintained by runtime increments/decrements. It is not a runtime collector.
 
 Pipeline:
 
@@ -39,7 +39,7 @@ Pipeline:
 6. **Storage planning** selects registers, stack slots, async frames, regions, or heap storage.
 7. **Drop planning** emits deterministic destruction at last-use/lifetime boundaries and on every exit edge.
 8. **CMM verification** checks ownership, initialization, alias, frame-layout, and cleanup invariants before lowering.
-9. **LLVM lowering** emits direct storage operations and destructor calls. Ordinary owned values must not need runtime retain/decrement traffic.
+9. **LLVM lowering** emits direct storage operations and destructor calls. Ordinary uniquely owned values and compiler-proven borrows must not need runtime retain/decrement traffic. Runtime reference counting is a compatibility fallback only for legacy or explicitly shared ABI values while migration is incomplete.
 
 Rules:
 
@@ -161,6 +161,8 @@ Existing `live_bytes` currently counts payload bytes, while context quota reserv
 ### Phase 1 — Make CMM authoritative
 
 - Strengthen initialization/move/borrow verification.
+- Perform compile-time reference accounting over SSA values and CFG edges; make ownership transfers and last-owner cleanup explicit in the plan.
+- Elide runtime retain operations for compiler-proven short-lived receiver borrows whose source storage remains unchanged through their final use. The initial implementation deliberately limits this proof to one basic block.
 - Ensure all cleanup edges are generated and independently verified.
 - Replace retain/release generation for statically proven unique ownership with direct ownership transfer and drop calls.
 - Keep the legacy refcount runtime path temporarily for explicitly shared/legacy ABI values only.
