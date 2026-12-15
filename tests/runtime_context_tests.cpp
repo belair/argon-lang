@@ -688,7 +688,27 @@ int main() {
     swan_runtime_cancel(generatedSafepointContext);
     assert(!swan_runtime_generated_safepoint(generatedSafepointContext));
     swan_runtime_generated_leave(generatedSafepointContext);
+    SwanRuntimeMetrics generatedMetrics{};
+    swan_runtime_get_metrics(generatedSafepointContext, &generatedMetrics);
+    assert(generatedMetrics.steps_consumed == 3); // buffered steps flush on outer leave
     swan_runtime_destroy(generatedSafepointContext);
+
+    SwanRuntimeConfig limitedStepConfig{};
+    limitedStepConfig.max_steps = 5;
+    SwanRuntimeContext* limitedStepContext = swan_runtime_create(&limitedStepConfig);
+    assert(limitedStepContext);
+    assert(swan_runtime_generated_enter(
+        limitedStepContext, "limited", "limited.swan", 1, 1));
+    assert(swan_runtime_generated_block_enter(
+        limitedStepContext, 3, "limited.swan", 2, 1));
+    assert(!swan_runtime_generated_block_enter(
+        limitedStepContext, 3, "limited.swan", 3, 1));
+    assert(swan_runtime_get_error(limitedStepContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT);
+    swan_runtime_generated_leave(limitedStepContext);
+    swan_runtime_get_metrics(limitedStepContext, &generatedMetrics);
+    assert(generatedMetrics.steps_consumed == 3);
+    swan_runtime_destroy(limitedStepContext);
 
     swan_runtime_record_frame(context, 16000000);
     swan_runtime_record_frame(context, 21000000);
