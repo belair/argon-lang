@@ -710,6 +710,25 @@ int main() {
     assert(generatedMetrics.steps_consumed == 3);
     swan_runtime_destroy(limitedStepContext);
 
+    // Unlimited generated execution polls cancellation at a bounded interval,
+    // and the block that observes cancellation is not charged as executed.
+    SwanRuntimeContext* batchedCancelContext = swan_runtime_create(nullptr);
+    assert(batchedCancelContext);
+    assert(swan_runtime_generated_enter(
+        batchedCancelContext, "batched", "batched.swan", 1, 1));
+    for (uint32_t i = 0; i < 255; ++i)
+        assert(swan_runtime_generated_block_enter(
+            batchedCancelContext, 1, "batched.swan", 2, 1));
+    swan_runtime_cancel(batchedCancelContext);
+    assert(!swan_runtime_generated_block_enter(
+        batchedCancelContext, 1, "batched.swan", 3, 1));
+    assert(swan_runtime_get_error(batchedCancelContext, &error));
+    assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
+    swan_runtime_generated_leave(batchedCancelContext);
+    swan_runtime_get_metrics(batchedCancelContext, &generatedMetrics);
+    assert(generatedMetrics.steps_consumed == 255);
+    swan_runtime_destroy(batchedCancelContext);
+
     swan_runtime_record_frame(context, 16000000);
     swan_runtime_record_frame(context, 21000000);
 
