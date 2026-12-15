@@ -107,7 +107,7 @@ std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistryFor(SwanRuntimeC
 }
 
 struct alignas(std::max_align_t) ObjectHeader {
-    std::atomic<std::size_t> references{1};
+    std::size_t references{1};
     std::size_t size{0};
     void (*destroy)(void*){nullptr};
     std::shared_ptr<QuotaAllocationRegistry> quotaAllocationRegistry;
@@ -350,32 +350,24 @@ extern "C" void __swan_retain(void* object) {
     }
 
     auto& references = found->second->references;
-    auto count = references.load(std::memory_order_relaxed);
-    for (;;) {
-        // A zero count is the terminal state of an object whose final release
-        // won the race. Never resurrect it while it is awaiting registry removal.
-        if (count == 0) {
-            invalidReferenceOperations.fetch_add(1, std::memory_order_relaxed);
-            return;
-        }
-        if (count == std::numeric_limits<std::size_t>::max()) {
-            referenceOverflows.fetch_add(1, std::memory_order_relaxed);
-            return;
-        }
-        if (references.compare_exchange_weak(count, count + 1,
-                                             std::memory_order_relaxed,
-                                             std::memory_order_relaxed))
-            return;
+    // Every reference transition is serialized by this allocation shard.
+    // A plain increment is sufficient; an atomic RMW here duplicated the
+    // synchronization already provided by the shard lock.
+    if (references == 0) {
+        invalidReferenceOperations.fetch_add(1, std::memory_order_relaxed);
+        return;
     }
+    if (references == std::numeric_limits<std::size_t>::max()) {
+        referenceOverflows.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    ++references;
 }
 
 extern "C" void __swan_release(void* object) {
     if (!object) return;
     ObjectHeader* header = nullptr;
-    bool finalRelease = false;
     {
-        // Serialize registry lookup and reference-count transitions. The
-        // atomic count still arbitrates ownership across independent callers.
         auto& shard = allocationShard(object);
         std::lock_guard<RegistryMutex> lock(shard.mutex);
         const auto found = shard.entries.find(object);
@@ -384,32 +376,18 @@ extern "C" void __swan_release(void* object) {
             return;
         }
         header = found->second;
-        auto count = header->references.load(std::memory_order_relaxed);
-        for (;;) {
-            // Saturation is deliberately permanent: decrementing a saturated
-            // count could eventually free an object with outstanding owners.
-            if (count == std::numeric_limits<std::size_t>::max()) return;
-            if (count == 0) {
-                invalidReferenceOperations.fetch_add(1, std::memory_order_relaxed);
-                return;
-            }
-            if (header->references.compare_exchange_weak(
-                    count, count - 1, std::memory_order_acq_rel,
-                    std::memory_order_relaxed)) {
-                finalRelease = count == 1;
-                break;
-            }
+        std::size_t& references = header->references;
+        // Retain and release both hold this same shard lock, so the count
+        // transition and final registry removal are one indivisible operation.
+        // This avoids an atomic decrement and a second lock acquisition on
+        // the final-release path.
+        if (references == std::numeric_limits<std::size_t>::max()) return;
+        if (references == 0) {
+            invalidReferenceOperations.fetch_add(1, std::memory_order_relaxed);
+            return;
         }
-    }
-    if (!finalRelease) return;
-
-    {
-        auto& shard = allocationShard(object);
-        std::lock_guard<RegistryMutex> lock(shard.mutex);
-        const auto found = shard.entries.find(object);
-        if (found == shard.entries.end() || found->second != header) return;
-        // The zero reference count prevents new retains/releases from touching
-        // the payload while it waits for this exclusive shard removal.
+        --references;
+        if (references != 0) return;
         shard.entries.erase(found);
     }
 
@@ -420,7 +398,6 @@ extern "C" void __swan_release(void* object) {
     header->~ObjectHeader();
     std::free(header);
 }
-
 extern "C" void __swan_memory_stats(SwanMemoryStats* output) {
     if (!output) return;
     output->live_bytes = liveBytes.load(std::memory_order_relaxed);
