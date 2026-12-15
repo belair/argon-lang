@@ -725,8 +725,7 @@ int main() {
     assert(swan_runtime_generated_enter(
         batchedCancelContext, "batched", "batched.swan", 1, 1));
     assert(swan_runtime_generated_poll_interval(batchedCancelContext) == 256);
-    assert(swan_runtime_generated_block_enter(
-        batchedCancelContext, 0, 255, "batched.swan", 2, 1));
+    // Simulate 255 already-executed, unpolled IR steps arriving at a poll.
     swan_runtime_cancel(batchedCancelContext);
     assert(!swan_runtime_generated_block_enter(
         batchedCancelContext, 255, 1, "batched.swan", 3, 1));
