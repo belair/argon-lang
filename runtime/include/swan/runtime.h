@@ -164,8 +164,10 @@ int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
                                     uint32_t line, uint32_t column);
 void swan_runtime_generated_leave(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context);
+uint32_t swan_runtime_generated_poll_interval(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_block_enter(SwanRuntimeContext* context,
-    uint64_t steps, const char* file_name, uint32_t line, uint32_t column);
+    uint64_t completed_steps, uint64_t current_steps,
+    const char* file_name, uint32_t line, uint32_t column);
 int32_t swan_runtime_generated_consume_steps(SwanRuntimeContext* context, uint64_t steps);
 /* Main-entry helpers create/destroy a default context only when none is bound. */
 SwanRuntimeContext* swan_runtime_generated_main_enter(void);
