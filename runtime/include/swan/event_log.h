@@ -60,11 +60,20 @@ int swan_event_log_append_move(SwanEventLog *log, int32_t x, int32_t y);
 int swan_event_log_append_say(SwanEventLog *log, const char *text, size_t length);
 int swan_event_log_append_tick(SwanEventLog *log, uint32_t tick);
 int swan_event_log_append_quit(SwanEventLog *log);
+/* Validate and append a complete encoded event batch atomically. No bytes are
+ * appended if the input is malformed or the destination has insufficient space. */
+int swan_event_log_append_batch(SwanEventLog *log, const uint8_t *events, size_t length);
 
 void swan_event_iterator_init(SwanEventIterator *iterator, const uint8_t *data,
                               size_t size);
 /* Returns 1 for an event, 0 at end, and -1 for a malformed/truncated stream. */
 int swan_event_iterator_next(SwanEventIterator *iterator, SwanEventView *event);
+/* Decode up to capacity events. Returns 1 when events were produced, 0 at end,
+ * and -1 for invalid input or a malformed batch. On error the iterator and
+ * count are unchanged; returned text views point into the original byte stream. */
+int swan_event_iterator_next_batch(SwanEventIterator *iterator,
+                                   SwanEventView *events, size_t capacity,
+                                   size_t *count);
 
 #ifdef __cplusplus
 }
