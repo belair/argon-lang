@@ -670,8 +670,8 @@ int main() {
     directSafepointWorker.join();
     assert(directSafepointReturned.load(std::memory_order_acquire));
 
-    // Generated safepoints use the atomic fast path without debugger hooks,
-    // but switch to the synchronized path as soon as a hook is installed.
+    // Generated code batches ordinary polls and switches to per-block polling
+    // when a debugger hook is active at function entry.
     assert(swan_runtime_generated_poll_interval(nullptr) == 256);
     SwanRuntimeContext* generatedSafepointContext = swan_runtime_create(nullptr);
     assert(generatedSafepointContext);
