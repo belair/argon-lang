@@ -23,6 +23,16 @@ int main() {
     __swan_memory_stats(&allocated);
     assert(allocated.live_objects == 1);
     assert(allocated.live_bytes >= sizeof(std::size_t));
+    SwanMemoryStatsV2 allocatedV2{};
+    __swan_memory_stats_v2(&allocatedV2);
+    assert(allocatedV2.version == 2);
+    assert(allocatedV2.struct_size == sizeof(SwanMemoryStatsV2));
+    assert(allocatedV2.live_objects == 1);
+    assert(allocatedV2.live_payload_bytes == sizeof(std::size_t));
+    assert(allocatedV2.live_header_bytes > 0);
+    assert(allocatedV2.live_managed_bytes ==
+           allocatedV2.live_payload_bytes + allocatedV2.live_header_bytes);
+    assert(allocatedV2.peak_managed_bytes >= allocatedV2.live_managed_bytes);
 
     __swan_retain(object);
     __swan_release(object);
@@ -91,6 +101,15 @@ int main() {
     __swan_memory_stats(&after);
     assert(after.live_objects == 0);
     assert(after.live_bytes == 0);
+    SwanMemoryStatsV2 afterV2{};
+    __swan_memory_stats_v2(&afterV2);
+    assert(afterV2.live_payload_bytes == 0);
+    assert(afterV2.live_header_bytes == 0);
+    assert(afterV2.live_managed_bytes == 0);
+    assert(afterV2.peak_payload_bytes >= 1);
+    assert(afterV2.peak_header_bytes > 0);
+    assert(afterV2.peak_managed_bytes >= afterV2.peak_payload_bytes +
+                                           afterV2.peak_header_bytes);
     assert(after.peak_objects >= 1);
     assert(after.peak_bytes >= 1);
     assert(after.allocation_failures == 0);
