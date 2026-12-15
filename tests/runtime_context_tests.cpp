@@ -395,6 +395,38 @@ int main() {
     // Context cleanup releases quota accounting before the object itself.
     __swan_release(survivingManagedAllocation);
 
+    // Final object release may race context teardown. The intrusive quota
+    // list and object header must remain synchronized so neither side reads a
+    // freed header or releases quota through a destroyed context.
+    {
+        SwanRuntimeConfig concurrentQuotaConfig{};
+        concurrentQuotaConfig.max_heap_bytes = 16384;
+        SwanRuntimeContext* concurrentQuotaContext =
+            swan_runtime_create(&concurrentQuotaConfig);
+        assert(concurrentQuotaContext);
+        swan_runtime_set_current(concurrentQuotaContext);
+        std::vector<void*> concurrentObjects;
+        concurrentObjects.reserve(64);
+        for (int i = 0; i < 64; ++i) {
+            void* object = __swan_allocate(8, nullptr);
+            assert(object);
+            concurrentObjects.push_back(object);
+        }
+        std::atomic<bool> beginConcurrentRelease{false};
+        std::thread concurrentReleaser([&] {
+            while (!beginConcurrentRelease.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            for (void* object : concurrentObjects) {
+                __swan_release(object);
+                std::this_thread::yield();
+            }
+        });
+        swan_runtime_set_current(nullptr);
+        beginConcurrentRelease.store(true, std::memory_order_release);
+        swan_runtime_destroy(concurrentQuotaContext);
+        concurrentReleaser.join();
+    }
+
     // Array, enum, and task payload buffers are inline and charged as
     // part of their owning managed object, not hidden raw malloc allocations.
     SwanRuntimeConfig aggregateQuotaConfig{};
