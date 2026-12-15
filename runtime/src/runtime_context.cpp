@@ -184,8 +184,15 @@ namespace {
 void flushGeneratedSteps(SwanRuntimeContext* context) {
     if (!context || generatedPollState.context != context ||
         generatedPollState.pendingSteps == 0) return;
-    context->steps.fetch_add(generatedPollState.pendingSteps,
-                             std::memory_order_relaxed);
+    const uint64_t amount = generatedPollState.pendingSteps;
+    uint64_t current = context->steps.load(std::memory_order_relaxed);
+    for (;;) {
+        const uint64_t next = amount > std::numeric_limits<uint64_t>::max() - current
+            ? std::numeric_limits<uint64_t>::max() : current + amount;
+        if (context->steps.compare_exchange_weak(
+                current, next, std::memory_order_relaxed,
+                std::memory_order_relaxed)) break;
+    }
     generatedPollState.pendingSteps = 0;
 }
 
@@ -756,12 +763,14 @@ extern "C" int32_t swan_runtime_generated_block_enter(
         generatedPollState.unitsUntilPoll = GeneratedPollInterval;
         generatedPollState.pendingSteps = 0;
     }
-    generatedPollState.pendingSteps += steps;
-
     const bool slow = context->slowSafepoint.load(std::memory_order_acquire);
     const uint64_t pollUnits = steps ? steps : 1;
     if (!slow && pollUnits < generatedPollState.unitsUntilPoll) {
         generatedPollState.unitsUntilPoll -= static_cast<uint32_t>(pollUnits);
+        generatedPollState.pendingSteps =
+            steps > std::numeric_limits<uint64_t>::max() - generatedPollState.pendingSteps
+                ? std::numeric_limits<uint64_t>::max()
+                : generatedPollState.pendingSteps + steps;
         return 1;
     }
 
@@ -769,8 +778,11 @@ extern "C" int32_t swan_runtime_generated_block_enter(
     if (steps && !swan_runtime_generated_update_frame_location(
             context, fileName, line, column)) return 0;
     flushGeneratedSteps(context);
-    if (slow) return swan_runtime_safepoint(context);
-    return swan_runtime_check(context);
+    const int32_t accepted = slow
+        ? swan_runtime_safepoint(context) : swan_runtime_check(context);
+    if (!accepted) return 0;
+    generatedPollState.pendingSteps = steps;
+    return 1;
 }
 
 extern "C" int32_t swan_runtime_enter_frame(SwanRuntimeContext* context,
