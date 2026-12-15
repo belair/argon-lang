@@ -69,6 +69,37 @@ std::vector<Diagnostic> Verifier::verify(const mir::Module& module, const Plan& 
             if (item.borrowedEscape && item.escape != EscapeKind::None)
                 report("borrowed value escapes its proven lifetime", function.name,
                        mir::InvalidBlock, local.id);
+            if (item.borrowedOwner != mir::InvalidLocal) {
+                const auto* owner = function.local(item.borrowedOwner);
+                if (item.ownership != OwnershipKind::Borrowed || !owner ||
+                    !owner->storageAddress) {
+                    report("borrowed alias has no valid symbol-backed owner",
+                           function.name, mir::InvalidBlock, local.id);
+                }
+                const auto* lastUseBlock = function.block(item.borrowedLastUseBlock);
+                if (!lastUseBlock ||
+                    item.borrowedLastUseStatement >= lastUseBlock->statements.size()) {
+                    report("borrowed alias has no valid final-use position",
+                           function.name, item.borrowedLastUseBlock, local.id);
+                } else {
+                    const auto& lastUse =
+                        lastUseBlock->statements[item.borrowedLastUseStatement];
+                    const bool receiverUse = !lastUse.operands.empty() &&
+                        lastUse.operands.front() == local.id &&
+                        (lastUse.sourceOpcode == ir::Opcode::GetIndex ||
+                         lastUse.sourceOpcode == ir::Opcode::SetIndex ||
+                         lastUse.sourceOpcode == ir::Opcode::GetMember ||
+                         lastUse.sourceOpcode == ir::Opcode::SetMember);
+                    if (!receiverUse)
+                        report("borrowed alias final use is not a supported receiver operation",
+                               function.name, item.borrowedLastUseBlock, local.id);
+                }
+            } else if (item.borrowedLastUseBlock != mir::InvalidBlock ||
+                       item.borrowedLastUseStatement !=
+                           static_cast<std::size_t>(-1)) {
+                report("borrowed alias has incomplete owner lifetime metadata",
+                       function.name, mir::InvalidBlock, local.id);
+            }
 
             if (item.storage == StorageKind::Stack) {
                 if (item.offset == static_cast<std::size_t>(-1) ||
