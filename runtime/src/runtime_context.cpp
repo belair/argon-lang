@@ -702,6 +702,9 @@ extern "C" int32_t swan_runtime_generated_block_enter(
     if (!steps) return 1;
     if (!swan_runtime_generated_update_frame_location(
             context, fileName, line, column)) return 0;
+    // Preserve the second cancellation/timeout poll that the former
+    // generated_consume_steps call performed after updating source location.
+    if (!swan_runtime_check(context)) return 0;
     return consumeStepsAfterCheck(context, steps);
 }
 
