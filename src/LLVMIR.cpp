@@ -427,8 +427,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    &fi->getEntryBlock(), fi->getEntryBlock().begin());
   auto* runtimePollCountdownSlot = runtimeAllocaBuilder.CreateAlloca(
    i32RuntimeType, nullptr, "swan.runtime.poll.countdown");
+  // Pending steps are bounded by the 1024-step poll interval. Widen only
+  // when crossing the runtime ABI, keeping the generated hot-path counter 32-bit.
   auto* runtimePendingStepsSlot = runtimeAllocaBuilder.CreateAlloca(
-   i64Type, nullptr, "swan.runtime.pending.steps");
+   i32RuntimeType, nullptr, "swan.runtime.pending.steps");
   auto* runtimePollReadyBlock = llvm::BasicBlock::Create(
    c, "swan.runtime.poll.ready", fi);
   auto* runtimeFailureBlock = llvm::BasicBlock::Create(
@@ -488,7 +490,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    runtimeGeneratedPollIntervalFunction, {runtimeContext},
    "swan.runtime.poll.interval.value");
   b.CreateStore(runtimePollInterval, runtimePollCountdownSlot);
-  b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
+  b.CreateStore(llvm::ConstantInt::get(i32RuntimeType, 0),
                 runtimePendingStepsSlot);
   b.CreateBr(sourceEntryBlock);
 
@@ -816,15 +818,21 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     "swan.runtime.poll.next");
    b.CreateStore(nextPollCount, runtimePollCountdownSlot);
    auto* completedFastSteps = b.CreateLoad(
-    i64Type, runtimePendingStepsSlot, "swan.runtime.steps.pending");
+    i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.steps.pending");
+   const auto fastBlockSteps = static_cast<std::uint32_t>(
+    std::min<std::uint64_t>(
+     blockSteps, std::numeric_limits<std::uint32_t>::max()));
    b.CreateStore(b.CreateAdd(
-    completedFastSteps, llvm::ConstantInt::get(i64Type, blockSteps),
+    completedFastSteps,
+    llvm::ConstantInt::get(i32RuntimeType, fastBlockSteps),
     "swan.runtime.steps.accumulated"), runtimePendingStepsSlot);
    b.CreateBr(instructionBlock);
 
    b.SetInsertPoint(pollBlock);
-   auto* completedPollSteps = b.CreateLoad(
-    i64Type, runtimePendingStepsSlot, "swan.runtime.steps.completed");
+   auto* completedPollSteps32 = b.CreateLoad(
+    i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.steps.completed");
+   auto* completedPollSteps = b.CreateZExt(
+    completedPollSteps32, i64Type, "swan.runtime.steps.completed.wide");
    auto* blockAccepted = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
     runtimeContext, completedPollSteps,
     llvm::ConstantInt::get(i64Type, blockSteps), sourceFile,
@@ -1673,8 +1681,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
      : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
         f.sourceFile, "swan.runtime.return.file"));
-    auto* completedReturnSteps = b.CreateLoad(
-     i64Type, runtimePendingStepsSlot, "swan.runtime.return.steps");
+    auto* completedReturnSteps32 = b.CreateLoad(
+     i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.return.steps");
+    auto* completedReturnSteps = b.CreateZExt(
+     completedReturnSteps32, i64Type, "swan.runtime.return.steps.wide");
     auto* returnGuard = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
      runtimeContext, completedReturnSteps,
      llvm::ConstantInt::get(i64Type, 0), returnSourceFile,
@@ -1711,8 +1721,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     break;
    }
    case ir::Terminator::Kind::Unreachable: {
-    auto* completedUnreachableSteps = b.CreateLoad(
-     i64Type, runtimePendingStepsSlot, "swan.runtime.unreachable.steps");
+    auto* completedUnreachableSteps32 = b.CreateLoad(
+     i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.unreachable.steps");
+    auto* completedUnreachableSteps = b.CreateZExt(
+     completedUnreachableSteps32, i64Type,
+     "swan.runtime.unreachable.steps.wide");
     llvm::Value* unreachableSourceFile = f.sourceFile.empty()
      ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
      : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
