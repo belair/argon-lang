@@ -154,8 +154,7 @@ jobs:
           ./std_sort-program
           swanc -c std_sort.swan -o std_sort.o
           test -s std_sort.o
-      - name: Create Linux/macOS archive
-        if: runner.os != 'Windows'
+      - name: Create platform archive
         shell: bash
         run: |
           archive="swan-${{ matrix.name }}.tar.gz"
