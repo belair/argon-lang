@@ -77,20 +77,41 @@ jobs:
           sudo apt-get install --yes clang-20 llvm-20-dev lld-20
           echo "SWAN_LLVM_DIR=$(llvm-config-20 --cmakedir)" >> "$GITHUB_ENV"
 
-      - name: Install macOS LLVM
-        if: runner.os == 'macOS'
+      - name: Cache macOS Intel LLVM SDK
+        if: matrix.name == 'macos-x64'
+        uses: actions/cache@v4
+        with:
+          path: llvm-sdk
+          key: swan-llvm-20.1.8-macos-x64-85dcaffa5b61f09080879d1ca2fbe67b550bda8884bc5625aee3bcfc73e7ca5d-v1
+
+      - name: Install macOS Intel LLVM 20 prebuilt SDK
+        if: matrix.name == 'macos-x64'
+        shell: bash
         run: |
-          # On Intel runners Homebrew may report a non-zero install status
-          # after LLVM is installed because a transitive Python formula cannot
-          # overwrite pre-existing runner symlinks. Accept that recoverable
-          # link conflict only when both requested formulae are installed.
-          if ! brew install llvm@20; then
-            # Homebrew may return non-zero after the LLVM formula itself was
-            # installed because a transitive Python formula could not replace
-            # an existing runner symlink. Accept only that recoverable case.
-            brew list --versions llvm@20 >/dev/null
+          set -euo pipefail
+          mkdir -p llvm-sdk
+          config="$(find llvm-sdk -name LLVMConfig.cmake -print -quit)"
+          if [[ -z "$config" ]]; then
+            archive="$RUNNER_TEMP/clang+llvm-20.1.8-x86_64-macos.tar.xz"
+            curl --fail --location --retry 3 --retry-delay 2 \
+              "https://github.com/awakecoding/llvm-prebuilt/releases/download/v2026.2.0/clang+llvm-20.1.8-x86_64-macos.tar.xz" \
+              --output "$archive"
+            echo "85dcaffa5b61f09080879d1ca2fbe67b550bda8884bc5625aee3bcfc73e7ca5d  $archive" | shasum -a 256 --check
+            tar -xf "$archive" -C llvm-sdk
+            config="$(find llvm-sdk -name LLVMConfig.cmake -print -quit)"
           fi
-          brew install ninja
+          test -n "$config"
+          llvm_root="$(cd "$(dirname "$config")/../../.." && pwd)"
+          llvm_bin="$llvm_root/bin"
+          test -x "$llvm_bin/llvm-config"
+          echo "$llvm_bin" >> "$GITHUB_PATH"
+          echo "SWAN_LLVM_DIR=$(dirname "$config")" >> "$GITHUB_ENV"
+          echo "SWAN_LLVM_BIN=$llvm_bin" >> "$GITHUB_ENV"
+
+      - name: Install macOS ARM LLVM
+        if: matrix.name == 'macos-arm64'
+        run: |
+          brew install llvm@20 ninja
           echo "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
           llvm_bin="$(brew --prefix llvm@20)/bin"
           export PATH="$llvm_bin:$PATH"
