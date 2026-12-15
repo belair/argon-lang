@@ -249,11 +249,28 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
     if (!executor || !callback || end < begin) return 0;
     if (begin == end) return 1;
 
+    const std::uint64_t count = end - begin;
+    const bool adaptiveGrain = grain == 0;
+    if (adaptiveGrain) {
+        const std::uint64_t targetTasks =
+            static_cast<std::uint64_t>(executor->concurrency) * 8;
+        grain = std::max<std::uint64_t>(
+            1, count / std::max<std::uint64_t>(1, targetTasks));
+    }
+    grain = std::max<std::uint64_t>(1, grain);
+    const std::uint64_t chunkCount = 1 + (count - 1) / grain;
+    // Avoid creating an entire hardware-sized pool for tiny adaptive loops.
+    // Once a pool exists it remains available to later small submissions; an
+    // explicit grain opts into parallel execution whenever it creates >1 chunk.
+    const bool shouldStartWorkers =
+        adaptiveGrain ? chunkCount >= executor->concurrency : chunkCount > 1;
+
     {
         std::lock_guard<std::mutex> lock(executor->stateMutex);
         if (executor->closing) return 0;
         ++executor->activeCalls;
-        if (!startWorkersLocked(executor)) {
+        if (executor->workers.empty() && shouldStartWorkers &&
+            !startWorkersLocked(executor)) {
             --executor->activeCalls;
             executor->stateChanged.notify_all();
             return 0;
@@ -287,13 +304,7 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
     group->next.store(begin, std::memory_order_relaxed);
     group->callback = callback;
     group->userData = userData;
-    const std::uint64_t count = end - begin;
-    if (grain == 0) {
-        const std::uint64_t targetTasks =
-            static_cast<std::uint64_t>(executor->concurrency) * 8;
-        grain = std::max<std::uint64_t>(1, count / std::max<std::uint64_t>(1, targetTasks));
-    }
-    group->grain = std::max<std::uint64_t>(1, grain);
+    group->grain = grain;
 
     const std::size_t backgroundWorkers = executor->workers.size();
     {
