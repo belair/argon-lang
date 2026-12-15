@@ -677,6 +677,10 @@ int main() {
     assert(generatedSafepointContext);
     assert(swan_runtime_generated_enter(
         generatedSafepointContext, "generated", "generated.swan", 1, 1));
+    assert(swan_runtime_generated_update_frame_location(
+        generatedSafepointContext, "generated.swan", 2, 1));
+    assert(swan_runtime_generated_update_frame_location(
+        generatedSafepointContext, "generated.swan", 2, 1));
     assert(swan_runtime_generated_safepoint(generatedSafepointContext));
     assert(swan_runtime_generated_poll_interval(generatedSafepointContext) == 256);
     assert(swan_runtime_generated_block_poll(
