@@ -168,6 +168,32 @@ void workerMain(SwanRuntimeExecutor* executor, std::size_t workerIndex) {
     }
 }
 
+bool startWorkersLocked(SwanRuntimeExecutor* executor) {
+    if (!executor->workers.empty()) return true;
+    const std::size_t backgroundWorkers =
+        static_cast<std::size_t>(executor->concurrency > 1
+            ? executor->concurrency - 1 : 0);
+    try {
+        executor->workers.reserve(backgroundWorkers);
+        for (std::size_t i = 0; i < backgroundWorkers; ++i)
+            executor->workers.emplace_back(std::make_unique<ExecutorWorker>());
+        for (std::size_t i = 0; i < backgroundWorkers; ++i)
+            executor->workers[i]->thread = std::thread(workerMain, executor, i);
+    } catch (...) {
+        {
+            std::lock_guard<std::mutex> lock(executor->wakeMutex);
+            executor->stopping = true;
+        }
+        executor->wake.notify_all();
+        for (auto& worker : executor->workers)
+            if (worker->thread.joinable()) worker->thread.join();
+        executor->workers.clear();
+        executor->stopping = false;
+        return false;
+    }
+    return true;
+}
+
 void finishCall(SwanRuntimeExecutor* executor) {
     std::lock_guard<std::mutex> lock(executor->stateMutex);
     if (executor->activeCalls) --executor->activeCalls;
@@ -188,25 +214,8 @@ extern "C" SwanRuntimeExecutor* swan_runtime_executor_create(
     auto* executor = new (std::nothrow) SwanRuntimeExecutor();
     if (!executor) return nullptr;
     executor->concurrency = workerCount;
-    try {
-        const std::size_t backgroundWorkers =
-            static_cast<std::size_t>(workerCount > 1 ? workerCount - 1 : 0);
-        executor->workers.reserve(backgroundWorkers);
-        for (std::size_t i = 0; i < backgroundWorkers; ++i)
-            executor->workers.emplace_back(std::make_unique<ExecutorWorker>());
-        for (std::size_t i = 0; i < backgroundWorkers; ++i)
-            executor->workers[i]->thread = std::thread(workerMain, executor, i);
-    } catch (...) {
-        {
-            std::lock_guard<std::mutex> lock(executor->wakeMutex);
-            executor->stopping = true;
-        }
-        executor->wake.notify_all();
-        for (auto& worker : executor->workers)
-            if (worker->thread.joinable()) worker->thread.join();
-        delete executor;
-        return nullptr;
-    }
+    // Worker threads are created only when the first parallel operation is
+    // submitted. Creating an executor alone has no thread or scheduler cost.
     return executor;
 }
 
@@ -226,6 +235,11 @@ extern "C" std::int32_t swan_runtime_executor_parallel_for(
         std::lock_guard<std::mutex> lock(executor->stateMutex);
         if (executor->closing) return 0;
         ++executor->activeCalls;
+        if (!startWorkersLocked(executor)) {
+            --executor->activeCalls;
+            executor->stateChanged.notify_all();
+            return 0;
+        }
     }
 
     bool callerRegistered = false;
