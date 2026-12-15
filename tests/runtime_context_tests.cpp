@@ -679,11 +679,11 @@ int main() {
         generatedSafepointContext, "generated", "generated.swan", 1, 1));
     assert(swan_runtime_generated_safepoint(generatedSafepointContext));
     assert(swan_runtime_generated_poll_interval(generatedSafepointContext) == 256);
-    assert(swan_runtime_generated_block_enter(
+    assert(swan_runtime_generated_block_poll(
         generatedSafepointContext, 0, 3, "generated.swan", 2, 1));
     assert(swan_runtime_generated_enter(
         generatedSafepointContext, "generated_nested", "generated.swan", 3, 1));
-    assert(swan_runtime_generated_block_enter(
+    assert(swan_runtime_generated_block_poll(
         generatedSafepointContext, 0, 2, "generated.swan", 4, 1));
     swan_runtime_generated_leave(generatedSafepointContext);
     const int32_t debugCallsBeforeGenerated = debugCalls.load();
@@ -708,9 +708,9 @@ int main() {
     assert(swan_runtime_generated_enter(
         limitedStepContext, "limited", "limited.swan", 1, 1));
     assert(swan_runtime_generated_poll_interval(limitedStepContext) == 1);
-    assert(swan_runtime_generated_block_enter(
+    assert(swan_runtime_generated_block_poll(
         limitedStepContext, 0, 3, "limited.swan", 2, 1));
-    assert(!swan_runtime_generated_block_enter(
+    assert(!swan_runtime_generated_block_poll(
         limitedStepContext, 0, 3, "limited.swan", 3, 1));
     assert(swan_runtime_get_error(limitedStepContext, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_STEP_LIMIT);
@@ -728,7 +728,7 @@ int main() {
     assert(swan_runtime_generated_poll_interval(batchedCancelContext) == 256);
     // Simulate 255 already-executed, unpolled IR steps arriving at a poll.
     swan_runtime_cancel(batchedCancelContext);
-    assert(!swan_runtime_generated_block_enter(
+    assert(!swan_runtime_generated_block_poll(
         batchedCancelContext, 255, 1, "batched.swan", 3, 1));
     assert(swan_runtime_get_error(batchedCancelContext, &error));
     assert(error.kind == SWAN_RUNTIME_ERROR_CANCELLED);
