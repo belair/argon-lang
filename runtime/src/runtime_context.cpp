@@ -48,6 +48,13 @@ thread_local SwanRuntimeContext* currentRuntimeContext = nullptr;
 thread_local uint64_t currentRuntimeGeneration = 0;
 thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
 thread_local uint64_t generatedMainOwnedGeneration = 0;
+// Last source location installed for the active generated frame. LLVM emits
+// a location update at each basic block; most adjacent blocks share a span.
+// Cache only the generated wrapper so the public host API retains full checks.
+thread_local SwanRuntimeContext* generatedLocationContext = nullptr;
+thread_local const char* generatedLocationFile = nullptr;
+thread_local uint32_t generatedLocationLine = 0;
+thread_local uint32_t generatedLocationColumn = 0;
 
 struct ContextRegistry {
     std::mutex mutex;
@@ -338,11 +345,17 @@ extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
         swan_runtime_task_leave(context);
         return 0;
     }
+    generatedLocationContext = nullptr;
+    generatedLocationFile = nullptr;
+    generatedLocationLine = generatedLocationColumn = 0;
     return 1;
 }
 
 extern "C" void swan_runtime_generated_leave(SwanRuntimeContext* context) {
     if (!context) return;
+    generatedLocationContext = nullptr;
+    generatedLocationFile = nullptr;
+    generatedLocationLine = generatedLocationColumn = 0;
     swan_runtime_leave_frame(context);
     swan_runtime_task_leave(context);
 }
@@ -351,7 +364,18 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
     SwanRuntimeContext* context, const char* fileName,
     uint32_t line, uint32_t column) {
     if (!context) return 1;
-    return swan_runtime_update_frame_location(context, fileName, line, column);
+    if (generatedLocationContext == context &&
+        generatedLocationFile == fileName &&
+        generatedLocationLine == line &&
+        generatedLocationColumn == column)
+        return 1;
+    if (!swan_runtime_update_frame_location(context, fileName, line, column))
+        return 0;
+    generatedLocationContext = context;
+    generatedLocationFile = fileName;
+    generatedLocationLine = line;
+    generatedLocationColumn = column;
+    return 1;
 }
 
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
