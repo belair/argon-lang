@@ -598,12 +598,14 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
         setError(context, SWAN_RUNTIME_ERROR_CANCELLED, "Execution cancelled", 0, 0);
         return 0;
     }
-    const uint64_t currentTime = context->now();
-    if (context->config.timeout_ns && currentTime >= context->startedAt &&
-        currentTime - context->startedAt >= context->config.timeout_ns) {
-        context->cancelled.store(true, std::memory_order_release);
-        setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
-        return 0;
+    if (context->config.timeout_ns) {
+        const uint64_t currentTime = context->now();
+        if (currentTime >= context->startedAt &&
+            currentTime - context->startedAt >= context->config.timeout_ns) {
+            context->cancelled.store(true, std::memory_order_release);
+            setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
+            return 0;
+        }
     }
     return 1;
 }

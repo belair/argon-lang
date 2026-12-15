@@ -57,7 +57,9 @@ void requeueCallback(void*) {
     if (requeueCount == 1) assert(swan_runtime_enqueue(requeueContext, requeueCallback, nullptr));
 }
 uint64_t fakeTime = 100;
+uint64_t clockCalls = 0;
 uint64_t clock(void*) { return fakeTime; }
+uint64_t countingClock(void*) { ++clockCalls; return fakeTime; }
 uint64_t loggedRun = 0, loggedTrace = 0, loggedSpan = 0;
 uint32_t loggedLine = 0, loggedColumn = 0;
 std::string loggedFile;
@@ -233,6 +235,17 @@ int main() {
     SwanRuntimeContext* context = swan_runtime_create(&config);
     assert(context);
     SwanRuntimeError error{};
+
+    // An unbounded context must not poll the clock on every generated step.
+    SwanRuntimeConfig unboundedClockConfig{};
+    unboundedClockConfig.clock = countingClock;
+    SwanRuntimeContext* unboundedClockContext = swan_runtime_create(&unboundedClockConfig);
+    assert(unboundedClockContext);
+    clockCalls = 0;
+    assert(swan_runtime_check(unboundedClockContext));
+    assert(swan_runtime_consume_steps(unboundedClockContext, 1));
+    assert(clockCalls == 0);
+    swan_runtime_destroy(unboundedClockContext);
 
     assert(swan_runtime_current() == nullptr);
     assert(swan_runtime_set_current(context) == nullptr);
