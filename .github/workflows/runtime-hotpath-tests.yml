@@ -35,5 +35,6 @@ jobs:
       - name: Build compiler and runtime context tests
         run: cmake --build build --target swanc swan_llvm_ir_tests swan_runtime_context_tests --parallel 2
       - name: Run LLVM and runtime context tests
-        run: ctest --test-dir build -R '^(swan_llvm_ir_tests|swan_runtime_context_tests)
- --output-on-failure
+        run: |
+          ctest --test-dir build -R swan_llvm_ir_tests --output-on-failure
+          ctest --test-dir build -R swan_runtime_context_tests --output-on-failure
