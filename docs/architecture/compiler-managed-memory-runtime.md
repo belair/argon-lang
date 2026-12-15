@@ -170,9 +170,10 @@ Existing `live_bytes` currently counts payload bytes, while context quota reserv
 
 ### Phase 2 — Remove per-object quota leases
 
-- Replace the per-object `shared_ptr<QuotaLease>` and hash-set node with compact allocation/region accounting.
-- Prove context teardown synchronization and pointer lifetime before changing the registry.
-- Test allocations racing with context shutdown, cross-thread final destruction, quota exhaustion, and context-address reuse.
+- Embed quota ownership in a compact `ObjectHeader` and use intrusive per-context quota links, eliminating the separate quota-lease allocation and per-object quota-registry node.
+- Replace the per-object allocation-validation hash node with sharded open-addressed flat tables. Tables grow and compact per shard and use a mixed pointer hash so aligned payload addresses distribute across buckets.
+- Keep quota accounting synchronized with context teardown and cross-thread final destruction.
+- Test allocations racing with context shutdown, cross-thread final destruction, quota exhaustion, allocation-table churn, and context-address reuse.
 
 ### Phase 3 — Region and size-class allocation
 
