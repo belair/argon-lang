@@ -775,30 +775,72 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    heapArrayLayouts.clear();
    checkedStackArrayIndices.clear();
    b.SetInsertPoint(blocks[bb.id]);
-   // Poll runtime state, update the diagnostic source location, and charge
-   // the block's instruction budget through one generated/runtime boundary.
+   // Keep the hot path inside generated LLVM code. The per-function counter
+   // is promoted to SSA by LLVM's optimizer, so ordinary blocks only perform
+   // a decrement/branch. Runtime calls happen at bounded poll boundaries.
    llvm::Value* sourceFile = llvm::ConstantPointerNull::get(bytePointerType);
    std::uint32_t sourceLine = 0;
    std::uint32_t sourceColumn = 0;
-   std::uint64_t blockSteps = 0;
+   const std::uint64_t blockSteps = bb.instructions.size();
    if (!bb.instructions.empty()) {
     const auto& firstInstruction = bb.instructions.front();
     if (!f.sourceFile.empty())
      sourceFile = b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
     sourceLine = firstInstruction.location.line;
     sourceColumn = firstInstruction.location.column;
-    blockSteps = bb.instructions.size();
    }
+   const std::uint32_t pollUnits = static_cast<std::uint32_t>(
+    std::min<std::uint64_t>(
+     blockSteps ? blockSteps : 1,
+     std::numeric_limits<std::uint32_t>::max()));
+   auto* remainingPolls = b.CreateLoad(
+    i32RuntimeType, runtimePollCountdownSlot, "swan.runtime.poll.remaining");
+   auto* shouldPoll = b.CreateICmpULE(
+    remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
+    "swan.runtime.poll.required");
+   auto* pollBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.poll", fi);
+   auto* fastBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.fast", fi);
+   auto* instructionBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.instructions", fi);
+   b.CreateCondBr(shouldPoll, pollBlock, fastBlock);
+
+   b.SetInsertPoint(fastBlock);
+   auto* nextPollCount = b.CreateSub(
+    remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
+    "swan.runtime.poll.next");
+   b.CreateStore(nextPollCount, runtimePollCountdownSlot);
+   auto* completedFastSteps = b.CreateLoad(
+    i64Type, runtimePendingStepsSlot, "swan.runtime.steps.pending");
+   b.CreateStore(b.CreateAdd(
+    completedFastSteps, llvm::ConstantInt::get(i64Type, blockSteps),
+    "swan.runtime.steps.accumulated"), runtimePendingStepsSlot);
+   b.CreateBr(instructionBlock);
+
+   b.SetInsertPoint(pollBlock);
+   auto* completedPollSteps = b.CreateLoad(
+    i64Type, runtimePendingStepsSlot, "swan.runtime.steps.completed");
    auto* blockAccepted = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
-    runtimeContext, llvm::ConstantInt::get(i64Type, blockSteps), sourceFile,
+    runtimeContext, completedPollSteps,
+    llvm::ConstantInt::get(i64Type, blockSteps), sourceFile,
     llvm::ConstantInt::get(i32RuntimeType, sourceLine),
     llvm::ConstantInt::get(i32RuntimeType, sourceColumn)
    }, "swan.runtime.block.enter");
    auto* blockSucceeded = b.CreateICmpNE(
     blockAccepted, llvm::ConstantInt::get(i32RuntimeType, 0));
-   auto* instructionBlock = llvm::BasicBlock::Create(
-    c, bb.name + ".runtime.instructions", fi);
-   b.CreateCondBr(blockSucceeded, instructionBlock, runtimeFailureBlock);
+   auto* pollAcceptedBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.poll.accepted", fi);
+   b.CreateCondBr(blockSucceeded, pollAcceptedBlock, runtimeFailureBlock);
+
+   b.SetInsertPoint(pollAcceptedBlock);
+   auto* resetPollCount = b.CreateLoad(
+    i32RuntimeType, runtimePollIntervalSlot, "swan.runtime.poll.reset");
+   b.CreateStore(resetPollCount, runtimePollCountdownSlot);
+   b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
+                 runtimePendingStepsSlot);
+   b.CreateBr(instructionBlock);
+
    b.SetInsertPoint(instructionBlock);
    for(const auto& i:bb.instructions){
     auto op=[&](std::size_t n)->llvm::Value*{if(n>=i.operands.size()||!vals.count(i.operands[n]))return nullptr;return vals[i.operands[n]];};
