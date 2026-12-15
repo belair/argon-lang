@@ -1138,11 +1138,31 @@ int main() {
         assert(movedFreshArray.ok());
         bool foundTransfer = false;
         for (const auto& operation : movedFreshArray.cmmPlan.operations) {
-            if (operation.function == "makeArray" &&
-                operation.kind == swanc::cmm::InternalOperationKind::Transfer) {
-                foundTransfer = true;
-                break;
-            }
+            if (operation.function != "makeArray" ||
+                operation.kind != swanc::cmm::InternalOperationKind::Transfer)
+                continue;
+            foundTransfer = true;
+            const auto function = std::find_if(
+                movedFreshArray.mirModule.functions.begin(),
+                movedFreshArray.mirModule.functions.end(),
+                [](const swanc::mir::Function& candidate) {
+                    return candidate.name == "makeArray";
+                });
+            assert(function != movedFreshArray.mirModule.functions.end());
+            const auto* transferred = function->local(operation.local);
+            assert(transferred);
+            assert(transferred->originOpcode == swanc::ir::Opcode::ArrayConstruct);
+            const bool redundantReferenceOperation = std::any_of(
+                movedFreshArray.cmmPlan.operations.begin(),
+                movedFreshArray.cmmPlan.operations.end(),
+                [&](const swanc::cmm::InternalOperation& candidate) {
+                    return candidate.function == operation.function &&
+                           candidate.local == operation.local &&
+                           (candidate.kind == swanc::cmm::InternalOperationKind::Retain ||
+                            candidate.kind == swanc::cmm::InternalOperationKind::Release);
+                });
+            assert(!redundantReferenceOperation);
+            break;
         }
         assert(foundTransfer);
     }
