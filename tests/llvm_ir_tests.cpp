@@ -211,7 +211,7 @@ int main() {
             sawGeneratedEnter |= name == "swan_runtime_generated_enter";
             sawGeneratedLeave |= name == "swan_runtime_generated_leave";
             sawGeneratedPollInterval |= name == "swan_runtime_generated_poll_interval";
-            if (name == "swan_runtime_generated_block_enter") {
+            if (name == "swan_runtime_generated_block_poll") {
                 sawGeneratedBlockGuard = true;
                 assert(call->arg_size() == 6);
             }
@@ -254,7 +254,7 @@ int main() {
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction() ||
                 call->getCalledFunction()->getName() !=
-                    "swan_runtime_generated_block_enter") continue;
+                    "swan_runtime_generated_block_poll") continue;
             sawGuardInsidePollBlock |= block.getName().contains(".runtime.poll");
             sawGuardInsideFastBlock |= block.getName().contains(".runtime.fast");
         }
@@ -394,7 +394,7 @@ int main() {
     }
     assert(sawSourceAwarePanicCall);
     auto* blockGuardFunction =
-        builtinGenerated.module->getFunction("swan_runtime_generated_block_enter");
+        builtinGenerated.module->getFunction("swan_runtime_generated_block_poll");
     assert(blockGuardFunction && blockGuardFunction->arg_size() == 6);
     bool sawReturnSourceLocation = false;
     for (const auto& block : *builtinGenerated.module->getFunction("main")) {
