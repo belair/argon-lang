@@ -49,10 +49,11 @@ def measured_run(command, timeout):
         def sample():
             while not stop.is_set():
                 try:
-                    rss.append(process.memory_info().rss / (1024 * 1024))
+                    total = process.memory_info().rss
                     for child in process.children(recursive=True):
-                        try: rss.append(child.memory_info().rss / (1024 * 1024))
+                        try: total += child.memory_info().rss
                         except psutil.Error: pass
+                    rss.append(total / (1024 * 1024))
                 except psutil.Error:
                     pass
                 stop.wait(0.005)
@@ -115,9 +116,15 @@ def main():
                     raise RuntimeError(f"non-deterministic checksum across repetitions: {sorted(observed)}")
                 checksum = observed.pop()
                 previous = checksums[workload]
-                if previous and checksum not in previous.values():
-                    raise RuntimeError(f"checksum mismatch: {checksum}; prior languages: {previous}")
-                previous[language] = checksum
+                if language == "Swan":
+                    previous[language] = checksum
+                else:
+                    expected = previous.get("Swan")
+                    if expected is None:
+                        raise RuntimeError("Swan baseline did not complete; cross-language comparison is invalid")
+                    if checksum != expected:
+                        raise RuntimeError(f"checksum mismatch: expected Swan={expected}, got {language}={checksum}")
+                    previous[language] = checksum
                 runtimes = [sample[0] for sample in samples]
                 mins = [sample[1] for sample in samples]
                 peaks = [sample[2] for sample in samples]
