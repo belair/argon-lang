@@ -670,6 +670,24 @@ int main() {
     directSafepointWorker.join();
     assert(directSafepointReturned.load(std::memory_order_acquire));
 
+    // Generated safepoints use the atomic fast path without debugger hooks,
+    // but switch to the synchronized path as soon as a hook is installed.
+    SwanRuntimeContext* generatedSafepointContext = swan_runtime_create(nullptr);
+    assert(generatedSafepointContext);
+    assert(swan_runtime_generated_enter(
+        generatedSafepointContext, "generated", "generated.swan", 1, 1));
+    assert(swan_runtime_generated_safepoint(generatedSafepointContext));
+    const int32_t debugCallsBeforeGenerated = debugCalls.load();
+    swan_runtime_set_debugger_hook(
+        generatedSafepointContext, debugHook, nullptr);
+    assert(swan_runtime_generated_safepoint(generatedSafepointContext));
+    assert(debugCalls.load() == debugCallsBeforeGenerated + 1);
+    swan_runtime_set_debugger_hook(generatedSafepointContext, nullptr, nullptr);
+    swan_runtime_cancel(generatedSafepointContext);
+    assert(!swan_runtime_generated_safepoint(generatedSafepointContext));
+    swan_runtime_generated_leave(generatedSafepointContext);
+    swan_runtime_destroy(generatedSafepointContext);
+
     swan_runtime_record_frame(context, 16000000);
     swan_runtime_record_frame(context, 21000000);
 
