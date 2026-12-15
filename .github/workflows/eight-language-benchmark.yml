@@ -7,6 +7,7 @@ on:
     paths:
       - "benchmarks/eight-language/**"
       - "src/LLVMIR.cpp"
+      - "runtime/src/runtime_context.cpp"
       - ".github/workflows/eight-language-benchmark.yml"
 
 permissions:
