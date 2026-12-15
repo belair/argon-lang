@@ -430,6 +430,12 @@ extern "C" SwanRuntimeContext* swan_runtime_current(void) {
     return currentRuntimeContext;
 }
 
+extern "C" uint64_t swan_runtime_generation(SwanRuntimeContext* context) {
+    // Internal callers hold a task registration, so the context cannot be
+    // destroyed while its immutable generation is read.
+    return context ? context->generation : 0;
+}
+
 extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
     const char* functionName, const char* fileName, uint32_t line, uint32_t column) {
     if (!context) return 1;
