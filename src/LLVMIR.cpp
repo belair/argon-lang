@@ -5,6 +5,7 @@
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/raw_ostream.h>
 #if __has_include(<llvm/TargetParser/Host.h>)
@@ -802,7 +803,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     c, bb.name + ".runtime.fast", fi);
    auto* instructionBlock = llvm::BasicBlock::Create(
     c, bb.name + ".runtime.instructions", fi);
-   b.CreateCondBr(shouldPoll, pollBlock, fastBlock);
+   auto* pollBranch = b.CreateCondBr(shouldPoll, pollBlock, fastBlock);
+   // Runtime polling is intentionally amortized; keep the common no-poll path
+   // favored by LLVM's block placement and machine-code branch layout.
+   pollBranch->setMetadata(
+    llvm::LLVMContext::MD_prof,
+    llvm::MDBuilder(c).createBranchWeights(1, 1024));
 
    b.SetInsertPoint(fastBlock);
    auto* nextPollCount = b.CreateSub(
@@ -829,7 +835,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     blockAccepted, llvm::ConstantInt::get(i32RuntimeType, 0));
    auto* pollAcceptedBlock = llvm::BasicBlock::Create(
     c, bb.name + ".runtime.poll.accepted", fi);
-   b.CreateCondBr(blockSucceeded, pollAcceptedBlock, runtimeFailureBlock);
+   auto* pollAcceptedBranch = b.CreateCondBr(
+    blockSucceeded, pollAcceptedBlock, runtimeFailureBlock);
+   pollAcceptedBranch->setMetadata(
+    llvm::LLVMContext::MD_prof,
+    llvm::MDBuilder(c).createBranchWeights(1024, 1));
 
    b.SetInsertPoint(pollAcceptedBlock);
    auto* nextPollInterval = b.CreateCall(
