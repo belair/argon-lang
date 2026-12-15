@@ -1,0 +1,306 @@
+#include "swan/runtime.h"
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace {
+
+struct ParallelGroup {
+    SwanRuntimeContext* context{nullptr};
+    std::uint64_t end{0};
+    std::uint64_t grain{1};
+    std::atomic<std::uint64_t> next{0};
+    std::atomic<std::uint64_t> pendingWorkers{0};
+    std::atomic<bool> failed{false};
+    SwanRuntimeParallelForCallback callback{nullptr};
+    void* userData{nullptr};
+    std::mutex mutex;
+    std::condition_variable changed;
+};
+
+struct ExecutorTask {
+    std::shared_ptr<ParallelGroup> group;
+};
+
+struct ExecutorWorker {
+    std::mutex mutex;
+    std::deque<ExecutorTask> tasks;
+    std::thread thread;
+};
+
+thread_local const void* activeExecutorCallback = nullptr;
+
+} // namespace
+
+struct SwanRuntimeExecutor {
+    std::uint32_t concurrency{1};
+    std::vector<std::unique_ptr<ExecutorWorker>> workers;
+    std::mutex wakeMutex;
+    std::condition_variable wake;
+    std::mutex stateMutex;
+    std::condition_variable stateChanged;
+    std::uint64_t activeCalls{0};
+    bool closing{false};
+    bool stopping{false};
+};
+
+namespace {
+
+bool takeTask(SwanRuntimeExecutor* executor, std::size_t workerIndex,
+              ExecutorTask& output) {
+    const std::size_t count = executor->workers.size();
+    if (count == 0) return false;
+
+    if (workerIndex < count) {
+        auto& own = *executor->workers[workerIndex];
+        std::lock_guard<std::mutex> lock(own.mutex);
+        if (!own.tasks.empty()) {
+            output = std::move(own.tasks.back());
+            own.tasks.pop_back();
+            return true;
+        }
+    }
+
+    const std::size_t start = workerIndex < count ? workerIndex + 1 : 0;
+    for (std::size_t offset = 0; offset < count; ++offset) {
+        const std::size_t victim = (start + offset) % count;
+        if (victim == workerIndex) continue;
+        auto& queue = *executor->workers[victim];
+        std::lock_guard<std::mutex> lock(queue.mutex);
+        if (!queue.tasks.empty()) {
+            output = std::move(queue.tasks.front());
+            queue.tasks.pop_front();
+            return true;
+        }
+    }
+    return false;
+}
+
+void runGroup(const std::shared_ptr<ParallelGroup>& group,
+              SwanRuntimeExecutor* executor) noexcept {
+    SwanRuntimeContext* previousContext = nullptr;
+    bool taskRegistered = false;
+    if (group->context) {
+        taskRegistered = swan_runtime_task_enter(group->context) != 0;
+        if (!taskRegistered) {
+            group->failed.store(true, std::memory_order_release);
+            return;
+        }
+        previousContext = swan_runtime_set_current(group->context);
+    }
+
+    const void* previousExecutor = activeExecutorCallback;
+    activeExecutorCallback = executor;
+    try {
+        while (!group->failed.load(std::memory_order_acquire)) {
+            if (group->context && !swan_runtime_check(group->context)) {
+                group->failed.store(true, std::memory_order_release);
+                break;
+            }
+            const std::uint64_t first =
+                group->next.fetch_add(group->grain, std::memory_order_relaxed);
+            if (first >= group->end) break;
+            const std::uint64_t last =
+                std::min(group->end, first + group->grain);
+            for (std::uint64_t index = first; index < last; ++index) {
+                if (group->failed.load(std::memory_order_relaxed)) break;
+                group->callback(index, group->userData);
+            }
+        }
+    } catch (...) {
+        group->failed.store(true, std::memory_order_release);
+    }
+    activeExecutorCallback = previousExecutor;
+
+    if (taskRegistered) {
+        swan_runtime_set_current(previousContext);
+        swan_runtime_task_leave(group->context);
+    }
+}
+
+void workerMain(SwanRuntimeExecutor* executor, std::size_t workerIndex) {
+    for (;;) {
+        ExecutorTask task;
+        if (takeTask(executor, workerIndex, task)) {
+            runGroup(task.group, executor);
+            task.group->pendingWorkers.fetch_sub(1, std::memory_order_acq_rel);
+            task.group->changed.notify_all();
+            continue;
+        }
+
+        std::unique_lock<std::mutex> lock(executor->wakeMutex);
+        executor->wake.wait(lock, [&] {
+            if (executor->stopping) return true;
+            for (const auto& worker : executor->workers) {
+                std::lock_guard<std::mutex> queueLock(worker->mutex);
+                if (!worker->tasks.empty()) return true;
+            }
+            return false;
+        });
+        if (executor->stopping) return;
+    }
+}
+
+void finishCall(SwanRuntimeExecutor* executor) {
+    std::lock_guard<std::mutex> lock(executor->stateMutex);
+    if (executor->activeCalls) --executor->activeCalls;
+    executor->stateChanged.notify_all();
+}
+
+} // namespace
+
+extern "C" SwanRuntimeExecutor* swan_runtime_executor_create(
+    std::uint32_t workerCount) {
+    if (workerCount == 0) {
+        const unsigned detected = std::thread::hardware_concurrency();
+        workerCount = detected == 0 ? 1u : static_cast<std::uint32_t>(detected);
+    }
+    // Bound accidental oversubscription and pathological host configuration.
+    workerCount = std::max<std::uint32_t>(1, std::min<std::uint32_t>(workerCount, 256));
+
+    auto* executor = new (std::nothrow) SwanRuntimeExecutor();
+    if (!executor) return nullptr;
+    executor->concurrency = workerCount;
+    try {
+        const std::size_t backgroundWorkers =
+            static_cast<std::size_t>(workerCount > 1 ? workerCount - 1 : 0);
+        executor->workers.reserve(backgroundWorkers);
+        for (std::size_t i = 0; i < backgroundWorkers; ++i)
+            executor->workers.emplace_back(std::make_unique<ExecutorWorker>());
+        for (std::size_t i = 0; i < backgroundWorkers; ++i)
+            executor->workers[i]->thread = std::thread(workerMain, executor, i);
+    } catch (...) {
+        {
+            std::lock_guard<std::mutex> lock(executor->wakeMutex);
+            executor->stopping = true;
+        }
+        executor->wake.notify_all();
+        for (auto& worker : executor->workers)
+            if (worker->thread.joinable()) worker->thread.join();
+        delete executor;
+        return nullptr;
+    }
+    return executor;
+}
+
+extern "C" std::uint32_t swan_runtime_executor_worker_count(
+    const SwanRuntimeExecutor* executor) {
+    return executor ? executor->concurrency : 0;
+}
+
+extern "C" std::int32_t swan_runtime_executor_parallel_for(
+    SwanRuntimeExecutor* executor, SwanRuntimeContext* context,
+    std::uint64_t begin, std::uint64_t end, std::uint64_t grain,
+    SwanRuntimeParallelForCallback callback, void* userData) {
+    if (!executor || !callback || end < begin) return 0;
+    if (begin == end) return 1;
+
+    {
+        std::lock_guard<std::mutex> lock(executor->stateMutex);
+        if (executor->closing) return 0;
+        ++executor->activeCalls;
+    }
+
+    bool callerRegistered = false;
+    SwanRuntimeContext* previousContext = nullptr;
+    if (context) {
+        callerRegistered = swan_runtime_task_enter(context) != 0;
+        if (!callerRegistered) {
+            finishCall(executor);
+            return 0;
+        }
+        previousContext = swan_runtime_set_current(context);
+    }
+
+    auto group = std::shared_ptr<ParallelGroup>(new (std::nothrow) ParallelGroup());
+    if (!group) {
+        if (callerRegistered) {
+            swan_runtime_set_current(previousContext);
+            swan_runtime_task_leave(context);
+        }
+        finishCall(executor);
+        return 0;
+    }
+    group->context = context;
+    group->end = end;
+    group->next.store(begin, std::memory_order_relaxed);
+    group->callback = callback;
+    group->userData = userData;
+    const std::uint64_t count = end - begin;
+    if (grain == 0) {
+        const std::uint64_t targetTasks =
+            static_cast<std::uint64_t>(executor->concurrency) * 8;
+        grain = std::max<std::uint64_t>(1, count / std::max<std::uint64_t>(1, targetTasks));
+    }
+    group->grain = std::max<std::uint64_t>(1, grain);
+
+    const std::size_t backgroundWorkers = executor->workers.size();
+    group->pendingWorkers.store(backgroundWorkers, std::memory_order_relaxed);
+    for (std::size_t i = 0; i < backgroundWorkers; ++i) {
+        auto& queue = *executor->workers[i];
+        {
+            std::lock_guard<std::mutex> lock(queue.mutex);
+            queue.tasks.push_back({group});
+        }
+    }
+    executor->wake.notify_all();
+
+    // The submitting thread participates. This avoids a worker-count-sized
+    // oversubscription and lets nested parallel loops make progress.
+    runGroup(group, executor);
+
+    while (group->pendingWorkers.load(std::memory_order_acquire) != 0) {
+        ExecutorTask task;
+        if (takeTask(executor, executor->workers.size(), task)) {
+            runGroup(task.group, executor);
+            task.group->pendingWorkers.fetch_sub(1, std::memory_order_acq_rel);
+            task.group->changed.notify_all();
+        } else {
+            std::unique_lock<std::mutex> lock(group->mutex);
+            group->changed.wait_for(lock, std::chrono::milliseconds(1), [&] {
+                return group->pendingWorkers.load(std::memory_order_acquire) == 0;
+            });
+        }
+    }
+
+    const bool success = !group->failed.load(std::memory_order_acquire);
+    if (callerRegistered) {
+        swan_runtime_set_current(previousContext);
+        swan_runtime_task_leave(context);
+    }
+    finishCall(executor);
+    return success ? 1 : 0;
+}
+
+extern "C" std::int32_t swan_runtime_executor_destroy(
+    SwanRuntimeExecutor* executor) {
+    if (!executor) return 1;
+    // Destruction from a callback would wait for the call that is executing
+    // that callback. Reject it instead of deadlocking the worker pool.
+    if (activeExecutorCallback == executor) return 0;
+
+    {
+        std::unique_lock<std::mutex> lock(executor->stateMutex);
+        executor->closing = true;
+        executor->stateChanged.wait(lock, [&] { return executor->activeCalls == 0; });
+    }
+    {
+        std::lock_guard<std::mutex> lock(executor->wakeMutex);
+        executor->stopping = true;
+    }
+    executor->wake.notify_all();
+    for (auto& worker : executor->workers)
+        if (worker->thread.joinable()) worker->thread.join();
+    delete executor;
+    return 1;
+}
