@@ -13,8 +13,7 @@ LANGS = {
     "Python": ("python", ".py"),
     "Go": ("go", ".go"),
 }
-WORKLOADS = ("array_checksum", "nested_loop", "count_to_billion",
-             "sort_pi_chunks", "sort_2m_patterns")
+WORKLOADS = ("nested_loop",)
 COMPILE = {
     "Swan": lambda src, exe: [os.environ["SWANC"], "-O3", str(src), "-o", str(exe)],
     "C": lambda src, exe: ["clang", "-O3", "-march=native", str(src), "-o", str(exe)],
@@ -122,10 +121,6 @@ def main():
     os.environ["SWAN_BENCH_ARRAY_SEED"] = "37"
     root = Path(__file__).resolve().parent
     out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
-    os.environ["SWAN_BENCH_PI_FILE"] = str((out / "data" / "pi_chunks.bin").resolve())
-    print("[data] generating the 1,000,000 pi-derived chunks", flush=True)
-    prepare_pi_chunks(Path(os.environ["SWAN_BENCH_PI_FILE"]))
-    print(f"[data] ready: {Path(os.environ['SWAN_BENCH_PI_FILE']).stat().st_size} bytes", flush=True)
     rows, failures, checksums = [], [], {}
     build = out / "build"; build.mkdir(exist_ok=True)
 
@@ -183,10 +178,10 @@ def main():
                              "runtime_seconds": None, "min_rss_mb": None, "peak_rss_mb": None,
                              "status": "failed", "checksum": None, "error": str(exc)})
 
-    report = ["# Seven-language benchmark results", "",
+    report = ["# One-billion-operation nested-loop benchmark results", "",
               f"Host: {platform.platform()} ({platform.machine()}); CPUs: {os.cpu_count()}.",
               f"Repetitions: {args.repetitions}; runtime statistic: median; memory: sampled process-tree RSS.", "",
-              "Pi dataset: 1,000,000 consecutive 9-digit chunks from the decimal expansion of pi; data generation is outside timed runs.", ""]
+              "Workload: 1,000 x 1,000 x 1,000 nested-loop iterations (1,000,000,000 checked operations).", ""]
     for workload in WORKLOADS:
         good = [r for r in rows if r["workload"] == workload and r["status"] == "ok"]
         report += [f"## {workload}", ""]
@@ -208,10 +203,9 @@ def main():
         report += [f"- **{f['workload']} / {f['language']}**: {f['error']}" for f in failures]
         report.append("")
     payload = {
-        "suite": "swan-seven-language-v2",
+        "suite": "swan-seven-language-nested-loop-v1",
         "host": {"platform": platform.platform(), "machine": platform.machine(), "processor": platform.processor(), "python": sys.version, "cpu_count": os.cpu_count()},
         "languages": list(LANGS), "workloads": list(WORKLOADS), "repetitions": args.repetitions,
-        "pi_dataset": {"chunks": 1_000_000, "digits_per_chunk": 9, "decimal_digits": 9_000_000, "format": "little-endian uint64"},
         "results": rows, "failures": failures,
         "status": "complete" if len(rows) == len(LANGS)*len(WORKLOADS) and not failures else "incomplete",
     }

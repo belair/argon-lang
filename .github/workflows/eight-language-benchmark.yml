@@ -1,4 +1,4 @@
-name: Seven-language performance benchmark
+name: Seven-language one-billion nested-loop benchmark
 
 on:
   workflow_dispatch:
@@ -13,13 +13,13 @@ permissions:
 
 concurrency:
   group: seven-language-benchmark-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   benchmark:
     name: Linux x86_64 benchmark
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 60
     steps:
       - name: Checkout Swan
         uses: actions/checkout@v4
@@ -50,17 +50,19 @@ jobs:
           go version
           node --version
           python3 --version
-      - name: Run benchmark suite
+      - name: Run the one-billion-operation nested-loop benchmark
         working-directory: swan
         run: |
           python3 benchmarks/eight-language/run.py \
             --swan-compiler "$GITHUB_WORKSPACE/swan/build/swanc" \
-            --output "$GITHUB_WORKSPACE/benchmark-results"
+            --output "$GITHUB_WORKSPACE/benchmark-results" \
+            --repetitions 3 \
+            --timeout 600
       - name: Upload raw results and report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: seven-language-benchmark-${{ github.run_number }}
+          name: seven-language-nested-loop-${{ github.run_number }}
           path: benchmark-results/
           if-no-files-found: warn
           retention-days: 90
