@@ -5,6 +5,7 @@ on:
     branches: [benchmarks/eight-language-suite]
     paths:
       - "runtime/src/runtime_context.cpp"
+      - "runtime/src/memory.cpp"
       - "runtime/include/swan/runtime.h"
       - "src/LLVMIR.cpp"
       - "tests/llvm_ir_tests.cpp"
