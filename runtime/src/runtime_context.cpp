@@ -733,7 +733,7 @@ int32_t checkGeneratedAtLocation(SwanRuntimeContext* context,
 }
 
 namespace {
-int32_t consumeStepsAfterCheck(SwanRuntimeContext* context, uint64_t amount) {
+int32_t consumeStepsAfterCheck(SwanRuntimeContext* context, uint64_t amount,\n                               const char* fileName = nullptr,\n                               uint32_t line = 0, uint32_t column = 0) {
     if (!context->config.max_steps) {
         // The unlimited case still contributes to runtime metrics, but does
         // not need a compare/exchange retry on every generated basic block.
@@ -753,6 +753,8 @@ int32_t consumeStepsAfterCheck(SwanRuntimeContext* context, uint64_t amount) {
     uint64_t current = context->steps.load(std::memory_order_relaxed);
     for (;;) {
         if (amount > context->config.max_steps - std::min(current, context->config.max_steps)) {
+            if (fileName || line || column)
+                updateGeneratedFrameLocationUnchecked(context, fileName, line, column);
             setError(context, SWAN_RUNTIME_ERROR_STEP_LIMIT, "Instruction budget exhausted", 0, 0);
             return 0;
         }
@@ -825,7 +827,7 @@ extern "C" int32_t swan_runtime_generated_block_poll(
 
     if (context->config.max_steps) {
         addGeneratedSteps(context, completedSteps);
-        return currentSteps ? consumeStepsAfterCheck(context, currentSteps) : 1;
+        return currentSteps ? consumeStepsAfterCheck(\n            context, currentSteps, fileName, line, column) : 1;
     }
     const uint64_t totalSteps =
         completedSteps > std::numeric_limits<uint64_t>::max() - currentSteps
