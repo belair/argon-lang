@@ -1,0 +1,9 @@
+extern fn printf(format str, value int) -> int
+fn main() -> int
+    var i int = 1
+    var checksum int = 0
+    while i <= 1000000000
+        checksum += i
+        i += 1
+    printf("checksum=%lld\n", checksum)
+    return 0
