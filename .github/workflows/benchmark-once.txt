@@ -1,1 +1,0 @@
-One-shot trigger for the Swan versus Rust hot-path benchmark.
