@@ -220,6 +220,48 @@ int main() {
     assert(sawGeneratedEnter && sawGeneratedLeave);
     assert(sawGeneratedPollInterval && sawGeneratedBlockGuard);
 
+    // A hot loop must execute its ordinary path in generated LLVM code and
+    // reach the runtime helper only through the bounded poll branch.
+    ir::Module hotLoopModule;
+    ir::Function hotLoop;
+    hotLoop.name = "hot_loop";
+    hotLoop.returnType = {ir::TypeKind::Void, "void"};
+    ir::BasicBlock hotLoopBlock;
+    hotLoopBlock.id = 1;
+    hotLoopBlock.name = "loop";
+    ir::Instruction loopValue;
+    loopValue.opcode = ir::Opcode::Constant;
+    loopValue.result = 1;
+    loopValue.type = {ir::TypeKind::Int, "i64"};
+    loopValue.text = "1";
+    hotLoopBlock.instructions.push_back(loopValue);
+    hotLoopBlock.terminator.kind = ir::Terminator::Kind::Branch;
+    hotLoopBlock.terminator.first = 1;
+    hotLoop.blocks.push_back(hotLoopBlock);
+    hotLoopModule.functions.push_back(hotLoop);
+    auto generatedHotLoop = llvm_backend::IRGenerator{}.generate(hotLoopModule);
+    assert(generatedHotLoop.ok());
+    auto* loweredHotLoop = generatedHotLoop.module->getFunction("hot_loop");
+    assert(loweredHotLoop);
+    bool sawHotLoopPollBlock = false;
+    bool sawHotLoopFastBlock = false;
+    bool sawGuardInsidePollBlock = false;
+    bool sawGuardInsideFastBlock = false;
+    for (const auto& block : *loweredHotLoop) {
+        sawHotLoopPollBlock |= block.getName().contains(".runtime.poll");
+        sawHotLoopFastBlock |= block.getName().contains(".runtime.fast");
+        for (const auto& instruction : block) {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call || !call->getCalledFunction() ||
+                call->getCalledFunction()->getName() !=
+                    "swan_runtime_generated_block_enter") continue;
+            sawGuardInsidePollBlock |= block.getName().contains(".runtime.poll");
+            sawGuardInsideFastBlock |= block.getName().contains(".runtime.fast");
+        }
+    }
+    assert(sawHotLoopPollBlock && sawHotLoopFastBlock);
+    assert(sawGuardInsidePollBlock && !sawGuardInsideFastBlock);
+
     ir::Module entryModule;
     entryModule.imports.push_back("swanui");
     ir::Function entryMain;
