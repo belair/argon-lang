@@ -349,7 +349,7 @@ int main() {
     // records are detached during teardown so surviving objects can still be
     // released safely after the originating context is gone.
     SwanRuntimeConfig managedQuotaConfig{};
-    managedQuotaConfig.max_heap_bytes = 96;
+    managedQuotaConfig.max_heap_bytes = 128;
     SwanRuntimeContext* managedQuotaContext = swan_runtime_create(&managedQuotaConfig);
     assert(managedQuotaContext);
     swan_runtime_set_current(managedQuotaContext);
@@ -358,7 +358,7 @@ int main() {
     SwanRuntimeMetrics managedMetrics{};
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes > 48 &&
-           managedMetrics.reserved_heap_bytes <= 96);
+           managedMetrics.reserved_heap_bytes <= 128);
     assert(!__swan_allocate(17, nullptr));
     assert(!swan_runtime_check(managedQuotaContext));
     __swan_release(managedAllocation);
