@@ -345,9 +345,9 @@ int main() {
     assert(allocationMetrics.peak_reserved_heap_bytes > 100 &&
            allocationMetrics.peak_reserved_heap_bytes <= 128);
 
-    // Legacy reference-counted allocations are charged to the bound run.
-    // Their quota lease is detached during teardown so a surviving object can
-    // still be released safely after its originating context is gone.
+    // Managed allocations are charged to the bound run. Their intrusive quota
+    // records are detached during teardown so surviving objects can still be
+    // released safely after the originating context is gone.
     SwanRuntimeConfig managedQuotaConfig{};
     managedQuotaConfig.max_heap_bytes = 96;
     SwanRuntimeContext* managedQuotaContext = swan_runtime_create(&managedQuotaConfig);
@@ -378,8 +378,8 @@ int main() {
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes == 0);
 
-    // Repeated allocate/free churn must unregister dead quota leases instead
-    // of accumulating one context finalizer per historical allocation.
+    // Repeated allocate/free churn must unlink dead headers from the intrusive
+    // quota registry instead of accumulating per-object finalizers.
     for (int i = 0; i < 5000; ++i) {
         void* churned = __swan_allocate(8, nullptr);
         assert(churned);
