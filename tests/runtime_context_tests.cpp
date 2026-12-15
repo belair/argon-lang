@@ -686,6 +686,9 @@ int main() {
     assert(swan_runtime_generated_block_poll(
         generatedSafepointContext, 0, 2, "generated.swan", 4, 1));
     swan_runtime_generated_leave(generatedSafepointContext);
+    // The original single-block helper remains source/ABI compatible.
+    assert(swan_runtime_generated_block_enter(
+        generatedSafepointContext, 1, "generated.swan", 5, 1));
     const int32_t debugCallsBeforeGenerated = debugCalls.load();
     swan_runtime_set_debugger_hook(
         generatedSafepointContext, debugHook, nullptr);
@@ -698,7 +701,7 @@ int main() {
     swan_runtime_generated_leave(generatedSafepointContext);
     SwanRuntimeMetrics generatedMetrics{};
     swan_runtime_get_metrics(generatedSafepointContext, &generatedMetrics);
-    assert(generatedMetrics.steps_consumed == 5); // nested frames share and flush the task counter
+    assert(generatedMetrics.steps_consumed == 6); // nested frames and legacy helper accounting
     swan_runtime_destroy(generatedSafepointContext);
 
     SwanRuntimeConfig limitedStepConfig{};
