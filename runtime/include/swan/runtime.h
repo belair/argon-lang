@@ -270,8 +270,9 @@ int32_t swan_runtime_channel_receive(SwanRuntimeContext* context,
 uint64_t swan_runtime_channel_size(SwanRuntimeChannel* channel);
 
 /* Bounded work-stealing executor. worker_count=0 selects the detected logical
- * CPU count; the submitting thread participates, so total parallelism never
- * exceeds the reported worker count. A zero grain selects an adaptive chunk.
+ * CPU count; background workers start lazily on the first parallel operation.
+ * For one call, the submitting thread participates alongside at most
+ * worker_count-1 background workers. A zero grain selects an adaptive chunk.
  * Callbacks for distinct indices may run concurrently. Passing a context
  * enables cancellation checks, task-lifetime registration, and runtime
  * allocation context propagation. Executor destruction waits for active
