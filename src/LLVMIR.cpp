@@ -849,6 +849,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    auto* pollInterval = b.CreateLoad(
     i32RuntimeType, runtimePollIntervalSlot,
     "swan.runtime.poll.interval.current");
+   // Derive completed source steps only on the cold poll path. Empty blocks
+   // consume countdown units for cancellation responsiveness, not step budget.
    auto* emptyBlocks = b.CreateLoad(
     i32RuntimeType, runtimeEmptyBlockCountSlot,
     "swan.runtime.empty.blocks.completed");
