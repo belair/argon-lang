@@ -427,10 +427,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    &fi->getEntryBlock(), fi->getEntryBlock().begin());
   auto* runtimePollCountdownSlot = runtimeAllocaBuilder.CreateAlloca(
    i32RuntimeType, nullptr, "swan.runtime.poll.countdown");
-  // Pending steps are bounded by the 1024-step poll interval. Widen only
-  // when crossing the runtime ABI, keeping the generated hot-path counter 32-bit.
-  auto* runtimePendingStepsSlot = runtimeAllocaBuilder.CreateAlloca(
-   i32RuntimeType, nullptr, "swan.runtime.pending.steps");
+  auto* runtimePollIntervalSlot = runtimeAllocaBuilder.CreateAlloca(
+   i32RuntimeType, nullptr, "swan.runtime.poll.interval");
+  // Empty blocks consume one polling unit to keep empty loops cancellable,
+  // but do not count as source instructions. Track only those units separately.
+  auto* runtimeEmptyBlockCountSlot = runtimeAllocaBuilder.CreateAlloca(
+   i32RuntimeType, nullptr, "swan.runtime.empty.blocks");
   auto* runtimePollReadyBlock = llvm::BasicBlock::Create(
    c, "swan.runtime.poll.ready", fi);
   auto* runtimeFailureBlock = llvm::BasicBlock::Create(
@@ -490,8 +492,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    runtimeGeneratedPollIntervalFunction, {runtimeContext},
    "swan.runtime.poll.interval.value");
   b.CreateStore(runtimePollInterval, runtimePollCountdownSlot);
+  b.CreateStore(runtimePollInterval, runtimePollIntervalSlot);
   b.CreateStore(llvm::ConstantInt::get(i32RuntimeType, 0),
-                runtimePendingStepsSlot);
+                runtimeEmptyBlockCountSlot);
   b.CreateBr(sourceEntryBlock);
 
   b.SetInsertPoint(runtimeEntryFailureBlock);
@@ -817,20 +820,28 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
     "swan.runtime.poll.next");
    b.CreateStore(nextPollCount, runtimePollCountdownSlot);
-   auto* completedFastSteps = b.CreateLoad(
-    i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.steps.pending");
-   const auto fastBlockSteps = static_cast<std::uint32_t>(
-    std::min<std::uint64_t>(
-     blockSteps, std::numeric_limits<std::uint32_t>::max()));
-   b.CreateStore(b.CreateAdd(
-    completedFastSteps,
-    llvm::ConstantInt::get(i32RuntimeType, fastBlockSteps),
-    "swan.runtime.steps.accumulated"), runtimePendingStepsSlot);
+   if (blockSteps == 0) {
+    auto* emptyBlocks = b.CreateLoad(
+     i32RuntimeType, runtimeEmptyBlockCountSlot,
+     "swan.runtime.empty.blocks.pending");
+    b.CreateStore(b.CreateAdd(
+     emptyBlocks, llvm::ConstantInt::get(i32RuntimeType, 1),
+     "swan.runtime.empty.blocks.accumulated"),
+     runtimeEmptyBlockCountSlot);
+   }
    b.CreateBr(instructionBlock);
 
    b.SetInsertPoint(pollBlock);
-   auto* completedPollSteps32 = b.CreateLoad(
-    i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.steps.completed");
+   auto* pollInterval = b.CreateLoad(
+    i32RuntimeType, runtimePollIntervalSlot,
+    "swan.runtime.poll.interval.current");
+   auto* emptyBlocks = b.CreateLoad(
+    i32RuntimeType, runtimeEmptyBlockCountSlot,
+    "swan.runtime.empty.blocks.completed");
+   auto* completedPollSteps32 = b.CreateSub(
+    b.CreateSub(pollInterval, remainingPolls,
+                "swan.runtime.steps.since.interval"),
+    emptyBlocks, "swan.runtime.steps.completed");
    auto* completedPollSteps = b.CreateZExt(
     completedPollSteps32, i64Type, "swan.runtime.steps.completed.wide");
    auto* blockAccepted = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
@@ -854,8 +865,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     runtimeGeneratedPollIntervalFunction, {runtimeContext},
     "swan.runtime.poll.next.interval");
    b.CreateStore(nextPollInterval, runtimePollCountdownSlot);
+   b.CreateStore(nextPollInterval, runtimePollIntervalSlot);
    b.CreateStore(llvm::ConstantInt::get(i32RuntimeType, 0),
-                 runtimePendingStepsSlot);
+                 runtimeEmptyBlockCountSlot);
    b.CreateBr(instructionBlock);
 
    b.SetInsertPoint(instructionBlock);
