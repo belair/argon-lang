@@ -814,8 +814,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    auto* remainingPolls = b.CreateLoad(
     i32RuntimeType, runtimePollCountdownSlot, "swan.runtime.poll.remaining");
    // Compute the fast-path countdown once and branch on the subtraction
-   // flags. The runtime interval is 1 or 1024, so a signed non-positive
-   // result means this block reaches or crosses the poll boundary.
+   // flags, avoiding a separate compare in every generated block. The runtime
+   // interval is 1 or 1024, so a signed non-positive result reaches the boundary.
    auto* nextPollCount = b.CreateSub(
     remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
     "swan.runtime.poll.next");
