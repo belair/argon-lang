@@ -73,6 +73,29 @@ int swan_event_log_append_tick(SwanEventLog *log, uint32_t tick) {
 int swan_event_log_append_quit(SwanEventLog *log) {
     return appendTag(log, SWAN_EVENT_QUIT, 0);
 }
+int swan_event_log_append_batch(SwanEventLog *log, const uint8_t *events,
+                                size_t length) {
+    if (!log || (length && (!events || !log->data)) ||
+        log->size > log->capacity ||
+        length > log->capacity - log->size)
+        return -1;
+
+    // Validate the entire input before touching the destination. This keeps
+    // malformed batches and capacity failures atomic from the caller's view.
+    SwanEventIterator validator{};
+    SwanEventView event{};
+    swan_event_iterator_init(&validator, events, length);
+    for (;;) {
+        const int status = swan_event_iterator_next(&validator, &event);
+        if (status == 0) break;
+        if (status < 0) return -1;
+    }
+
+    if (length)
+        memmove(log->data + log->size, events, length);
+    log->size += length;
+    return 0;
+}
 void swan_event_iterator_init(SwanEventIterator *it, const uint8_t *data, size_t size) {
     if (!it) return;
     it->data = data; it->size = size; it->offset = 0;
@@ -117,6 +140,28 @@ int swan_event_iterator_next(SwanEventIterator *it, SwanEventView *event) {
     if (tag == SWAN_EVENT_WORD || tag == SWAN_EVENT_SAY)
         event->text = it->data + it->offset;
     it->offset += need;
+    return 1;
+}
+int swan_event_iterator_next_batch(SwanEventIterator *iterator,
+                                   SwanEventView *events, size_t capacity,
+                                   size_t *count) {
+    if (!count) return -1;
+    *count = 0;
+    if (!iterator || (capacity && !events)) return -1;
+    if (!capacity) return 0;
+
+    SwanEventIterator candidate = *iterator;
+    size_t produced = 0;
+    while (produced < capacity) {
+        const int status = swan_event_iterator_next(
+            &candidate, &events[produced]);
+        if (status < 0) return -1;
+        if (status == 0) break;
+        ++produced;
+    }
+    if (!produced) return 0;
+    *iterator = candidate;
+    *count = produced;
     return 1;
 }
 }

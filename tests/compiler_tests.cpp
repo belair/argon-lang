@@ -3,6 +3,7 @@
 #include "swanc/parser/Parser.hpp"
 #include "swanc/semantic/SemanticAnalyzer.hpp"
 #include "swanc/cmm/SourcePipeline.hpp"
+#include "swanc/cmm/CMM.hpp"
 #include "swanc/pipeline/Stages.hpp"
 
 #include <algorithm>
@@ -1057,6 +1058,273 @@ int main() {
                swanc::cmm::source::StorageClass::Heap);
         assert(payload->storageClass ==
                swanc::cmm::source::StorageClass::Heap);
+    }
+
+    // CMM should treat a same-block array load used only as an indexing
+    // receiver as a borrow, while keeping the backing storage alive through
+    // the alias's final use. Inspect the CMM plan rather than post-lowering MIR:
+    // the compiler rebuilds MIR after injecting cleanup operations.
+    {
+        const auto borrowedReceiver = compiler.compile(
+            "fn readElement() -> Int\n"
+            "    let values = [10, 20, 30]\n"
+            "    return values[1]\n",
+            "cmm-borrowed-array-receiver.swan");
+        assert(borrowedReceiver.ok());
+        bool foundBorrowedArrayAlias = false;
+        for (const auto& functionFacts : borrowedReceiver.cmmPlan.analysis.functions) {
+            if (functionFacts.name != "readElement") continue;
+            for (const auto& aliasFacts : functionFacts.locals) {
+                if (aliasFacts.borrowedOwner == swanc::mir::InvalidLocal) continue;
+                foundBorrowedArrayAlias = true;
+                assert(aliasFacts.ownership == swanc::cmm::OwnershipKind::Borrowed);
+                assert(aliasFacts.borrowedLastUseBlock != swanc::mir::InvalidBlock);
+                assert(aliasFacts.borrowedLastUseStatement !=
+                       static_cast<std::size_t>(-1));
+                const bool retained = std::any_of(
+                    borrowedReceiver.cmmPlan.operations.begin(),
+                    borrowedReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == functionFacts.name &&
+                               operation.local == aliasFacts.local &&
+                               (operation.kind == swanc::cmm::InternalOperationKind::Retain ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
+                    });
+                assert(!retained);
+                const bool ownerEndedBeforeFinalUse = std::any_of(
+                    borrowedReceiver.cmmPlan.operations.begin(),
+                    borrowedReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == functionFacts.name &&
+                               operation.block == aliasFacts.borrowedLastUseBlock &&
+                               operation.local == aliasFacts.borrowedOwner &&
+                               operation.statementIndex <=
+                                   aliasFacts.borrowedLastUseStatement &&
+                               (operation.kind == swanc::cmm::InternalOperationKind::Destroy ||
+                                operation.kind == swanc::cmm::InternalOperationKind::StorageDead ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
+                    });
+                assert(!ownerEndedBeforeFinalUse);
+            }
+        }
+        assert(foundBorrowedArrayAlias);
+    }
+
+    // Aggregate field access uses the same owner-lifetime rule as array
+    // indexing. Validate the stable CMM plan because returned MIR is rebuilt
+    // after cleanup lowering.
+    {
+        const auto borrowedAggregateReceiver = compiler.compile(
+            "struct Player\n"
+            "    health int\n"
+            "fn readHealth() -> Int\n"
+            "    let player = Player(5)\n"
+            "    return player.health\n",
+            "cmm-borrowed-aggregate-receiver.swan");
+        assert(borrowedAggregateReceiver.ok());
+        bool foundBorrowedAggregateAlias = false;
+        for (const auto& functionFacts :
+             borrowedAggregateReceiver.cmmPlan.analysis.functions) {
+            if (functionFacts.name != "readHealth") continue;
+            for (const auto& aliasFacts : functionFacts.locals) {
+                if (aliasFacts.borrowedOwner == swanc::mir::InvalidLocal) continue;
+                foundBorrowedAggregateAlias = true;
+                assert(aliasFacts.ownership == swanc::cmm::OwnershipKind::Borrowed);
+                assert(aliasFacts.borrowedLastUseBlock != swanc::mir::InvalidBlock);
+                assert(aliasFacts.borrowedLastUseStatement !=
+                       static_cast<std::size_t>(-1));
+                const bool retained = std::any_of(
+                    borrowedAggregateReceiver.cmmPlan.operations.begin(),
+                    borrowedAggregateReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == functionFacts.name &&
+                               operation.local == aliasFacts.local &&
+                               (operation.kind == swanc::cmm::InternalOperationKind::Retain ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
+                    });
+                assert(!retained);
+                const bool ownerEndedBeforeFinalUse = std::any_of(
+                    borrowedAggregateReceiver.cmmPlan.operations.begin(),
+                    borrowedAggregateReceiver.cmmPlan.operations.end(),
+                    [&](const swanc::cmm::InternalOperation& operation) {
+                        return operation.function == functionFacts.name &&
+                               operation.block == aliasFacts.borrowedLastUseBlock &&
+                               operation.local == aliasFacts.borrowedOwner &&
+                               operation.statementIndex <=
+                                   aliasFacts.borrowedLastUseStatement &&
+                               (operation.kind == swanc::cmm::InternalOperationKind::Destroy ||
+                                operation.kind == swanc::cmm::InternalOperationKind::StorageDead ||
+                                operation.kind == swanc::cmm::InternalOperationKind::Release);
+                    });
+                assert(!ownerEndedBeforeFinalUse);
+            }
+        }
+        assert(foundBorrowedAggregateAlias);
+    }
+
+    // Fresh owned aggregate construction can move directly into its final
+    // symbol-backed slot. CMM must transfer that initial ownership instead
+    // of emitting an unnecessary retain/release pair for the temporary.
+    {
+        const auto movedFreshArray = compiler.compile(
+            "fn makeArray() -> Array<Int>\n"
+            "    let values = [10, 20, 30]\n"
+            "    return values\n",
+            "cmm-fresh-array-transfer.swan");
+        assert(movedFreshArray.ok());
+        bool foundTransfer = false;
+        for (const auto& operation : movedFreshArray.cmmPlan.operations) {
+            if (operation.function != "makeArray" ||
+                operation.kind != swanc::cmm::InternalOperationKind::Transfer)
+                continue;
+            foundTransfer = true;
+            const auto function = std::find_if(
+                movedFreshArray.mirModule.functions.begin(),
+                movedFreshArray.mirModule.functions.end(),
+                [](const swanc::mir::Function& candidate) {
+                    return candidate.name == "makeArray";
+                });
+            assert(function != movedFreshArray.mirModule.functions.end());
+            const auto* transferred = function->local(operation.local);
+            assert(transferred);
+            assert(transferred->originOpcode == swanc::ir::Opcode::ArrayConstruct);
+            const bool redundantReferenceOperation = std::any_of(
+                movedFreshArray.cmmPlan.operations.begin(),
+                movedFreshArray.cmmPlan.operations.end(),
+                [&](const swanc::cmm::InternalOperation& candidate) {
+                    return candidate.function == operation.function &&
+                           candidate.local == operation.local &&
+                           (candidate.kind == swanc::cmm::InternalOperationKind::Retain ||
+                            candidate.kind == swanc::cmm::InternalOperationKind::Release);
+                });
+            assert(!redundantReferenceOperation);
+            break;
+        }
+        assert(foundTransfer);
+    }
+
+    // A Load may borrow across a straight-line CFG chain when every use is
+    // a supported receiver operation and its backing storage is not invalidated.
+    {
+        swanc::mir::Module module;
+        swanc::mir::Function function;
+        function.name = "crossBlockBorrow";
+        function.nextLocal = 5;
+        function.locals = {
+            {1, "owner", {swanc::ir::TypeKind::Array, "Array<Int>"}, false,
+             false, swanc::ir::InvalidSymbol, true, swanc::ir::Opcode::ArrayConstruct},
+            {2, "alias", {swanc::ir::TypeKind::Array, "Array<Int>"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Load},
+            {3, "element", {swanc::ir::TypeKind::Int, "Int"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::GetIndex},
+            {4, "index", {swanc::ir::TypeKind::Int, "Int"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Constant}
+        };
+        swanc::mir::BasicBlock entry;
+        entry.id = 1;
+        entry.name = "entry";
+        entry.statements.push_back({
+            swanc::mir::StatementKind::Assign, 2, swanc::ir::Opcode::Load,
+            {1}, {swanc::ir::TypeKind::Array, "Array<Int>"}
+        });
+        entry.terminator.kind = swanc::mir::TerminatorKind::Goto;
+        entry.terminator.target = 2;
+
+        swanc::mir::BasicBlock middle;
+        middle.id = 2;
+        middle.name = "middle";
+        middle.terminator.kind = swanc::mir::TerminatorKind::Goto;
+        middle.terminator.target = 3;
+
+        swanc::mir::BasicBlock continuation;
+        continuation.id = 3;
+        continuation.name = "continuation";
+        continuation.statements.push_back({
+            swanc::mir::StatementKind::Assign, 3, swanc::ir::Opcode::GetIndex,
+            {2, 4}, {swanc::ir::TypeKind::Int, "Int"}
+        });
+        continuation.terminator.kind = swanc::mir::TerminatorKind::Return;
+        continuation.terminator.returnValue = 3;
+        function.blocks = {entry, middle, continuation};
+        module.functions.push_back(function);
+
+        swanc::cmm::AnalysisResult analysis;
+        swanc::cmm::OwnershipAnalysis::run(module, analysis);
+        assert(analysis.functions.size() == 1);
+        assert(analysis.functions.front().locals.size() == 4);
+        assert(analysis.functions.front().locals[1].ownership ==
+               swanc::cmm::OwnershipKind::Borrowed);
+        assert(!analysis.functions.front().locals[1].needsDrop);
+        assert(analysis.functions.front().locals[1].borrowedOwner == 1);
+        assert(analysis.functions.front().locals[1].borrowedLastUseBlock == 3);
+        assert(analysis.functions.front().locals[1].borrowedLastUseStatement == 0);
+    }
+
+    // A branch is not a straight-line chain: the proof must conservatively
+    // retain ownership rather than assuming one path's last use covers all.
+    {
+        swanc::mir::Module module;
+        swanc::mir::Function function;
+        function.name = "branchedBorrow";
+        function.nextLocal = 6;
+        function.locals = {
+            {1, "owner", {swanc::ir::TypeKind::Array, "Array<Int>"}, false,
+             false, swanc::ir::InvalidSymbol, true, swanc::ir::Opcode::ArrayConstruct},
+            {2, "alias", {swanc::ir::TypeKind::Array, "Array<Int>"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Load},
+            {3, "element", {swanc::ir::TypeKind::Int, "Int"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::GetIndex},
+            {4, "condition", {swanc::ir::TypeKind::Bool, "Bool"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Constant},
+            {5, "other", {swanc::ir::TypeKind::Int, "Int"}, false,
+             false, swanc::ir::InvalidSymbol, false, swanc::ir::Opcode::Constant}
+        };
+        swanc::mir::BasicBlock entry;
+        entry.id = 1;
+        entry.name = "entry";
+        entry.statements.push_back({
+            swanc::mir::StatementKind::Assign, 2, swanc::ir::Opcode::Load,
+            {1}, {swanc::ir::TypeKind::Array, "Array<Int>"}
+        });
+        entry.statements.push_back({
+            swanc::mir::StatementKind::Assign, 4, swanc::ir::Opcode::Constant,
+            {}, {swanc::ir::TypeKind::Bool, "Bool"}
+        });
+        entry.terminator.kind = swanc::mir::TerminatorKind::Switch;
+        entry.terminator.condition = 4;
+        entry.terminator.target = 2;
+        entry.terminator.otherwise = 3;
+
+        swanc::mir::BasicBlock receiver;
+        receiver.id = 2;
+        receiver.name = "receiver";
+        receiver.statements.push_back({
+            swanc::mir::StatementKind::Assign, 3, swanc::ir::Opcode::GetIndex,
+            {2, 4}, {swanc::ir::TypeKind::Int, "Int"}
+        });
+        receiver.terminator.kind = swanc::mir::TerminatorKind::Return;
+        receiver.terminator.returnValue = 3;
+
+        swanc::mir::BasicBlock alternate;
+        alternate.id = 3;
+        alternate.name = "alternate";
+        alternate.statements.push_back({
+            swanc::mir::StatementKind::Assign, 5, swanc::ir::Opcode::Constant,
+            {}, {swanc::ir::TypeKind::Int, "Int"}
+        });
+        alternate.terminator.kind = swanc::mir::TerminatorKind::Return;
+        alternate.terminator.returnValue = 5;
+
+        function.blocks = {entry, receiver, alternate};
+        module.functions.push_back(function);
+        swanc::cmm::AnalysisResult analysis;
+        swanc::cmm::OwnershipAnalysis::run(module, analysis);
+        assert(analysis.functions.size() == 1);
+        assert(analysis.functions.front().locals[1].ownership ==
+               swanc::cmm::OwnershipKind::Owned);
+        assert(analysis.functions.front().locals[1].needsDrop);
+        assert(analysis.functions.front().locals[1].borrowedOwner ==
+               swanc::mir::InvalidLocal);
     }
 
     return 0;

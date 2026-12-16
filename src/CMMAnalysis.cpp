@@ -219,6 +219,56 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
         facts.name = function.name;
         facts.locals.resize(function.locals.size());
         const auto reachable = reachableBlocks(function);
+
+        struct BorrowUseSite {
+            mir::BlockId block{mir::InvalidBlock};
+            std::size_t statement{0};
+            std::size_t operand{0};
+        };
+        struct BorrowLoadDefinition {
+            mir::BlockId block{mir::InvalidBlock};
+            std::size_t statement{0};
+            mir::LocalId owner{mir::InvalidLocal};
+            std::size_t count{0};
+        };
+        std::unordered_map<mir::LocalId, std::vector<BorrowUseSite>> borrowUses;
+        std::unordered_map<mir::LocalId, BorrowLoadDefinition> borrowDefinitions;
+        std::unordered_set<mir::LocalId> borrowTerminatorUses;
+        std::unordered_map<mir::BlockId, std::size_t> borrowPredecessorCounts;
+        std::unordered_map<mir::BlockId, const mir::BasicBlock*> borrowBlocksById;
+        borrowBlocksById.reserve(function.blocks.size());
+        for (const auto& candidate : function.blocks)
+            borrowBlocksById.emplace(candidate.id, &candidate);
+        for (const auto& candidate : function.blocks) {
+            if (!reachable.count(candidate.id)) continue;
+            for (std::size_t index = 0; index < candidate.statements.size(); ++index) {
+                const auto& statement = candidate.statements[index];
+                if (statement.kind == mir::StatementKind::Assign &&
+                    statement.destination &&
+                    statement.sourceOpcode == ir::Opcode::Load &&
+                    !statement.operands.empty()) {
+                    auto& definition = borrowDefinitions[statement.destination];
+                    definition.block = candidate.id;
+                    definition.statement = index;
+                    definition.owner = statement.operands.front();
+                    ++definition.count;
+                }
+                for (std::size_t operand = 0; operand < statement.operands.size(); ++operand)
+                    if (statement.operands[operand])
+                        borrowUses[statement.operands[operand]].push_back(
+                            {candidate.id, index, operand});
+            }
+            if (candidate.terminator.condition)
+                borrowTerminatorUses.insert(candidate.terminator.condition);
+            if (candidate.terminator.returnValue)
+                borrowTerminatorUses.insert(candidate.terminator.returnValue);
+            for (const auto argument : candidate.terminator.callArguments)
+                if (argument) borrowTerminatorUses.insert(argument);
+            for (const auto successor : successors(candidate))
+                if (reachable.count(successor))
+                    ++borrowPredecessorCounts[successor];
+        }
+
         for (const auto& local : function.locals) {
             auto& item = facts.locals[static_cast<std::size_t>(local.id - 1)];
             item.local = local.id;
@@ -227,35 +277,143 @@ void OwnershipAnalysis::run(const mir::Module& module, AnalysisResult& result) {
             item.needsDrop = local.originOpcode == ir::Opcode::TaskConstruct ||
                              requiresDrop(module, resolvedType(module, local), active);
 
-            // A Load temporary used exclusively as the receiver of array
-            // indexing is a borrow, not a new owner. Retaining it on every
-            // GetIndex/SetIndex in a tight loop defeats LLVM's alias analysis
-            // and adds a synchronized runtime call to every access.
-            if (local.originOpcode == ir::Opcode::Load &&
-                resolvedType(module, local).kind == ir::TypeKind::Array) {
-                bool used = false;
-                bool readOnlyBorrow = true;
-                for (const auto& block : function.blocks) {
-                    if (!reachable.count(block.id)) continue;
-                    for (const auto& statement : block.statements) {
-                        for (std::size_t operand = 0; operand < statement.operands.size(); ++operand) {
-                            if (statement.operands[operand] != local.id) continue;
-                            used = true;
-                            const bool arrayReceiver =
-                                operand == 0 &&
-                                (statement.sourceOpcode == ir::Opcode::GetIndex ||
-                                 statement.sourceOpcode == ir::Opcode::SetIndex);
-                            if (!arrayReceiver) readOnlyBorrow = false;
+            // A short-lived Load used only as an array, aggregate, or string
+            // receiver may borrow the value still owned by its source storage.
+            // The proof spans a straight-line CFG chain only; branches, joins,
+            // loops, and invalidating operations retain the conservative path.
+            if (local.originOpcode == ir::Opcode::Load) {
+                const ir::TypeKind loadedKind = resolvedType(module, local).kind;
+                const bool borrowableReceiver =
+                    loadedKind == ir::TypeKind::Array ||
+                    loadedKind == ir::TypeKind::Aggregate ||
+                    loadedKind == ir::TypeKind::String;
+                if (borrowableReceiver) {
+                    const auto definition = borrowDefinitions.find(local.id);
+                    if (definition == borrowDefinitions.end() ||
+                        definition->second.count != 1)
+                        continue;
+                    const mir::BlockId definitionBlock = definition->second.block;
+                    const std::size_t definitionIndex = definition->second.statement;
+                    const mir::LocalId sourceStorage = definition->second.owner;
+                    const auto* sourceDeclaration = function.local(sourceStorage);
+                    if (!sourceDeclaration || !sourceDeclaration->storageAddress)
+                        continue;
+
+                    // Uses, definitions, and predecessor counts are indexed
+                    // once per function so each candidate borrow is checked
+                    // in proportion to its own use set rather than rescanning
+                    // every statement in the function.
+                    std::unordered_set<mir::BlockId> useBlocks;
+                    std::unordered_map<mir::BlockId, std::size_t> lastUseByBlock;
+                    bool validUses = !borrowTerminatorUses.count(local.id);
+                    const auto uses = borrowUses.find(local.id);
+                    if (uses == borrowUses.end()) continue;
+                    for (const auto& use : uses->second) {
+                        if (use.block == definitionBlock &&
+                            use.statement <= definitionIndex) {
+                            validUses = false;
+                            continue;
                         }
+                        const auto foundUseBlock = borrowBlocksById.find(use.block);
+                        const auto* useBlock = foundUseBlock == borrowBlocksById.end()
+                            ? nullptr : foundUseBlock->second;
+                        if (!useBlock || use.statement >= useBlock->statements.size()) {
+                            validUses = false;
+                            continue;
+                        }
+                        const auto& statement = useBlock->statements[use.statement];
+                        const bool receiver =
+                            use.operand == 0 &&
+                            ((loadedKind == ir::TypeKind::Array &&
+                              (statement.sourceOpcode == ir::Opcode::GetIndex ||
+                               statement.sourceOpcode == ir::Opcode::SetIndex)) ||
+                             (loadedKind == ir::TypeKind::Aggregate &&
+                              (statement.sourceOpcode == ir::Opcode::GetMember ||
+                               statement.sourceOpcode == ir::Opcode::SetMember)) ||
+                             (loadedKind == ir::TypeKind::String &&
+                              statement.sourceOpcode == ir::Opcode::GetIndex));
+                        if (!receiver) {
+                            validUses = false;
+                            continue;
+                        }
+                        useBlocks.insert(use.block);
+                        lastUseByBlock[use.block] = use.statement;
                     }
-                    if (block.terminator.returnValue == local.id ||
-                        block.terminator.condition == local.id ||
-                        std::find(block.terminator.callArguments.begin(),
-                                  block.terminator.callArguments.end(), local.id) !=
-                            block.terminator.callArguments.end())
-                        readOnlyBorrow = false;
+                    if (!validUses || useBlocks.empty()) continue;
+
+                        std::vector<const mir::BasicBlock*> borrowChain;
+                        std::unordered_set<mir::BlockId> visited;
+                        mir::BlockId current = definitionBlock;
+                        bool chainProven = true;
+                        while (chainProven) {
+                            if (!visited.insert(current).second) {
+                                chainProven = false;
+                                break;
+                            }
+                            const auto currentBlock = borrowBlocksById.find(current);
+                            if (currentBlock == borrowBlocksById.end()) {
+                                chainProven = false;
+                                break;
+                            }
+                            borrowChain.push_back(currentBlock->second);
+                            useBlocks.erase(current);
+                            if (useBlocks.empty()) break;
+
+                            const auto nextBlocks = successors(*currentBlock->second);
+                            if (nextBlocks.size() != 1 ||
+                                !reachable.count(nextBlocks.front()) ||
+                                borrowPredecessorCounts[nextBlocks.front()] != 1) {
+                                chainProven = false;
+                                break;
+                            }
+                            current = nextBlocks.front();
+                        }
+                        if (!chainProven || !useBlocks.empty() || borrowChain.empty())
+                            continue;
+
+                        const mir::BasicBlock* finalUseBlock = borrowChain.back();
+                        const auto finalUse = lastUseByBlock.find(finalUseBlock->id);
+                        if (finalUse == lastUseByBlock.end()) continue;
+                        const std::size_t lastUse = finalUse->second;
+
+                        bool sourceInvalidated = false;
+                        for (std::size_t chainIndex = 0;
+                             chainIndex < borrowChain.size() && !sourceInvalidated;
+                             ++chainIndex) {
+                            const auto& chainBlock = *borrowChain[chainIndex];
+                            const std::size_t firstStatement =
+                                chainIndex == 0 ? definitionIndex + 1 : 0;
+                            const std::size_t endStatement =
+                                chainIndex + 1 == borrowChain.size()
+                                    ? lastUse + 1 : chainBlock.statements.size();
+                            for (std::size_t index = firstStatement;
+                                 index < endStatement; ++index) {
+                                const auto opcode = chainBlock.statements[index].sourceOpcode;
+                                // Stores, calls, and task suspension may
+                                // invalidate the symbol-backed source storage.
+                                if (opcode == ir::Opcode::Store ||
+                                    opcode == ir::Opcode::Call ||
+                                    opcode == ir::Opcode::IndirectCall ||
+                                    opcode == ir::Opcode::TaskGet) {
+                                    sourceInvalidated = true;
+                                    break;
+                                }
+                            }
+                            if (chainIndex + 1 < borrowChain.size() &&
+                                chainBlock.terminator.kind == mir::TerminatorKind::Call)
+                                sourceInvalidated = true;
+                        }
+                    if (!sourceInvalidated) {
+                        item.ownership = OwnershipKind::Borrowed;
+                        item.needsDrop = false;
+                        // Keep the backing storage alive through the alias's
+                        // final use. Lifetime planners consume this dependency
+                        // when computing destruction and storage-dead points.
+                        item.borrowedOwner = sourceStorage;
+                        item.borrowedLastUseBlock = finalUseBlock->id;
+                        item.borrowedLastUseStatement = lastUse;
+                    }
                 }
-                if (used && readOnlyBorrow) item.ownership = OwnershipKind::Borrowed;
             }
         }
         result.functions.push_back(std::move(facts));

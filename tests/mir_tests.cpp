@@ -1841,4 +1841,93 @@ int main() {
     unterminatedFunction.blocks.push_back(unterminatedBlock);
     unterminatedSource.functions.push_back(unterminatedFunction);
     assert(!mir::Construction::run(unterminatedSource).ok());
+
+
+    // MIR optimizations must reach the executable IR consumed by LLVM.
+    // This checks cross-block constant folding, conditional-branch folding,
+    // and dead-block removal through the real IR -> MIR -> optimized IR path.
+    {
+        ir::Module source;
+        ir::Function function;
+        function.name = "mir_materialization";
+        function.returnType = {ir::TypeKind::Int, "i64"};
+
+        ir::BasicBlock entry;
+        entry.id = 1;
+        entry.name = "entry";
+        ir::Instruction seven;
+        seven.opcode = ir::Opcode::Constant;
+        seven.result = 1;
+        seven.type = {ir::TypeKind::Int, "i64"};
+        seven.text = "7";
+        entry.instructions.push_back(seven);
+        ir::Instruction condition;
+        condition.opcode = ir::Opcode::Constant;
+        condition.result = 2;
+        condition.type = {ir::TypeKind::Bool, "bool"};
+        condition.text = "true";
+        entry.instructions.push_back(condition);
+        entry.terminator.kind = ir::Terminator::Kind::ConditionalBranch;
+        entry.terminator.condition = 2;
+        entry.terminator.first = 2;
+        entry.terminator.second = 3;
+
+        ir::BasicBlock live;
+        live.id = 2;
+        live.name = "live";
+        ir::Instruction five;
+        five.opcode = ir::Opcode::Constant;
+        five.result = 3;
+        five.type = {ir::TypeKind::Int, "i64"};
+        five.text = "5";
+        live.instructions.push_back(five);
+        ir::Instruction sum;
+        sum.opcode = ir::Opcode::Binary;
+        sum.result = 4;
+        sum.type = {ir::TypeKind::Int, "i64"};
+        sum.operands = {1, 3};
+        sum.text = "+";
+        live.instructions.push_back(sum);
+        live.terminator.kind = ir::Terminator::Kind::Return;
+        live.terminator.value = 4;
+
+        ir::BasicBlock dead;
+        dead.id = 3;
+        dead.name = "dead";
+        ir::Instruction zero;
+        zero.opcode = ir::Opcode::Constant;
+        zero.result = 5;
+        zero.type = {ir::TypeKind::Int, "i64"};
+        zero.text = "0";
+        dead.instructions.push_back(zero);
+        dead.terminator.kind = ir::Terminator::Kind::Return;
+        dead.terminator.value = 5;
+
+        function.blocks = {entry, live, dead};
+        source.functions.push_back(function);
+        assert(ir::Verifier{}.verify(source).empty());
+
+        auto lowered = mir::Construction::run(source);
+        assert(lowered.ok());
+        auto optimized = mir::Optimizer::run(lowered.module);
+        assert(optimized.ok());
+        assert(optimized.statistics.crossBlockConstantsFolded > 0);
+        assert(optimized.statistics.branchesFolded > 0);
+        assert(optimized.statistics.blocksRemoved > 0);
+
+        assert(mir::Materializer::applyToIR(lowered.module, source).empty());
+        assert(source.functions.front().blocks.size() == 2);
+        const auto& optimizedEntry = source.functions.front().blocks.front();
+        assert(optimizedEntry.terminator.kind == ir::Terminator::Kind::Branch);
+        assert(optimizedEntry.terminator.first == 2);
+        const auto& optimizedLive = source.functions.front().blocks.back();
+        assert(optimizedLive.instructions.size() == 1);
+        assert(optimizedLive.instructions.back().opcode == ir::Opcode::Constant);
+        assert(optimizedLive.instructions.back().text == "12");
+        assert(optimizedLive.instructions.back().operands.empty());
+        assert(optimizedLive.terminator.kind == ir::Terminator::Kind::Return);
+        assert(optimizedLive.terminator.value == 4);
+        assert(ir::Verifier{}.verify(source).empty());
+    }
+
 }

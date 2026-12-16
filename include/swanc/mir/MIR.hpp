@@ -164,4 +164,10 @@ public:
     static OptimizationResult run(Module& module, bool verifyInput = true);
 };
 
+class Materializer {
+public:
+    // Applies verified MIR rewrites to the executable IR consumed by LLVM.
+    static std::vector<Diagnostic> applyToIR(const Module& optimized, ir::Module& target);
+};
+
 } // namespace swanc::mir

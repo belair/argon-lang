@@ -20,7 +20,41 @@ typedef struct SwanMemoryStats {
     uint64_t reference_overflows;
 } SwanMemoryStats;
 
+/* Versioned accounting keeps the legacy stats ABI unchanged. Payload bytes
+ * exclude ObjectHeader; managed bytes include payload plus ObjectHeader.
+ * These values do not include malloc implementation overhead or RSS. */
+typedef struct SwanMemoryStatsV2 {
+    uint32_t version;
+    uint32_t struct_size;
+    uint64_t live_payload_bytes;
+    uint64_t live_header_bytes;
+    uint64_t live_managed_bytes;
+    uint64_t peak_payload_bytes;
+    uint64_t peak_header_bytes;
+    uint64_t peak_managed_bytes;
+    uint64_t live_objects;
+    uint64_t peak_objects;
+    uint64_t allocation_failures;
+    uint64_t invalid_reference_operations;
+    uint64_t reference_overflows;
+} SwanMemoryStatsV2;
+
+/* V3 adds allocator block/cached-byte accounting. Reserved bytes measure
+ * requested block capacities retained from malloc by this allocator; they do
+ * not include malloc metadata, fragmentation outside those blocks, or RSS. */
+typedef struct SwanMemoryStatsV3 {
+    uint32_t version;
+    uint32_t struct_size;
+    SwanMemoryStatsV2 managed;
+    uint64_t allocator_reserved_bytes;
+    uint64_t allocator_cached_bytes;
+    uint64_t allocator_peak_reserved_bytes;
+    uint64_t allocator_peak_cached_bytes;
+} SwanMemoryStatsV3;
+
 void __swan_memory_stats(SwanMemoryStats* output);
+void __swan_memory_stats_v2(SwanMemoryStatsV2* output);
+void __swan_memory_stats_v3(SwanMemoryStatsV3* output);
 void __swan_memory_stats_reset_peak(void);
 uint64_t __swan_monotonic_time_ns(void);
 
@@ -64,6 +98,8 @@ void __swan_iterator_next(void* iterator, void* output);
 /* Runtime contexts provide per-execution limits and deterministic teardown. */
 typedef struct SwanRuntimeContext SwanRuntimeContext;
 typedef struct SwanRuntimeChannel SwanRuntimeChannel;
+typedef struct SwanRuntimeExecutor SwanRuntimeExecutor;
+typedef void (*SwanRuntimeParallelForCallback)(uint64_t index, void* user_data);
 typedef void (*SwanRuntimeCleanup)(void* user_data);
 typedef void (*SwanRuntimeCallback)(void* user_data);
 typedef void (*SwanRuntimeLogHandler)(void* user_data, int32_t level,
@@ -246,6 +282,27 @@ int32_t swan_runtime_channel_receive(SwanRuntimeContext* context,
                                      SwanRuntimeChannel* channel, void** message,
                                      uint64_t timeout_ns);
 uint64_t swan_runtime_channel_size(SwanRuntimeChannel* channel);
+
+/* Bounded work-stealing executor. worker_count=0 selects the detected logical
+ * CPU count; background workers start lazily on the first parallel operation.
+ * For one call, the submitting thread participates alongside at most
+ * worker_count-1 background workers. A zero grain selects an adaptive chunk;
+ * tiny adaptive ranges may execute on the submitting thread without starting
+ * the worker pool. Concurrent submissions are supported. Callbacks for distinct indices may
+ * run concurrently and in any order; callback user_data must therefore be
+ * safe for concurrent access. Passing a context enables cancellation checks,
+ * task-lifetime registration, and runtime allocation context propagation.
+ * Executor destruction waits for active parallel_for calls and must not be
+ * called from one of its callbacks. After destroy returns, the handle is
+ * invalid and all callers must stop using it. */
+SwanRuntimeExecutor* swan_runtime_executor_create(uint32_t worker_count);
+uint32_t swan_runtime_executor_worker_count(const SwanRuntimeExecutor* executor);
+int32_t swan_runtime_executor_parallel_for(
+    SwanRuntimeExecutor* executor, SwanRuntimeContext* context,
+    uint64_t begin, uint64_t end, uint64_t grain,
+    SwanRuntimeParallelForCallback callback, void* user_data);
+/* Returns zero when called from one of this executor's active callbacks. */
+int32_t swan_runtime_executor_destroy(SwanRuntimeExecutor* executor);
 
 
 #ifdef __cplusplus

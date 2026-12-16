@@ -30,7 +30,7 @@ public:
 class Optimizer {
 public:
     static pipeline::StageResult run();
-    static pipeline::StageResult run(LLVMModuleResult& module, unsigned optimizationLevel = 2);
+    static pipeline::StageResult run(LLVMModuleResult& module, unsigned optimizationLevel = 2, const std::string& cpu = {});
 };
 class TargetCodeGenerator {
 public:
@@ -39,7 +39,8 @@ public:
         LLVMModuleResult& module,
         LLVMObjectResult& output,
         const std::string& targetTriple = {},
-        const std::string& cpu = "generic"
+        const std::string& cpu = "generic",
+        unsigned optimizationLevel = 2
     );
 };
 }

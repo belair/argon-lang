@@ -238,6 +238,14 @@ int main() {
     hotLoopBlock.terminator.kind = ir::Terminator::Kind::Branch;
     hotLoopBlock.terminator.first = 1;
     hotLoop.blocks.push_back(hotLoopBlock);
+    // An empty self-loop still needs bounded cancellation polling, but it
+    // must not inflate source instruction accounting.
+    ir::BasicBlock emptyLoopBlock;
+    emptyLoopBlock.id = 2;
+    emptyLoopBlock.name = "empty_loop";
+    emptyLoopBlock.terminator.kind = ir::Terminator::Kind::Branch;
+    emptyLoopBlock.terminator.first = 2;
+    hotLoop.blocks.push_back(emptyLoopBlock);
     hotLoopModule.functions.push_back(hotLoop);
     hotLoopModule.exports.push_back("hot_loop");
     auto generatedHotLoop = llvm_backend::IRGenerator{}.generate(hotLoopModule);
@@ -248,10 +256,55 @@ int main() {
     bool sawHotLoopFastBlock = false;
     bool sawGuardInsidePollBlock = false;
     bool sawGuardInsideFastBlock = false;
+    bool sawSubtractionDrivenPollGuard = false;
+    bool sawFastCountdownStore = false;
+    bool sawNarrowPollInterval = false;
+    bool sawNarrowEmptyBlockCounter = false;
+    bool sawPendingStepCounter = false;
+    bool sawEmptyBlockAccounting = false;
+    bool sawDerivedCompletedSteps = false;
     for (const auto& block : *loweredHotLoop) {
         sawHotLoopPollBlock |= block.getName().contains(".runtime.poll");
         sawHotLoopFastBlock |= block.getName().contains(".runtime.fast");
         for (const auto& instruction : block) {
+            sawEmptyBlockAccounting |=
+                instruction.getName() == "swan.runtime.empty.blocks.accumulated";
+            sawDerivedCompletedSteps |=
+                instruction.getName() == "swan.runtime.steps.completed";
+            if (block.getName() == "loop") {
+                if (const auto* branch = llvm::dyn_cast<llvm::BranchInst>(&instruction);
+                    branch && branch->isConditional()) {
+                    const auto* compare =
+                        llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+                    const auto* zero = compare
+                        ? llvm::dyn_cast<llvm::ConstantInt>(compare->getOperand(1))
+                        : nullptr;
+                    if (compare &&
+                        compare->getPredicate() == llvm::ICmpInst::ICMP_SLE &&
+                        zero && zero->isZero()) {
+                        const auto* decrement =
+                            llvm::dyn_cast<llvm::BinaryOperator>(compare->getOperand(0));
+                        sawSubtractionDrivenPollGuard |=
+                            decrement && decrement->getOpcode() == llvm::Instruction::Sub &&
+                            decrement->getName() == "swan.runtime.poll.next";
+                    }
+                }
+            }
+            if (block.getName().contains(".runtime.fast")) {
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
+                    sawFastCountdownStore |=
+                        store->getValueOperand()->getName() == "swan.runtime.poll.next";
+            }
+            if (const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction)) {
+                if (allocation->getName() == "swan.runtime.poll.interval")
+                    sawNarrowPollInterval =
+                        allocation->getAllocatedType()->isIntegerTy(32);
+                if (allocation->getName() == "swan.runtime.empty.blocks")
+                    sawNarrowEmptyBlockCounter =
+                        allocation->getAllocatedType()->isIntegerTy(32);
+                sawPendingStepCounter |=
+                    allocation->getName() == "swan.runtime.pending.steps";
+            }
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction() ||
                 call->getCalledFunction()->getName() !=
@@ -262,6 +315,10 @@ int main() {
     }
     assert(sawHotLoopPollBlock && sawHotLoopFastBlock);
     assert(sawGuardInsidePollBlock && !sawGuardInsideFastBlock);
+    assert(sawSubtractionDrivenPollGuard && sawFastCountdownStore);
+    assert(sawNarrowPollInterval && sawNarrowEmptyBlockCounter);
+    assert(!sawPendingStepCounter);
+    assert(sawEmptyBlockAccounting && sawDerivedCompletedSteps);
     assert(llvm_backend::Optimizer::run(generatedHotLoop, 2).ready());
     auto* optimizedHotLoop = generatedHotLoop.module->getFunction("hot_loop");
     assert(optimizedHotLoop);
@@ -270,6 +327,8 @@ int main() {
             const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction);
             if (!allocation) continue;
             assert(allocation->getName() != "swan.runtime.poll.countdown");
+            assert(allocation->getName() != "swan.runtime.poll.interval");
+            assert(allocation->getName() != "swan.runtime.empty.blocks");
             assert(allocation->getName() != "swan.runtime.pending.steps");
         }
     }
@@ -896,6 +955,12 @@ int main() {
     assert(llvm_backend::TargetCodeGenerator::run(staged, object).ready());
     assert(object.ok());
     assert(!object.targetTriple.empty());
+
+    // Exercise the aggressive native machine-code path used by -O3.
+    llvm_backend::LLVMObjectResult aggressiveObject;
+    assert(llvm_backend::TargetCodeGenerator::run(
+        staged, aggressiveObject, {}, {}, 3).ready());
+    assert(aggressiveObject.ok());
     const auto objectPath = std::filesystem::temp_directory_path() / "swan-llvm-backend-test.o";
     std::cerr << "llvm-ir-test: emit object\n";
     assert(emitter::Emitter::run(object, objectPath.string()).ready());

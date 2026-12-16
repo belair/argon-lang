@@ -5,6 +5,7 @@
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/MDBuilder.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/raw_ostream.h>
 #if __has_include(<llvm/TargetParser/Host.h>)
@@ -426,8 +427,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    &fi->getEntryBlock(), fi->getEntryBlock().begin());
   auto* runtimePollCountdownSlot = runtimeAllocaBuilder.CreateAlloca(
    i32RuntimeType, nullptr, "swan.runtime.poll.countdown");
-  auto* runtimePendingStepsSlot = runtimeAllocaBuilder.CreateAlloca(
-   i64Type, nullptr, "swan.runtime.pending.steps");
+  auto* runtimePollIntervalSlot = runtimeAllocaBuilder.CreateAlloca(
+   i32RuntimeType, nullptr, "swan.runtime.poll.interval");
+  // Empty blocks consume one polling unit to keep empty loops cancellable,
+  // but do not count as source instructions. Track only those units separately.
+  auto* runtimeEmptyBlockCountSlot = runtimeAllocaBuilder.CreateAlloca(
+   i32RuntimeType, nullptr, "swan.runtime.empty.blocks");
   auto* runtimePollReadyBlock = llvm::BasicBlock::Create(
    c, "swan.runtime.poll.ready", fi);
   auto* runtimeFailureBlock = llvm::BasicBlock::Create(
@@ -487,9 +492,24 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    runtimeGeneratedPollIntervalFunction, {runtimeContext},
    "swan.runtime.poll.interval.value");
   b.CreateStore(runtimePollInterval, runtimePollCountdownSlot);
-  b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
-                runtimePendingStepsSlot);
+  b.CreateStore(runtimePollInterval, runtimePollIntervalSlot);
+  b.CreateStore(llvm::ConstantInt::get(i32RuntimeType, 0),
+                runtimeEmptyBlockCountSlot);
   b.CreateBr(sourceEntryBlock);
+
+  auto completedStepsSincePoll = [&](llvm::IRBuilder<>& builder,
+                                       const std::string& prefix) -> llvm::Value* {
+   auto* interval = builder.CreateLoad(
+    i32RuntimeType, runtimePollIntervalSlot, prefix + ".interval");
+   auto* remaining = builder.CreateLoad(
+    i32RuntimeType, runtimePollCountdownSlot, prefix + ".remaining");
+   auto* emptyBlocks = builder.CreateLoad(
+    i32RuntimeType, runtimeEmptyBlockCountSlot, prefix + ".empty.blocks");
+   auto* completed = builder.CreateSub(
+    builder.CreateSub(interval, remaining, prefix + ".since.interval"),
+    emptyBlocks, prefix + ".completed");
+   return builder.CreateZExt(completed, i64Type, prefix + ".wide");
+  };
 
   b.SetInsertPoint(runtimeEntryFailureBlock);
   if (f.name == "main")
@@ -790,11 +810,17 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const std::uint32_t pollUnits = static_cast<std::uint32_t>(
     std::min<std::uint64_t>(
      blockSteps ? blockSteps : 1,
-     std::numeric_limits<std::uint32_t>::max()));
+     static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())));
    auto* remainingPolls = b.CreateLoad(
     i32RuntimeType, runtimePollCountdownSlot, "swan.runtime.poll.remaining");
-   auto* shouldPoll = b.CreateICmpULE(
+   // Compute the fast-path countdown once and branch on the subtraction
+   // flags, avoiding a separate compare in every generated block. The runtime
+   // interval is 1 or 1024, so a signed non-positive result reaches the boundary.
+   auto* nextPollCount = b.CreateSub(
     remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
+    "swan.runtime.poll.next");
+   auto* shouldPoll = b.CreateICmpSLE(
+    nextPollCount, llvm::ConstantInt::get(i32RuntimeType, 0),
     "swan.runtime.poll.required");
    auto* pollBlock = llvm::BasicBlock::Create(
     c, bb.name + ".runtime.poll", fi);
@@ -802,23 +828,41 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     c, bb.name + ".runtime.fast", fi);
    auto* instructionBlock = llvm::BasicBlock::Create(
     c, bb.name + ".runtime.instructions", fi);
-   b.CreateCondBr(shouldPoll, pollBlock, fastBlock);
+   auto* pollBranch = b.CreateCondBr(shouldPoll, pollBlock, fastBlock);
+   // Runtime polling is intentionally amortized; keep the common no-poll path
+   // favored by LLVM's block placement and machine-code branch layout.
+   pollBranch->setMetadata(
+    llvm::LLVMContext::MD_prof,
+    llvm::MDBuilder(c).createBranchWeights(1, 1024));
 
    b.SetInsertPoint(fastBlock);
-   auto* nextPollCount = b.CreateSub(
-    remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
-    "swan.runtime.poll.next");
    b.CreateStore(nextPollCount, runtimePollCountdownSlot);
-   auto* completedFastSteps = b.CreateLoad(
-    i64Type, runtimePendingStepsSlot, "swan.runtime.steps.pending");
-   b.CreateStore(b.CreateAdd(
-    completedFastSteps, llvm::ConstantInt::get(i64Type, blockSteps),
-    "swan.runtime.steps.accumulated"), runtimePendingStepsSlot);
+   if (blockSteps == 0) {
+    auto* emptyBlocks = b.CreateLoad(
+     i32RuntimeType, runtimeEmptyBlockCountSlot,
+     "swan.runtime.empty.blocks.pending");
+    b.CreateStore(b.CreateAdd(
+     emptyBlocks, llvm::ConstantInt::get(i32RuntimeType, 1),
+     "swan.runtime.empty.blocks.accumulated"),
+     runtimeEmptyBlockCountSlot);
+   }
    b.CreateBr(instructionBlock);
 
    b.SetInsertPoint(pollBlock);
-   auto* completedPollSteps = b.CreateLoad(
-    i64Type, runtimePendingStepsSlot, "swan.runtime.steps.completed");
+   auto* pollInterval = b.CreateLoad(
+    i32RuntimeType, runtimePollIntervalSlot,
+    "swan.runtime.poll.interval.current");
+   // Derive completed source steps only on the cold poll path. Empty blocks
+   // consume countdown units for cancellation responsiveness, not step budget.
+   auto* emptyBlocks = b.CreateLoad(
+    i32RuntimeType, runtimeEmptyBlockCountSlot,
+    "swan.runtime.empty.blocks.completed");
+   auto* completedPollSteps32 = b.CreateSub(
+    b.CreateSub(pollInterval, remainingPolls,
+                "swan.runtime.steps.since.interval"),
+    emptyBlocks, "swan.runtime.steps.completed");
+   auto* completedPollSteps = b.CreateZExt(
+    completedPollSteps32, i64Type, "swan.runtime.steps.completed.wide");
    auto* blockAccepted = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
     runtimeContext, completedPollSteps,
     llvm::ConstantInt::get(i64Type, blockSteps), sourceFile,
@@ -829,15 +873,20 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     blockAccepted, llvm::ConstantInt::get(i32RuntimeType, 0));
    auto* pollAcceptedBlock = llvm::BasicBlock::Create(
     c, bb.name + ".runtime.poll.accepted", fi);
-   b.CreateCondBr(blockSucceeded, pollAcceptedBlock, runtimeFailureBlock);
+   auto* pollAcceptedBranch = b.CreateCondBr(
+    blockSucceeded, pollAcceptedBlock, runtimeFailureBlock);
+   pollAcceptedBranch->setMetadata(
+    llvm::LLVMContext::MD_prof,
+    llvm::MDBuilder(c).createBranchWeights(1024, 1));
 
    b.SetInsertPoint(pollAcceptedBlock);
    auto* nextPollInterval = b.CreateCall(
     runtimeGeneratedPollIntervalFunction, {runtimeContext},
     "swan.runtime.poll.next.interval");
    b.CreateStore(nextPollInterval, runtimePollCountdownSlot);
-   b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
-                 runtimePendingStepsSlot);
+   b.CreateStore(nextPollInterval, runtimePollIntervalSlot);
+   b.CreateStore(llvm::ConstantInt::get(i32RuntimeType, 0),
+                 runtimeEmptyBlockCountSlot);
    b.CreateBr(instructionBlock);
 
    b.SetInsertPoint(instructionBlock);
@@ -1663,8 +1712,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
      : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
         f.sourceFile, "swan.runtime.return.file"));
-    auto* completedReturnSteps = b.CreateLoad(
-     i64Type, runtimePendingStepsSlot, "swan.runtime.return.steps");
+    auto* completedReturnSteps =
+     completedStepsSincePoll(b, "swan.runtime.return.steps");
     auto* returnGuard = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
      runtimeContext, completedReturnSteps,
      llvm::ConstantInt::get(i64Type, 0), returnSourceFile,
@@ -1677,8 +1726,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      c, bb.name + ".runtime.return", fi);
     b.CreateCondBr(returnAccepted, returnBlock, runtimeFailureBlock);
     b.SetInsertPoint(returnBlock);
-    b.CreateStore(llvm::ConstantInt::get(i64Type, 0),
-                  runtimePendingStepsSlot);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
@@ -1701,8 +1748,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     break;
    }
    case ir::Terminator::Kind::Unreachable: {
-    auto* completedUnreachableSteps = b.CreateLoad(
-     i64Type, runtimePendingStepsSlot, "swan.runtime.unreachable.steps");
+    auto* completedUnreachableSteps =
+     completedStepsSincePoll(b, "swan.runtime.unreachable.steps");
     llvm::Value* unreachableSourceFile = f.sourceFile.empty()
      ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
      : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(

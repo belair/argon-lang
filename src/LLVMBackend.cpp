@@ -54,7 +54,11 @@ pipeline::StageResult Optimizer::run() {
     return pipeline::scaffolded("LLVM optimization requires a generated LLVM module");
 }
 
-pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimizationLevel) {
+pipeline::StageResult Optimizer::run(
+    LLVMModuleResult& result,
+    unsigned optimizationLevel,
+    const std::string& cpu
+) {
     pipeline::StageResult stage;
     stage.stage = "LLVM optimization";
     if (!result.context || !result.module) {
@@ -93,9 +97,12 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
         return stage;
     }
     llvm::TargetOptions targetOptions;
-    const auto hostTarget = targetTriple == llvm::sys::getDefaultTargetTriple()
+    const auto hostTarget = cpu.empty() &&
+            targetTriple == llvm::sys::getDefaultTargetTriple()
         ? detectedHostTarget()
-        : std::pair<std::string, std::string>{"generic", ""};
+        : std::pair<std::string, std::string>{
+            cpu.empty() ? "generic" : cpu, ""
+        };
 #if LLVM_VERSION_MAJOR >= 21
     std::unique_ptr<llvm::TargetMachine> optimizationTarget(
         selectedTarget->createTargetMachine(
@@ -147,7 +154,9 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
         return stage;
     }
 
-    llvm::PassBuilder passBuilder;
+    // Register target-aware analyses (especially TargetTransformInfo) so
+    // vectorization and instruction-cost decisions use the selected CPU.
+    llvm::PassBuilder passBuilder(optimizationTarget.get());
     llvm::LoopAnalysisManager loopAnalysisManager;
     llvm::FunctionAnalysisManager functionAnalysisManager;
     llvm::CGSCCAnalysisManager cgsccAnalysisManager;
@@ -196,11 +205,17 @@ pipeline::StageResult TargetCodeGenerator::run(
     LLVMModuleResult& result,
     LLVMObjectResult& output,
     const std::string& requestedTriple,
-    const std::string& cpu
+    const std::string& cpu,
+    unsigned optimizationLevel
 ) {
     output = LLVMObjectResult{};
     pipeline::StageResult stage;
     stage.stage = "LLVM target code generation";
+    if (optimizationLevel > 3) {
+        stage.state = pipeline::StageState::Failed;
+        stage.diagnostics.emplace_back("LLVM code-generation optimization level must be between 0 and 3");
+        return stage;
+    }
 
     if (!result.context || !result.module) {
         stage.state = pipeline::StageState::Failed;
@@ -240,6 +255,23 @@ pipeline::StageResult TargetCodeGenerator::run(
     const auto hostTarget = cpu.empty() && triple == llvm::sys::getDefaultTargetTriple()
         ? detectedHostTarget()
         : std::pair<std::string, std::string>{"generic", ""};
+    // Keep machine-code optimization aligned with the requested LLVM IR level.
+    // In particular, -O3 must enable LLVM's aggressive instruction selection,
+    // scheduling, and register-allocation heuristics instead of silently using
+    // the default code-generation level.
+#if LLVM_VERSION_MAJOR >= 18
+    const llvm::CodeGenOptLevel codeGenLevel =
+        optimizationLevel == 0 ? llvm::CodeGenOptLevel::None :
+        optimizationLevel == 1 ? llvm::CodeGenOptLevel::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOptLevel::Aggressive :
+                                 llvm::CodeGenOptLevel::Default;
+#else
+    const llvm::CodeGenOpt::Level codeGenLevel =
+        optimizationLevel == 0 ? llvm::CodeGenOpt::None :
+        optimizationLevel == 1 ? llvm::CodeGenOpt::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOpt::Aggressive :
+                                 llvm::CodeGenOpt::Default;
+#endif
     // ELF objects must be position-independent because modern Linux toolchains
     // link PIE executables by default. Static relocations otherwise fail at the
     // final link step even though LLVM object emission itself succeeds.
@@ -254,7 +286,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel, std::nullopt,
-            llvm::CodeGenOptLevel::Default, false
+            codeGenLevel, false
         )
     );
 #elif LLVM_VERSION_MAJOR >= 18
@@ -268,7 +300,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel, std::nullopt,
-            llvm::CodeGenOptLevel::Default, false
+            codeGenLevel, false
         )
     );
 #else
@@ -282,7 +314,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel,
-            llvm::None, llvm::CodeGenOpt::Default
+            llvm::None, codeGenLevel
         )
     );
 #endif

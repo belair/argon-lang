@@ -345,11 +345,11 @@ int main() {
     assert(allocationMetrics.peak_reserved_heap_bytes > 100 &&
            allocationMetrics.peak_reserved_heap_bytes <= 128);
 
-    // Legacy reference-counted allocations are charged to the bound run.
-    // Their quota lease is detached during teardown so a surviving object can
-    // still be released safely after its originating context is gone.
+    // Managed allocations are charged to the bound run. Their intrusive quota
+    // records are detached during teardown so surviving objects can still be
+    // released safely after the originating context is gone.
     SwanRuntimeConfig managedQuotaConfig{};
-    managedQuotaConfig.max_heap_bytes = 96;
+    managedQuotaConfig.max_heap_bytes = 128;
     SwanRuntimeContext* managedQuotaContext = swan_runtime_create(&managedQuotaConfig);
     assert(managedQuotaContext);
     swan_runtime_set_current(managedQuotaContext);
@@ -358,7 +358,7 @@ int main() {
     SwanRuntimeMetrics managedMetrics{};
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes > 48 &&
-           managedMetrics.reserved_heap_bytes <= 96);
+           managedMetrics.reserved_heap_bytes <= 128);
     assert(!__swan_allocate(17, nullptr));
     assert(!swan_runtime_check(managedQuotaContext));
     __swan_release(managedAllocation);
@@ -378,8 +378,8 @@ int main() {
     swan_runtime_get_metrics(managedQuotaContext, &managedMetrics);
     assert(managedMetrics.reserved_heap_bytes == 0);
 
-    // Repeated allocate/free churn must unregister dead quota leases instead
-    // of accumulating one context finalizer per historical allocation.
+    // Repeated allocate/free churn must unlink dead headers from the intrusive
+    // quota registry instead of accumulating per-object finalizers.
     for (int i = 0; i < 5000; ++i) {
         void* churned = __swan_allocate(8, nullptr);
         assert(churned);
@@ -394,6 +394,38 @@ int main() {
     swan_runtime_destroy(managedQuotaContext);
     // Context cleanup releases quota accounting before the object itself.
     __swan_release(survivingManagedAllocation);
+
+    // Final object release may race context teardown. The intrusive quota
+    // list and object header must remain synchronized so neither side reads a
+    // freed header or releases quota through a destroyed context.
+    {
+        SwanRuntimeConfig concurrentQuotaConfig{};
+        concurrentQuotaConfig.max_heap_bytes = 16384;
+        SwanRuntimeContext* concurrentQuotaContext =
+            swan_runtime_create(&concurrentQuotaConfig);
+        assert(concurrentQuotaContext);
+        swan_runtime_set_current(concurrentQuotaContext);
+        std::vector<void*> concurrentObjects;
+        concurrentObjects.reserve(64);
+        for (int i = 0; i < 64; ++i) {
+            void* object = __swan_allocate(8, nullptr);
+            assert(object);
+            concurrentObjects.push_back(object);
+        }
+        std::atomic<bool> beginConcurrentRelease{false};
+        std::thread concurrentReleaser([&] {
+            while (!beginConcurrentRelease.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            for (void* object : concurrentObjects) {
+                __swan_release(object);
+                std::this_thread::yield();
+            }
+        });
+        swan_runtime_set_current(nullptr);
+        beginConcurrentRelease.store(true, std::memory_order_release);
+        swan_runtime_destroy(concurrentQuotaContext);
+        concurrentReleaser.join();
+    }
 
     // Array, enum, and task payload buffers are inline and charged as
     // part of their owning managed object, not hidden raw malloc allocations.
