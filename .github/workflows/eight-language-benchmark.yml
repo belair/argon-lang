@@ -1,11 +1,9 @@
 name: Swan vs Rust one-billion nested-loop benchmark
 
-# Temporary paired benchmark trigger for compiler hot-path validation.
+# Keep this benchmark manual-only while runtime hot paths are being optimized.
+# Do not add push triggers until the implementation and runtime tests are ready.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - architecture/compiler-managed-memory-runtime
 
 permissions:
   contents: read
@@ -16,19 +14,14 @@ concurrency:
 
 jobs:
   benchmark:
-    name: Paired Linux x86_64 compiler benchmark
+    name: Linux x86_64 benchmark
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Checkout current Swan
+      - name: Checkout Swan
         uses: actions/checkout@v4
         with:
-          path: current
-      - name: Checkout pre-materialization baseline
-        uses: actions/checkout@v4
-        with:
-          ref: 9c31b2e03e89d4ac8ace715ddf4365bc1ad71773
-          path: baseline
+          path: swan
       - name: Install toolchains
         run: |
           sudo apt-get update
@@ -36,46 +29,36 @@ jobs:
           python3 -m pip install --user psutil
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Build baseline compiler
-        working-directory: baseline
+      - name: Build Swan compiler
+        working-directory: swan
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build build --target swanc --parallel 2
-      - name: Build current compiler
-        working-directory: current
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-          cmake --build build --target swanc --parallel 2
-      - name: Validate current runtime context
-        working-directory: current
+      # Covers generated block guards, cancellation, debugger hooks, and frame-location caching.
+      - name: Validate runtime context
+        working-directory: swan
         run: |
           cmake --build build --target swan_runtime_context_tests --parallel 2
           ctest --test-dir build -R swan_runtime_context_tests --output-on-failure
       - name: Verify toolchains
         run: |
-          baseline/build/swanc --version
-          current/build/swanc --version
+          swan/build/swanc --version
           clang --version
           rustc --version
-      - name: Run exact one-billion-operation benchmark on baseline
+          python3 --version
+      - name: Run the one-billion-operation nested-loop benchmark
+        working-directory: swan
         run: |
-          python3 baseline/benchmarks/eight-language/run.py \
-            --swan-compiler "$GITHUB_WORKSPACE/baseline/build/swanc" \
-            --output "$GITHUB_WORKSPACE/benchmark-results/baseline" \
-            --repetitions 5 \
-            --timeout 300
-      - name: Run exact one-billion-operation benchmark on current compiler
-        run: |
-          python3 current/benchmarks/eight-language/run.py \
-            --swan-compiler "$GITHUB_WORKSPACE/current/build/swanc" \
-            --output "$GITHUB_WORKSPACE/benchmark-results/current" \
-            --repetitions 5 \
+          python3 benchmarks/eight-language/run.py \
+            --swan-compiler "$GITHUB_WORKSPACE/swan/build/swanc" \
+            --output "$GITHUB_WORKSPACE/benchmark-results" \
+            --repetitions 1 \
             --timeout 300
       - name: Upload raw results and report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: swan-vs-rust-poll-branch-fusion-isolated-${{ github.run_number }}
+          name: swan-vs-rust-nested-loop-${{ github.run_number }}
           path: benchmark-results/
           if-no-files-found: warn
           retention-days: 90
