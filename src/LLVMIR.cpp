@@ -810,11 +810,17 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const std::uint32_t pollUnits = static_cast<std::uint32_t>(
     std::min<std::uint64_t>(
      blockSteps ? blockSteps : 1,
-     std::numeric_limits<std::uint32_t>::max()));
+     static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())));
    auto* remainingPolls = b.CreateLoad(
     i32RuntimeType, runtimePollCountdownSlot, "swan.runtime.poll.remaining");
-   auto* shouldPoll = b.CreateICmpULE(
+   // Compute the fast-path countdown once and branch on the subtraction
+   // flags. The runtime interval is 1 or 1024, so a signed non-positive
+   // result means this block reaches or crosses the poll boundary.
+   auto* nextPollCount = b.CreateSub(
     remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
+    "swan.runtime.poll.next");
+   auto* shouldPoll = b.CreateICmpSLE(
+    nextPollCount, llvm::ConstantInt::get(i32RuntimeType, 0),
     "swan.runtime.poll.required");
    auto* pollBlock = llvm::BasicBlock::Create(
     c, bb.name + ".runtime.poll", fi);
@@ -830,9 +836,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     llvm::MDBuilder(c).createBranchWeights(1, 1024));
 
    b.SetInsertPoint(fastBlock);
-   auto* nextPollCount = b.CreateSub(
-    remainingPolls, llvm::ConstantInt::get(i32RuntimeType, pollUnits),
-    "swan.runtime.poll.next");
    b.CreateStore(nextPollCount, runtimePollCountdownSlot);
    if (blockSteps == 0) {
     auto* emptyBlocks = b.CreateLoad(
