@@ -6,8 +6,6 @@ on:
   push:
     branches:
       - architecture/compiler-managed-memory-runtime
-    paths:
-      - .github/workflows/eight-language-benchmark.yml
 
 permissions:
   contents: read
