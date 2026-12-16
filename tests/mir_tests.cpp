@@ -1921,7 +1921,7 @@ int main() {
         assert(optimizedEntry.terminator.kind == ir::Terminator::Kind::Branch);
         assert(optimizedEntry.terminator.first == 2);
         const auto& optimizedLive = source.functions.front().blocks.back();
-        assert(optimizedLive.instructions.size() == 2);
+        assert(optimizedLive.instructions.size() == 1);
         assert(optimizedLive.instructions.back().opcode == ir::Opcode::Constant);
         assert(optimizedLive.instructions.back().text == "12");
         assert(optimizedLive.instructions.back().operands.empty());
