@@ -497,6 +497,20 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
                 runtimeEmptyBlockCountSlot);
   b.CreateBr(sourceEntryBlock);
 
+  auto completedStepsSincePoll = [&](llvm::IRBuilder<>& builder,
+                                       const std::string& prefix) -> llvm::Value* {
+   auto* interval = builder.CreateLoad(
+    i32RuntimeType, runtimePollIntervalSlot, prefix + ".interval");
+   auto* remaining = builder.CreateLoad(
+    i32RuntimeType, runtimePollCountdownSlot, prefix + ".remaining");
+   auto* emptyBlocks = builder.CreateLoad(
+    i32RuntimeType, runtimeEmptyBlockCountSlot, prefix + ".empty.blocks");
+   auto* completed = builder.CreateSub(
+    builder.CreateSub(interval, remaining, prefix + ".since.interval"),
+    emptyBlocks, prefix + ".completed");
+   return builder.CreateZExt(completed, i64Type, prefix + ".wide");
+  };
+
   b.SetInsertPoint(runtimeEntryFailureBlock);
   if (f.name == "main")
    b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
@@ -1693,10 +1707,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
      : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
         f.sourceFile, "swan.runtime.return.file"));
-    auto* completedReturnSteps32 = b.CreateLoad(
-     i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.return.steps");
-    auto* completedReturnSteps = b.CreateZExt(
-     completedReturnSteps32, i64Type, "swan.runtime.return.steps.wide");
+    auto* completedReturnSteps =
+     completedStepsSincePoll(b, "swan.runtime.return.steps");
     auto* returnGuard = b.CreateCall(runtimeGeneratedBlockEnterFunction, {
      runtimeContext, completedReturnSteps,
      llvm::ConstantInt::get(i64Type, 0), returnSourceFile,
@@ -1709,8 +1721,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      c, bb.name + ".runtime.return", fi);
     b.CreateCondBr(returnAccepted, returnBlock, runtimeFailureBlock);
     b.SetInsertPoint(returnBlock);
-    b.CreateStore(llvm::ConstantInt::get(i32RuntimeType, 0),
-                  runtimePendingStepsSlot);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
@@ -1733,11 +1743,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     break;
    }
    case ir::Terminator::Kind::Unreachable: {
-    auto* completedUnreachableSteps32 = b.CreateLoad(
-     i32RuntimeType, runtimePendingStepsSlot, "swan.runtime.unreachable.steps");
-    auto* completedUnreachableSteps = b.CreateZExt(
-     completedUnreachableSteps32, i64Type,
-     "swan.runtime.unreachable.steps.wide");
+    auto* completedUnreachableSteps =
+     completedStepsSincePoll(b, "swan.runtime.unreachable.steps");
     llvm::Value* unreachableSourceFile = f.sourceFile.empty()
      ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
      : static_cast<llvm::Value*>(b.CreateGlobalStringPtr(
