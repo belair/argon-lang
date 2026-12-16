@@ -276,9 +276,12 @@ int main() {
                     branch && branch->isConditional()) {
                     const auto* compare =
                         llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+                    const auto* zero = compare
+                        ? llvm::dyn_cast<llvm::ConstantInt>(compare->getOperand(1))
+                        : nullptr;
                     if (compare &&
                         compare->getPredicate() == llvm::ICmpInst::ICMP_SLE &&
-                        compare->getOperand(1)->isZeroValue()) {
+                        zero && zero->isZero()) {
                         const auto* decrement =
                             llvm::dyn_cast<llvm::BinaryOperator>(compare->getOperand(0));
                         sawSubtractionDrivenPollGuard |=
