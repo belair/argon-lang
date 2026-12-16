@@ -280,7 +280,8 @@ int compileSource(const std::string& filename, const Options& options,
         llvmModule.module->setTargetTriple(options.targetTriple);
 #endif
     }
-    stage = swanc::llvm_backend::Optimizer::run(llvmModule, options.optimizationLevel);
+    stage = swanc::llvm_backend::Optimizer::run(
+        llvmModule, options.optimizationLevel, options.cpu);
     if (!stage.ready()) {
         for (const auto& diagnostic : stage.diagnostics)
             std::cerr << filename << ": error: [LLVM optimization]: " << diagnostic << '\n';
