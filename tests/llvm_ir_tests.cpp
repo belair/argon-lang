@@ -248,15 +248,22 @@ int main() {
     bool sawHotLoopFastBlock = false;
     bool sawGuardInsidePollBlock = false;
     bool sawGuardInsideFastBlock = false;
-    bool sawNarrowPendingStepCounter = false;
+    bool sawNarrowPollInterval = false;
+    bool sawNarrowEmptyBlockCounter = false;
+    bool sawPendingStepCounter = false;
     for (const auto& block : *loweredHotLoop) {
         sawHotLoopPollBlock |= block.getName().contains(".runtime.poll");
         sawHotLoopFastBlock |= block.getName().contains(".runtime.fast");
         for (const auto& instruction : block) {
-            if (const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction);
-                allocation && allocation->getName() == "swan.runtime.pending.steps") {
-                sawNarrowPendingStepCounter =
-                    allocation->getAllocatedType()->isIntegerTy(32);
+            if (const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction)) {
+                if (allocation->getName() == "swan.runtime.poll.interval")
+                    sawNarrowPollInterval =
+                        allocation->getAllocatedType()->isIntegerTy(32);
+                if (allocation->getName() == "swan.runtime.empty.blocks")
+                    sawNarrowEmptyBlockCounter =
+                        allocation->getAllocatedType()->isIntegerTy(32);
+                sawPendingStepCounter |=
+                    allocation->getName() == "swan.runtime.pending.steps";
             }
             const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
             if (!call || !call->getCalledFunction() ||
@@ -268,7 +275,8 @@ int main() {
     }
     assert(sawHotLoopPollBlock && sawHotLoopFastBlock);
     assert(sawGuardInsidePollBlock && !sawGuardInsideFastBlock);
-    assert(sawNarrowPendingStepCounter);
+    assert(sawNarrowPollInterval && sawNarrowEmptyBlockCounter);
+    assert(!sawPendingStepCounter);
     assert(llvm_backend::Optimizer::run(generatedHotLoop, 2).ready());
     auto* optimizedHotLoop = generatedHotLoop.module->getFunction("hot_loop");
     assert(optimizedHotLoop);
@@ -277,6 +285,8 @@ int main() {
             const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction);
             if (!allocation) continue;
             assert(allocation->getName() != "swan.runtime.poll.countdown");
+            assert(allocation->getName() != "swan.runtime.poll.interval");
+            assert(allocation->getName() != "swan.runtime.empty.blocks");
             assert(allocation->getName() != "swan.runtime.pending.steps");
         }
     }
