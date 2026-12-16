@@ -256,6 +256,8 @@ int main() {
     bool sawHotLoopFastBlock = false;
     bool sawGuardInsidePollBlock = false;
     bool sawGuardInsideFastBlock = false;
+    bool sawSubtractionDrivenPollGuard = false;
+    bool sawFastCountdownStore = false;
     bool sawNarrowPollInterval = false;
     bool sawNarrowEmptyBlockCounter = false;
     bool sawPendingStepCounter = false;
@@ -269,6 +271,27 @@ int main() {
                 instruction.getName() == "swan.runtime.empty.blocks.accumulated";
             sawDerivedCompletedSteps |=
                 instruction.getName() == "swan.runtime.steps.completed";
+            if (block.getName() == "loop") {
+                if (const auto* branch = llvm::dyn_cast<llvm::BranchInst>(&instruction);
+                    branch && branch->isConditional()) {
+                    const auto* compare =
+                        llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+                    if (compare &&
+                        compare->getPredicate() == llvm::ICmpInst::ICMP_SLE &&
+                        compare->getOperand(1)->isZeroValue()) {
+                        const auto* decrement =
+                            llvm::dyn_cast<llvm::BinaryOperator>(compare->getOperand(0));
+                        sawSubtractionDrivenPollGuard |=
+                            decrement && decrement->getOpcode() == llvm::Instruction::Sub &&
+                            decrement->getName() == "swan.runtime.poll.next";
+                    }
+                }
+            }
+            if (block.getName().contains(".runtime.fast")) {
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
+                    sawFastCountdownStore |=
+                        store->getValueOperand()->getName() == "swan.runtime.poll.next";
+            }
             if (const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction)) {
                 if (allocation->getName() == "swan.runtime.poll.interval")
                     sawNarrowPollInterval =
@@ -289,6 +312,7 @@ int main() {
     }
     assert(sawHotLoopPollBlock && sawHotLoopFastBlock);
     assert(sawGuardInsidePollBlock && !sawGuardInsideFastBlock);
+    assert(sawSubtractionDrivenPollGuard && sawFastCountdownStore);
     assert(sawNarrowPollInterval && sawNarrowEmptyBlockCounter);
     assert(!sawPendingStepCounter);
     assert(sawEmptyBlockAccounting && sawDerivedCompletedSteps);
