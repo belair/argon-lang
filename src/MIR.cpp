@@ -908,4 +908,187 @@ OptimizationResult Optimizer::run(Module& module, bool verifyInput) {
     return result;
 }
 
+
+
+std::vector<Diagnostic> Materializer::applyToIR(
+    const Module& optimized,
+    ir::Module& target
+) {
+    std::vector<Diagnostic> diagnostics;
+    if (optimized.functions.size() != target.functions.size()) {
+        diagnostics.push_back({
+            "optimized MIR function count does not match executable IR",
+            {}, InvalidBlock, InvalidLocal
+        });
+        return diagnostics;
+    }
+
+    for (std::size_t functionIndex = 0;
+         functionIndex < target.functions.size(); ++functionIndex) {
+        const Function& sourceFunction = optimized.functions[functionIndex];
+        ir::Function& targetFunction = target.functions[functionIndex];
+        if (sourceFunction.name != targetFunction.name ||
+            sourceFunction.symbol != targetFunction.symbol) {
+            diagnostics.push_back({
+                "optimized MIR function order or identity does not match executable IR",
+                targetFunction.name, InvalidBlock, InvalidLocal
+            });
+            continue;
+        }
+        if (sourceFunction.external) continue;
+
+        std::unordered_map<BlockId, const ir::BasicBlock*> originalBlocks;
+        originalBlocks.reserve(targetFunction.blocks.size());
+        for (const auto& block : targetFunction.blocks)
+            originalBlocks.emplace(block.id, &block);
+
+        std::vector<ir::BasicBlock> rebuiltBlocks;
+        rebuiltBlocks.reserve(sourceFunction.blocks.size());
+        bool functionFailed = false;
+
+        const auto sourceValue = [&](LocalId localId) -> ir::ValueId {
+            const LocalDecl* local = sourceFunction.local(localId);
+            return local ? local->sourceValue : ir::InvalidValue;
+        };
+
+        for (const BasicBlock& optimizedBlock : sourceFunction.blocks) {
+            const auto original = originalBlocks.find(optimizedBlock.id);
+            if (original == originalBlocks.end()) {
+                diagnostics.push_back({
+                    "optimized MIR contains a block absent from executable IR",
+                    targetFunction.name, optimizedBlock.id, InvalidLocal
+                });
+                functionFailed = true;
+                break;
+            }
+
+            ir::BasicBlock rebuilt = *original->second;
+            rebuilt.instructions.clear();
+            rebuilt.instructions.reserve(optimizedBlock.statements.size());
+            std::vector<bool> emitted(original->second->instructions.size(), false);
+
+            for (const Statement& statement : optimizedBlock.statements) {
+                if (statement.kind == StatementKind::Nop ||
+                    statement.kind == StatementKind::StorageLive ||
+                    statement.kind == StatementKind::StorageDead ||
+                    statement.kind == StatementKind::Deinit) {
+                    continue;
+                }
+                if (statement.kind != StatementKind::Assign &&
+                    statement.kind != StatementKind::Evaluate) {
+                    diagnostics.push_back({
+                        "optimized MIR contains an unsupported statement kind",
+                        targetFunction.name, optimizedBlock.id, statement.destination
+                    });
+                    functionFailed = true;
+                    break;
+                }
+                if (statement.sourceIndex >= original->second->instructions.size() ||
+                    emitted[statement.sourceIndex]) {
+                    diagnostics.push_back({
+                        "optimized MIR statement has an invalid or duplicate source instruction index",
+                        targetFunction.name, optimizedBlock.id, statement.destination
+                    });
+                    functionFailed = true;
+                    break;
+                }
+                emitted[statement.sourceIndex] = true;
+
+                ir::Instruction instruction =
+                    original->second->instructions[statement.sourceIndex];
+                instruction.opcode = statement.sourceOpcode;
+                instruction.type = {statement.type.kind, statement.type.name};
+                instruction.text = statement.operation;
+                instruction.symbol = statement.symbol;
+                instruction.operands.clear();
+                instruction.operands.reserve(statement.operands.size());
+                for (LocalId operand : statement.operands) {
+                    const ir::ValueId mapped = sourceValue(operand);
+                    if (mapped == ir::InvalidValue) {
+                        diagnostics.push_back({
+                            "optimized MIR operand has no source IR value",
+                            targetFunction.name, optimizedBlock.id, operand
+                        });
+                        functionFailed = true;
+                        break;
+                    }
+                    instruction.operands.push_back(mapped);
+                }
+                if (functionFailed) break;
+                rebuilt.instructions.push_back(std::move(instruction));
+            }
+            if (functionFailed) break;
+
+            rebuilt.terminator = {};
+            rebuilt.terminator.location = original->second->terminator.location;
+            switch (optimizedBlock.terminator.kind) {
+            case TerminatorKind::Goto:
+                rebuilt.terminator.kind = ir::Terminator::Kind::Branch;
+                rebuilt.terminator.first = optimizedBlock.terminator.target;
+                break;
+            case TerminatorKind::Switch: {
+                if (!optimizedBlock.terminator.targets.empty()) {
+                    diagnostics.push_back({
+                        "multi-way MIR switch cannot be materialized into the current IR terminator",
+                        targetFunction.name, optimizedBlock.id, InvalidLocal
+                    });
+                    functionFailed = true;
+                    break;
+                }
+                const ir::ValueId condition =
+                    sourceValue(optimizedBlock.terminator.condition);
+                if (condition == ir::InvalidValue) {
+                    diagnostics.push_back({
+                        "optimized MIR branch condition has no source IR value",
+                        targetFunction.name, optimizedBlock.id,
+                        optimizedBlock.terminator.condition
+                    });
+                    functionFailed = true;
+                    break;
+                }
+                rebuilt.terminator.kind = ir::Terminator::Kind::ConditionalBranch;
+                rebuilt.terminator.condition = condition;
+                rebuilt.terminator.first = optimizedBlock.terminator.target;
+                rebuilt.terminator.second = optimizedBlock.terminator.otherwise;
+                break;
+            }
+            case TerminatorKind::Return:
+                rebuilt.terminator.kind = ir::Terminator::Kind::Return;
+                if (optimizedBlock.terminator.returnValue) {
+                    rebuilt.terminator.value =
+                        sourceValue(optimizedBlock.terminator.returnValue);
+                    if (rebuilt.terminator.value == ir::InvalidValue) {
+                        diagnostics.push_back({
+                            "optimized MIR return value has no source IR value",
+                            targetFunction.name, optimizedBlock.id,
+                            optimizedBlock.terminator.returnValue
+                        });
+                        functionFailed = true;
+                    }
+                }
+                break;
+            case TerminatorKind::Unreachable:
+                rebuilt.terminator.kind = ir::Terminator::Kind::Unreachable;
+                break;
+            case TerminatorKind::Call:
+                diagnostics.push_back({
+                    "MIR call terminators are not supported by executable IR materialization",
+                    targetFunction.name, optimizedBlock.id,
+                    optimizedBlock.terminator.callDestination
+                });
+                functionFailed = true;
+                break;
+            }
+            if (functionFailed) break;
+            rebuiltBlocks.push_back(std::move(rebuilt));
+        }
+
+        if (!functionFailed) targetFunction.blocks = std::move(rebuiltBlocks);
+    }
+
+    if (!diagnostics.empty()) return diagnostics;
+    diagnostics = ir::Verifier{}.verify(target);
+    return diagnostics;
+}
+
 } // namespace swanc::mir
