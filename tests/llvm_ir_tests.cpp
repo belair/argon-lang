@@ -238,6 +238,14 @@ int main() {
     hotLoopBlock.terminator.kind = ir::Terminator::Kind::Branch;
     hotLoopBlock.terminator.first = 1;
     hotLoop.blocks.push_back(hotLoopBlock);
+    // An empty self-loop still needs bounded cancellation polling, but it
+    // must not inflate source instruction accounting.
+    ir::BasicBlock emptyLoopBlock;
+    emptyLoopBlock.id = 2;
+    emptyLoopBlock.name = "empty_loop";
+    emptyLoopBlock.terminator.kind = ir::Terminator::Kind::Branch;
+    emptyLoopBlock.terminator.first = 2;
+    hotLoop.blocks.push_back(emptyLoopBlock);
     hotLoopModule.functions.push_back(hotLoop);
     hotLoopModule.exports.push_back("hot_loop");
     auto generatedHotLoop = llvm_backend::IRGenerator{}.generate(hotLoopModule);
@@ -251,10 +259,16 @@ int main() {
     bool sawNarrowPollInterval = false;
     bool sawNarrowEmptyBlockCounter = false;
     bool sawPendingStepCounter = false;
+    bool sawEmptyBlockAccounting = false;
+    bool sawDerivedCompletedSteps = false;
     for (const auto& block : *loweredHotLoop) {
         sawHotLoopPollBlock |= block.getName().contains(".runtime.poll");
         sawHotLoopFastBlock |= block.getName().contains(".runtime.fast");
         for (const auto& instruction : block) {
+            sawEmptyBlockAccounting |=
+                instruction.getName() == "swan.runtime.empty.blocks.accumulated";
+            sawDerivedCompletedSteps |=
+                instruction.getName() == "swan.runtime.steps.completed";
             if (const auto* allocation = llvm::dyn_cast<llvm::AllocaInst>(&instruction)) {
                 if (allocation->getName() == "swan.runtime.poll.interval")
                     sawNarrowPollInterval =
@@ -277,6 +291,7 @@ int main() {
     assert(sawGuardInsidePollBlock && !sawGuardInsideFastBlock);
     assert(sawNarrowPollInterval && sawNarrowEmptyBlockCounter);
     assert(!sawPendingStepCounter);
+    assert(sawEmptyBlockAccounting && sawDerivedCompletedSteps);
     assert(llvm_backend::Optimizer::run(generatedHotLoop, 2).ready());
     auto* optimizedHotLoop = generatedHotLoop.module->getFunction("hot_loop");
     assert(optimizedHotLoop);
