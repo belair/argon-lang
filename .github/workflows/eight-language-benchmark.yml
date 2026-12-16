@@ -27,7 +27,7 @@ jobs:
       - name: Checkout pre-materialization baseline
         uses: actions/checkout@v4
         with:
-          ref: 4f4679712e69ae7a92a64b7916512d62053dff20
+          ref: 9c31b2e03e89d4ac8ace715ddf4365bc1ad71773
           path: baseline
       - name: Install toolchains
         run: |
@@ -75,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: swan-vs-rust-poll-branch-fusion-${{ github.run_number }}
+          name: swan-vs-rust-poll-branch-fusion-isolated-${{ github.run_number }}
           path: benchmark-results/
           if-no-files-found: warn
           retention-days: 90
