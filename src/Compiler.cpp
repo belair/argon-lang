@@ -869,6 +869,25 @@ CompilationResult Compiler::compile(
         result.mirModule = mir::Module{};
         return result;
     }
+
+    // MIR is the final optimization layer before LLVM lowering. Materialize its
+    // CFG and constant-folding rewrites back into the executable IR; otherwise
+    // the CLI's LLVM backend would compile the pre-MIR-optimization module.
+    const auto mirMaterializationErrors =
+        mir::Materializer::applyToIR(result.mirModule, result.module);
+    if (!mirMaterializationErrors.empty()) {
+        for (const mir::Diagnostic& diagnostic : mirMaterializationErrors) {
+            result.diagnostics.push_back({
+                CompilationStage::MIROptimization,
+                filename,
+                "MIR-to-IR materialization: " + diagnostic.message,
+                {}
+            });
+        }
+        result.mirModule = mir::Module{};
+        result.module = ir::Module{};
+        return result;
+    }
     for (const auto& function : result.mirModule.functions) {
         result.statistics.mirLocalCount += function.locals.size();
         result.statistics.mirBlockCount += function.blocks.size();
