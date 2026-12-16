@@ -54,7 +54,11 @@ pipeline::StageResult Optimizer::run() {
     return pipeline::scaffolded("LLVM optimization requires a generated LLVM module");
 }
 
-pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimizationLevel) {
+pipeline::StageResult Optimizer::run(
+    LLVMModuleResult& result,
+    unsigned optimizationLevel,
+    const std::string& cpu
+) {
     pipeline::StageResult stage;
     stage.stage = "LLVM optimization";
     if (!result.context || !result.module) {
@@ -93,9 +97,12 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
         return stage;
     }
     llvm::TargetOptions targetOptions;
-    const auto hostTarget = targetTriple == llvm::sys::getDefaultTargetTriple()
+    const auto hostTarget = cpu.empty() &&
+            targetTriple == llvm::sys::getDefaultTargetTriple()
         ? detectedHostTarget()
-        : std::pair<std::string, std::string>{"generic", ""};
+        : std::pair<std::string, std::string>{
+            cpu.empty() ? "generic" : cpu, ""
+        };
 #if LLVM_VERSION_MAJOR >= 21
     std::unique_ptr<llvm::TargetMachine> optimizationTarget(
         selectedTarget->createTargetMachine(
@@ -147,7 +154,9 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
         return stage;
     }
 
-    llvm::PassBuilder passBuilder;
+    // Register target-aware analyses (especially TargetTransformInfo) so
+    // vectorization and instruction-cost decisions use the selected CPU.
+    llvm::PassBuilder passBuilder(optimizationTarget.get());
     llvm::LoopAnalysisManager loopAnalysisManager;
     llvm::FunctionAnalysisManager functionAnalysisManager;
     llvm::CGSCCAnalysisManager cgsccAnalysisManager;
