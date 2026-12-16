@@ -1087,7 +1087,14 @@ std::vector<Diagnostic> Materializer::applyToIR(
     }
 
     if (!diagnostics.empty()) return diagnostics;
-    diagnostics = ir::Verifier{}.verify(target);
+    const auto irErrors = ir::Verifier{}.verify(target);
+    diagnostics.reserve(irErrors.size());
+    for (const auto& error : irErrors) {
+        diagnostics.push_back({
+            "materialized IR verification: " + error.message,
+            {}, InvalidBlock, InvalidLocal
+        });
+    }
     return diagnostics;
 }
 
