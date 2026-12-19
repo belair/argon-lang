@@ -164,6 +164,7 @@ int32_t swan_runtime_generated_safepoint_at(SwanRuntimeContext* context,
     const char* file_name, uint32_t line, uint32_t column, uint64_t pending_steps);
 /* Generated code uses block-local step batches when no exact budget or timeout is active. */
 int32_t swan_runtime_generated_step_checks_enabled(SwanRuntimeContext* context);
+int32_t swan_runtime_generated_current_step_checks_enabled(void);
 int32_t swan_runtime_generated_source_tracking_enabled(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_record_steps(SwanRuntimeContext* context, uint64_t steps);
 int32_t swan_runtime_generated_consume_steps(SwanRuntimeContext* context, uint64_t steps);
