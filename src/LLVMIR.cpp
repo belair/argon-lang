@@ -909,9 +909,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
 
     auto* pendingBefore = b.CreateLoad(
      i64Type, pendingSteps, "swan.pending.steps.before");
-    b.CreateStore(
-     b.CreateAdd(pendingBefore, llvm::ConstantInt::get(i64Type, 1)),
-     pendingSteps);
+    auto* pendingIncrement = b.CreateSelect(
+     runtimeStepChecksEnabled,
+     llvm::ConstantInt::get(i64Type, 0),
+     llvm::ConstantInt::get(i64Type, 1),
+     "swan.pending.steps.increment");
+    b.CreateStore(b.CreateAdd(pendingBefore, pendingIncrement), pendingSteps);
 
     auto* stepCheckBlock = llvm::BasicBlock::Create(
      c, bb.name + ".runtime.step.check." + std::to_string(instructionIndex), fi);
