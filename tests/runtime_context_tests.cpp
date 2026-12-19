@@ -233,6 +233,7 @@ int main() {
     config.clock = clock;
     SwanRuntimeContext* context = swan_runtime_create(&config);
     assert(context);
+    assert(swan_runtime_generated_step_checks_enabled(context));
     SwanRuntimeError error{};
 
     assert(swan_runtime_current() == nullptr);
@@ -783,6 +784,11 @@ int main() {
     // Unlimited execution metrics saturate rather than wrapping on overflow.
     SwanRuntimeContext* unbounded = swan_runtime_create(nullptr);
     assert(unbounded);
+    assert(!swan_runtime_generated_step_checks_enabled(unbounded));
+    swan_runtime_generated_record_steps(unbounded, 7);
+    SwanRuntimeMetrics batchedMetrics{};
+    swan_runtime_get_metrics(unbounded, &batchedMetrics);
+    assert(batchedMetrics.steps_consumed == 7);
     assert(swan_runtime_consume_steps(unbounded, UINT64_MAX));
     assert(swan_runtime_consume_steps(unbounded, 1));
     SwanRuntimeMetrics unboundedMetrics{};
