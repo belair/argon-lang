@@ -22,15 +22,7 @@ static swanc::semantic::AnalysisResult analyze(const std::string& source) {
     }
     assert(parsed.ok());
     swanc::semantic::SemanticAnalyzer analyzer;
-    auto result = analyzer.analyze(parsed);
-    if (!result.ok()) {
-        std::fprintf(stderr, "semantic diagnostics for source:\\n%s\\n", source.c_str());
-        for (const auto& diagnostic : result.diagnostics)
-            std::fprintf(stderr, "semantic error at %zu:%zu: %s\\n",
-                         diagnostic.location.line, diagnostic.location.column,
-                         diagnostic.message.c_str());
-    }
-    return result;
+    return analyzer.analyze(parsed);
 }
 
 int main() {
