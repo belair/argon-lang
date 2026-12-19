@@ -221,7 +221,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
  auto* runtimeGeneratedSafepointAtFunction = runtimeFunction(
   "swan_runtime_generated_safepoint_at", i32RuntimeType,
-  {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
+  {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType, i64Type}, {});
  auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
   "swan_runtime_generated_update_frame_location", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
@@ -785,14 +785,18 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    heapArrayLayouts.clear();
    checkedStackArrayIndices.clear();
    b.SetInsertPoint(blocks[bb.id]);
+   auto* pendingAtBlockEntry = b.CreateLoad(
+    i64Type, pendingSteps, "swan.pending.steps.at.block.entry");
    auto* safepointResult = b.CreateCall(
     runtimeGeneratedSafepointAtFunction, {
      runtimeContext, runtimeFrameFileName,
      llvm::ConstantInt::get(i32RuntimeType,
       bb.instructions.empty() ? 0 : bb.instructions.front().location.line),
      llvm::ConstantInt::get(i32RuntimeType,
-      bb.instructions.empty() ? 0 : bb.instructions.front().location.column)
+      bb.instructions.empty() ? 0 : bb.instructions.front().location.column),
+     pendingAtBlockEntry
     }, "swan.runtime.safepoint");
+   b.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
    auto* safepointSucceeded = b.CreateICmpNE(
     safepointResult, llvm::ConstantInt::get(i32RuntimeType, 0));
    auto* sourceBodyBlock = llvm::BasicBlock::Create(
@@ -1671,14 +1675,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else vals[i.result]=v;
     }
    }
-   // Every instruction in a normally completed block has now executed.
-   // Publish the local count once instead of crossing the C ABI per IR op.
-   flushPendingSteps(b);
    const auto& t=bb.terminator;
    switch(t.kind){
    case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
    case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
    case ir::Terminator::Kind::Return: {
+    // No successor block will flush this block's pending instruction count.
+    flushPendingSteps(b);
     // A nested call can fail on its final instruction. Poll once more before
     // returning so the caller cannot accidentally publish a success value.
     auto* returnGuard = b.CreateCall(
@@ -1711,6 +1714,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     break;
    }
    case ir::Terminator::Kind::Unreachable:
+    flushPendingSteps(b);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
