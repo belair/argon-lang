@@ -1210,7 +1210,13 @@ std::vector<std::unique_ptr<S>> Parser::block() {
 }
 
 std::unique_ptr<S> Parser::statement() {
-    if (match(K::KwThen)) return statement();
+    if (match(K::KwThen)) {
+        // A then-prefixed bare binding is a concise sequential declaration:
+        // "then final = compute()" is equivalent to "then let final = compute()".
+        if (check(K::Identifier) && peek(1).kind == K::Equal)
+            return variableDeclaration(S::BindingKind::Let);
+        return statement();
+    }
 
     if (match(K::KwRequires) || match(K::KwEnsures)) {
         auto clause = std::make_unique<S>();
