@@ -473,6 +473,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   std::unordered_set<ir::BlockId> innermostUnrollHeaders;
   std::unordered_set<ir::BlockId> sourceLoopBlocks;
   std::unordered_set<ir::BlockId> sourceBackedgeLatches;
+  std::unordered_map<ir::BlockId, std::unordered_set<ir::BlockId>> sourceLoopMembers;
   for (const auto& [header, latch] : sourceBackedges) {
    sourceBackedgeLatches.insert(latch);
    std::unordered_set<ir::BlockId> members{header, latch};
@@ -500,12 +501,39 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    }
    for (const ir::BlockId member : members)
     sourceLoopBlocks.insert(member);
+   sourceLoopMembers[header] = members;
    std::size_t instructionCount = 0;
    for (const ir::BlockId member : members)
     instructionCount += f.blocks[sourceBlockOrder[member]].instructions.size();
    if (!containsNestedLoop && members.size() <= 8 && instructionCount <= 64)
     innermostUnrollHeaders.insert(header);
   }
+
+  // In a nested loop nest, the innermost loop's parent provides a bounded
+  // cooperative safepoint. Keep fast-path inner-loop bodies free of poll
+  // branches; checked/interactive clones still poll at every inner latch.
+  std::unordered_set<ir::BlockId> innermostNestedLoopBlocks;
+  std::unordered_set<ir::BlockId> innermostNestedLoopLatches;
+  for (const auto& [innerHeader, innerLatch] : sourceBackedges) {
+   auto innerMembers = sourceLoopMembers.find(innerHeader);
+   if (innerMembers == sourceLoopMembers.end()) continue;
+   bool hasNestedChild = false;
+   bool hasParentLoop = false;
+   for (const auto& [otherHeader, otherLatch] : sourceBackedges) {
+    (void)otherLatch;
+    if (otherHeader == innerHeader) continue;
+    auto otherMembers = sourceLoopMembers.find(otherHeader);
+    if (otherMembers == sourceLoopMembers.end()) continue;
+    if (innerMembers->second.count(otherHeader)) hasNestedChild = true;
+    if (otherMembers->second.count(innerHeader)) hasParentLoop = true;
+   }
+   if (!hasNestedChild && hasParentLoop) {
+    innermostNestedLoopBlocks.insert(
+     innerMembers->second.begin(), innerMembers->second.end());
+    innermostNestedLoopLatches.insert(innerLatch);
+   }
+  }
+
   std::unordered_map<ir::BlockId, llvm::MDNode*> loopUnrollMetadata;
   for (const ir::BlockId header : innermostUnrollHeaders) {
    llvm::SmallVector<llvm::Metadata*, 3> loopOperands;
@@ -981,7 +1009,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
-    if (instructionIndex != 0 && instructionIndex % 4096 == 0) {
+    if ((!innermostNestedLoopBlocks.count(bb.id) || runtimeStepChecksEnabled) &&
+        instructionIndex != 0 && instructionIndex % 4096 == 0) {
      commitPendingInstructionCount(b, pendingInstructionCount);
      pendingInstructionCount = 0;
      emitGeneratedPoll(
@@ -1871,7 +1900,21 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const auto& t=bb.terminator;
    if (sourceBackedgeLatches.count(bb.id) && !bb.instructions.empty()) {
     const SourceLocation backedgeLocation = bb.instructions.back().location;
-    emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false);
+    if (innermostNestedLoopLatches.count(bb.id)) {
+     // The unbounded clone relies on an enclosing-loop safepoint. The checked
+     // clone retains the inner poll for exact budgets and interactive tooling.
+     auto* interactivePollBlock = llvm::BasicBlock::Create(
+      c, bb.name + ".interactive.backedge.poll", fi);
+     auto* continueBlock = llvm::BasicBlock::Create(
+      c, bb.name + ".interactive.backedge.continue", fi);
+     b.CreateCondBr(runtimeStepChecksEnabled, interactivePollBlock, continueBlock);
+     b.SetInsertPoint(interactivePollBlock);
+     emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false);
+     b.CreateBr(continueBlock);
+     b.SetInsertPoint(continueBlock);
+    } else {
+     emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false);
+    }
    }
    switch(t.kind){
    case ir::Terminator::Kind::Branch:
