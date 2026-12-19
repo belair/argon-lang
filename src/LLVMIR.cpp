@@ -1885,6 +1885,75 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    case ir::Terminator::Kind::None:fail(r.diagnostics,"Unterminated block '"+bb.name+"'");break;
    }
   }
+
+  // Split loop-bearing functions into an exact-check version and an unbounded
+  // fast version. The dispatch happens once per function invocation, rather
+  // than branching around every generated instruction in the hot loop.
+  if (!sourceBackedges.empty()) {
+   llvm::ValueToValueMapTy fastMap;
+   llvm::ValueToValueMapTy checkedMap;
+   auto* fastClone = llvm::CloneFunction(fi, fastMap);
+   auto* checkedClone = llvm::CloneFunction(fi, checkedMap);
+   fastClone->setName(fi->getName().str() + ".swan.unbounded");
+   checkedClone->setName(fi->getName().str() + ".swan.checked");
+   fastClone->setLinkage(llvm::GlobalValue::InternalLinkage);
+   checkedClone->setLinkage(llvm::GlobalValue::InternalLinkage);
+
+   auto specializeStepChecks = [&](llvm::Function* clone, bool enabled) {
+    llvm::SmallVector<llvm::CallInst*, 2> calls;
+    for (auto& block : *clone) {
+     for (auto& instruction : block) {
+      auto* call = llvm::dyn_cast<llvm::CallInst>(&instruction);
+      if (call && call->getCalledFunction() ==
+                      runtimeGeneratedStepChecksEnabledFunction)
+       calls.push_back(call);
+     }
+    }
+    for (auto* call : calls) {
+     call->replaceAllUsesWith(llvm::ConstantInt::get(
+      i32RuntimeType, enabled ? 1 : 0));
+     call->eraseFromParent();
+    }
+   };
+   specializeStepChecks(fastClone, false);
+   specializeStepChecks(checkedClone, true);
+
+   for (auto& oldBlock : *fi) oldBlock.dropAllReferences();
+   while (!fi->empty()) fi->back().eraseFromParent();
+
+   auto* dispatchEntry = llvm::BasicBlock::Create(c, "swan.dispatch", fi);
+   auto* checkedDispatch = llvm::BasicBlock::Create(c, "swan.dispatch.checked", fi);
+   auto* fastDispatch = llvm::BasicBlock::Create(c, "swan.dispatch.unbounded", fi);
+   llvm::IRBuilder<> dispatchBuilder(dispatchEntry);
+   auto* checksResult = dispatchBuilder.CreateCall(
+    runtimeGeneratedCurrentStepChecksEnabledFunction, {},
+    "swan.dispatch.step.checks");
+   auto* checksEnabled = dispatchBuilder.CreateICmpNE(
+    checksResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+   auto* dispatchBranch = dispatchBuilder.CreateCondBr(
+    checksEnabled, checkedDispatch, fastDispatch);
+   dispatchBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
+    llvm::MDString::get(c, "branch_weights"),
+    llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
+    llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 100000))
+   }));
+
+   llvm::SmallVector<llvm::Value*, 8> arguments;
+   for (auto& argument : fi->args()) arguments.push_back(&argument);
+   auto emitDispatchCall = [&](llvm::BasicBlock* block, llvm::Function* target) {
+    llvm::IRBuilder<> builder(block);
+    auto* call = builder.CreateCall(target, arguments);
+    call->setCallingConv(target->getCallingConv());
+    call->setAttributes(target->getAttributes());
+    call->setTailCallKind(llvm::CallInst::TCK_Tail);
+    if (fi->getReturnType()->isVoidTy())
+     builder.CreateRetVoid();
+    else
+     builder.CreateRet(call);
+   };
+   emitDispatchCall(checkedDispatch, checkedClone);
+   emitDispatchCall(fastDispatch, fastClone);
+  }
  }
  if(!r.diagnostics.empty()){r.module.reset();return r;}
  std::string message;llvm::raw_string_ostream os(message);if(llvm::verifyModule(m,&os)){os.flush();fail(r.diagnostics,"LLVM verification failed: "+message);r.module.reset();}
