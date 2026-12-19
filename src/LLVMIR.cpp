@@ -1925,6 +1925,25 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    auto* checkedDispatch = llvm::BasicBlock::Create(c, "swan.dispatch.checked", fi);
    auto* fastDispatch = llvm::BasicBlock::Create(c, "swan.dispatch.unbounded", fi);
    llvm::IRBuilder<> dispatchBuilder(dispatchEntry);
+   if (f.name == "main") {
+    // main's runtime context is normally created by its body. Dispatch must
+    // create it first, otherwise the step-check query sees a null context and
+    // incorrectly selects the unbounded clone even when limits are configured.
+    auto* context = dispatchBuilder.CreateCall(
+     runtimeGeneratedMainEnterFunction, {
+      llvm::ConstantInt::get(i64Type, defaultRuntimeCapabilities)
+     }, "swan.dispatch.runtime.context");
+    auto* contextReady = llvm::BasicBlock::Create(
+     c, "swan.dispatch.context.ready", fi);
+    auto* contextFailure = llvm::BasicBlock::Create(
+     c, "swan.dispatch.context.failure", fi);
+    auto* contextCreated = dispatchBuilder.CreateICmpNE(
+     context, llvm::ConstantPointerNull::get(bytePointerType));
+    dispatchBuilder.CreateCondBr(contextCreated, contextReady, contextFailure);
+    llvm::IRBuilder<> failureBuilder(contextFailure);
+    failureBuilder.CreateRet(llvm::ConstantInt::get(i32RuntimeType, 70));
+    dispatchBuilder.SetInsertPoint(contextReady);
+   }
    auto* checksResult = dispatchBuilder.CreateCall(
     runtimeGeneratedCurrentStepChecksEnabledFunction, {},
     "swan.dispatch.step.checks");
