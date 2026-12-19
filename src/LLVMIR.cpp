@@ -1001,11 +1001,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      i.opcode == ir::Opcode::GetIndex || i.opcode == ir::Opcode::SetIndex ||
      i.opcode == ir::Opcode::IteratorBegin || i.opcode == ir::Opcode::IteratorHasNext ||
      i.opcode == ir::Opcode::IteratorNext;
-    const ir::Type firstOperandType = i.operands.empty()
-     ? ir::Type{} : sourceValueType(f, i.operands.front());
-    const bool binaryMayCallRuntime = i.opcode == ir::Opcode::Binary &&
-     (firstOperandType.kind == ir::TypeKind::String ||
-      firstOperandType.kind == ir::TypeKind::Enum);
+    bool binaryMayCallRuntime = false;
+    if (i.opcode == ir::Opcode::Binary && !i.operands.empty()) {
+     const ir::Type firstOperandType = sourceValueType(f, i.operands.front());
+     binaryMayCallRuntime = firstOperandType.kind == ir::TypeKind::String ||
+                            firstOperandType.kind == ir::TypeKind::Enum;
+    }
     const bool operationMayCallRuntime =
      operationNeedsSourceLocation || binaryMayCallRuntime;
     // Commit completed pure instructions before a runtime operation can fail.
