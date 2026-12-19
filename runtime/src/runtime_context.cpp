@@ -459,6 +459,10 @@ extern "C" int32_t swan_runtime_generated_step_checks_enabled(
         (context->config.max_steps != 0 || context->config.timeout_ns != 0);
 }
 
+extern "C" int32_t swan_runtime_generated_current_step_checks_enabled(void) {
+    return swan_runtime_generated_step_checks_enabled(swan_runtime_current());
+}
+
 extern "C" int32_t swan_runtime_generated_source_tracking_enabled(
     SwanRuntimeContext* context) {
     return context &&
