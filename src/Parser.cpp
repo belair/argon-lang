@@ -147,7 +147,8 @@ void lowerPostconditions(std::vector<std::unique_ptr<S>>& statements,
             auto wrapped = std::make_unique<S>();
             wrapped->kind = S::Kind::Block;
             wrapped->location = statement->location;
-            if (statement->expression) {
+            const bool hasReturnValue = static_cast<bool>(statement->expression);
+            if (hasReturnValue) {
                 auto result = std::make_unique<S>();
                 result->kind = S::Kind::Variable;
                 result->location = statement->location;
@@ -162,7 +163,7 @@ void lowerPostconditions(std::vector<std::unique_ptr<S>>& statements,
             auto returned = std::make_unique<S>();
             returned->kind = S::Kind::Return;
             returned->location = statement->location;
-            if (statement->expression) {
+            if (hasReturnValue) {
                 returned->expression = std::make_unique<E>();
                 returned->expression->kind = E::Kind::Identifier;
                 returned->expression->location = statement->location;
