@@ -817,7 +817,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    b.SetInsertPoint(blocks[bb.id]);
    auto emitGeneratedPoll = [&](const std::string& blockName,
                                 SourceLocation location,
-                                bool includeExactChecks) {
+                                bool includeExactChecks,
+                                bool forcePoll = false) {
     auto* pending = b.CreateLoad(
      i64Type, pendingSteps, "swan.pending.steps.at.poll");
     // Poll asynchronously requested cancellation, pause, and debugger state
@@ -831,6 +832,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     if (includeExactChecks)
      shouldPoll = b.CreateOr(
       shouldPoll, runtimeStepChecksEnabled, "swan.runtime.required.poll");
+    if (forcePoll)
+     shouldPoll = llvm::ConstantInt::getTrue(c);
     auto* pollBlock = llvm::BasicBlock::Create(
      c, blockName + ".runtime.poll", fi);
     auto* continueBlock = llvm::BasicBlock::Create(
@@ -853,7 +856,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    };
    const SourceLocation blockLocation = bb.instructions.empty()
     ? SourceLocation{} : bb.instructions.front().location;
-   emitGeneratedPoll(bb.name, blockLocation, true);
+   emitGeneratedPoll(bb.name, blockLocation, true, bb.instructions.empty());
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
     if (instructionIndex != 0 && instructionIndex % 256 == 0)
