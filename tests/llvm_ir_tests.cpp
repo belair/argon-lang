@@ -202,6 +202,7 @@ int main() {
     bool sawGeneratedEnter = false;
     bool sawGeneratedLeave = false;
     bool sawGeneratedSafepoint = false;
+    bool sawGeneratedSafepointAt = false;
     bool sawGeneratedStepCharge = false;
     for (const auto& block : *loweredCalculate) {
         for (const auto& instruction : block) {
@@ -211,11 +212,12 @@ int main() {
             sawGeneratedEnter |= name == "swan_runtime_generated_enter";
             sawGeneratedLeave |= name == "swan_runtime_generated_leave";
             sawGeneratedSafepoint |= name == "swan_runtime_generated_safepoint";
+            sawGeneratedSafepointAt |= name == "swan_runtime_generated_safepoint_at";
             sawGeneratedStepCharge |= name == "swan_runtime_generated_consume_steps";
         }
     }
     assert(sawGeneratedEnter && sawGeneratedLeave);
-    assert(sawGeneratedSafepoint && sawGeneratedStepCharge);
+    assert(sawGeneratedSafepoint && sawGeneratedSafepointAt && sawGeneratedStepCharge);
 
     ir::Module entryModule;
     entryModule.imports.push_back("swanui");
