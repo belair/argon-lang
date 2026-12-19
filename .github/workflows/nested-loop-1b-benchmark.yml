@@ -92,7 +92,10 @@ jobs:
                   # the complete deterministic recurrence at compile time.
                   assert proc.stdin is not None
                   proc.stdin.write("1\n")
+                  proc.stdin.flush()
                   proc.stdin.close()
+                  # communicate() must not flush an already-closed stdin pipe.
+                  proc.stdin = None
                   rss = []
                   while proc.poll() is None:
                       try:
