@@ -860,7 +860,35 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const SourceLocation blockLocation = bb.instructions.empty()
     ? SourceLocation{} : bb.instructions.front().location;
    emitGeneratedPoll(bb.name, blockLocation, true);
-   for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
+   // Pure scalar blocks cannot enter the runtime or fail through a structured
+    // runtime operation. Charge their instruction count once per block rather
+    // than emitting a load/add/store sequence for every IR instruction.
+    const bool blockCanBatchSteps = std::all_of(
+     bb.instructions.begin(), bb.instructions.end(),
+     [](const ir::Instruction& instruction) {
+      switch (instruction.opcode) {
+      case ir::Opcode::Constant:
+      case ir::Opcode::Allocate:
+      case ir::Opcode::Load:
+      case ir::Opcode::Store:
+      case ir::Opcode::Unary:
+      case ir::Opcode::Binary:
+       return true;
+      default:
+       return false;
+      }
+     });
+    if (blockCanBatchSteps) {
+     auto* pendingBeforeBlock = b.CreateLoad(
+      i64Type, pendingSteps, "swan.pending.steps.block.before");
+     auto* blockIncrement = b.CreateSelect(
+      runtimeStepChecksEnabled,
+      llvm::ConstantInt::get(i64Type, 0),
+      llvm::ConstantInt::get(i64Type, bb.instructions.size()),
+      "swan.pending.steps.block.increment");
+     b.CreateStore(b.CreateAdd(pendingBeforeBlock, blockIncrement), pendingSteps);
+    }
+    for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
     if (instructionIndex != 0 && instructionIndex % 256 == 0)
      emitGeneratedPoll(
@@ -903,10 +931,16 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     // promotable counter and publish the batch at block exits and calls.
     // Exact per-instruction checks remain enabled whenever a step budget or
     // timeout is configured.
-    auto* pendingBefore = b.CreateLoad(i64Type, pendingSteps, "swan.pending.steps.before");
-    b.CreateStore(
-     b.CreateAdd(pendingBefore, llvm::ConstantInt::get(i64Type, 1)),
-     pendingSteps);
+    if (!blockCanBatchSteps) {
+      auto* pendingBefore = b.CreateLoad(
+       i64Type, pendingSteps, "swan.pending.steps.before");
+      auto* pendingIncrement = b.CreateSelect(
+       runtimeStepChecksEnabled,
+       llvm::ConstantInt::get(i64Type, 0),
+       llvm::ConstantInt::get(i64Type, 1),
+       "swan.pending.steps.increment");
+      b.CreateStore(b.CreateAdd(pendingBefore, pendingIncrement), pendingSteps);
+     }
 
     auto* stepCheckBlock = llvm::BasicBlock::Create(
      c, bb.name + ".runtime.step.check." + std::to_string(instructionIndex), fi);
