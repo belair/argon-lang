@@ -382,8 +382,11 @@ extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context)
 
 extern "C" int32_t swan_runtime_generated_safepoint_at(
     SwanRuntimeContext* context, const char* fileName,
-    uint32_t line, uint32_t column) {
+    uint32_t line, uint32_t column, uint64_t pendingSteps) {
     if (!context) return 1;
+    // Flush the previous block's local instruction count at the same boundary
+    // where generated code polls cancellation.
+    swan_runtime_generated_record_steps(context, pendingSteps);
 
     // The bound generated context is protected by the current function's task
     // lifetime. Update source coordinates only when interactive tracking is
