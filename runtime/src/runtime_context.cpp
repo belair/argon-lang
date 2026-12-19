@@ -473,8 +473,8 @@ extern "C" int32_t swan_runtime_generated_step_checks_enabled(
 extern "C" int32_t swan_runtime_generated_source_tracking_enabled(
     SwanRuntimeContext* context) {
     return context &&
-        (context->pauseRequested.load(std::memory_order_acquire) ||
-         context->debuggerHookInstalled.load(std::memory_order_acquire));
+        ((context->generatedState.load(std::memory_order_acquire) &
+          GeneratedInteractiveMask) != 0);
 }
 
 extern "C" int32_t swan_runtime_generated_record_steps(
