@@ -1916,6 +1916,30 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    specializeStepChecks(fastClone, false);
    specializeStepChecks(checkedClone, true);
 
+   if (f.name == "main") {
+    // The dispatch wrapper creates the runtime context before querying the
+    // step budget. Reuse that context inside each clone instead of creating a
+    // second nested main context; the clone still owns the matching main-leave.
+    auto reuseMainContext = [&](llvm::Function* clone) {
+     llvm::SmallVector<llvm::CallInst*, 2> mainEnters;
+     for (auto& block : *clone) {
+      for (auto& instruction : block) {
+       auto* call = llvm::dyn_cast<llvm::CallInst>(&instruction);
+       if (call && call->getCalledFunction() == runtimeGeneratedMainEnterFunction)
+        mainEnters.push_back(call);
+      }
+     }
+     for (auto* call : mainEnters) {
+      auto* currentContext = llvm::CallInst::Create(
+       runtimeCurrentFunction, {}, "swan.runtime.context.reused", call);
+      call->replaceAllUsesWith(currentContext);
+      call->eraseFromParent();
+     }
+    };
+    reuseMainContext(fastClone);
+    reuseMainContext(checkedClone);
+   }
+
    for (auto& oldBlock : *fi) oldBlock.dropAllReferences();
    while (!fi->empty()) fi->back().eraseFromParent();
 
