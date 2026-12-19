@@ -1086,11 +1086,15 @@ int main() {
                     if (instruction.opcode == swanc::ir::Opcode::Call &&
                         instruction.text.find("abort") != std::string::npos)
                         sawContractAbort = true;
-                    if (instruction.opcode == swanc::ir::Opcode::Call &&
-                        instruction.text.find("print") != std::string::npos)
-                        sawLoopExitPrint = true;
                 }
             }
+        }
+        // Print is represented as a source-level builtin call before the
+        // backend expands it into the target's concrete output instructions.
+        for (const auto& node : contractCompilation.hirModule.nodes) {
+            if (node.kind != swanc::hir::NodeKind::Call) continue;
+            const auto* callee = contractCompilation.hirModule.get(node.left);
+            if (callee && callee->value == "print") sawLoopExitPrint = true;
         }
         assert(sawContractAbort);
         assert(sawLoopExitPrint);
