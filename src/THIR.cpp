@@ -284,7 +284,8 @@ private:
                         exit->terminator.first = conditionBlock;
                     }
                 }
-                current = exitBlock;
+                current = emitStatements(exitBlock, node->alternative);
+                if (current == 0) return 0;
                 break;
             }
             case hir::NodeKind::Loop: {
