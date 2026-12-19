@@ -380,6 +380,28 @@ extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context)
     return swan_runtime_safepoint(context);
 }
 
+extern "C" int32_t swan_runtime_generated_safepoint_at(
+    SwanRuntimeContext* context, const char* fileName,
+    uint32_t line, uint32_t column) {
+    if (!context) return 1;
+
+    // The bound generated context is protected by the current function's task
+    // lifetime. Update source coordinates only when interactive tracking is
+    // active; ordinary execution avoids the frame mutex entirely.
+    if (currentRuntimeContext == context && currentRuntimeGeneration != 0) {
+        if (!swan_runtime_check(context)) return 0;
+        if (!context->pauseRequested.load(std::memory_order_acquire) &&
+            !context->debuggerHookInstalled.load(std::memory_order_acquire))
+            return 1;
+        if (!swan_runtime_update_frame_location(context, fileName, line, column))
+            return 0;
+        return swan_runtime_safepoint(context);
+    }
+
+    // Preserve the public lifetime-registration path for direct/unbound calls.
+    return swan_runtime_safepoint(context);
+}
+
 extern "C" int32_t swan_runtime_generated_step_checks_enabled(
     SwanRuntimeContext* context) {
     return context &&
