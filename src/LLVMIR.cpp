@@ -471,12 +471,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    }
   }
   std::unordered_set<ir::BlockId> innermostUnrollHeaders;
-  std::unordered_set<ir::BlockId> innermostLoopHeaders;
-  std::unordered_set<ir::BlockId> innermostNestedLoopBlocks;
-  std::unordered_set<ir::BlockId> innermostNestedLoopLatches;
   std::unordered_set<ir::BlockId> sourceLoopBlocks;
   std::unordered_set<ir::BlockId> sourceBackedgeLatches;
-  std::vector<std::pair<ir::BlockId, std::unordered_set<ir::BlockId>>> sourceLoopMembers;
   for (const auto& [header, latch] : sourceBackedges) {
    sourceBackedgeLatches.insert(latch);
    std::unordered_set<ir::BlockId> members{header, latch};
@@ -494,7 +490,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       worklist.push_back(predecessor);
     }
    }
-   sourceLoopMembers.emplace_back(header, members);
    bool containsNestedLoop = false;
    for (const auto& [nestedHeader, nestedLatch] : sourceBackedges) {
     (void)nestedLatch;
@@ -508,28 +503,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    std::size_t instructionCount = 0;
    for (const ir::BlockId member : members)
     instructionCount += f.blocks[sourceBlockOrder[member]].instructions.size();
-   if (!containsNestedLoop) {
-    innermostLoopHeaders.insert(header);
-    if (members.size() <= 8 && instructionCount <= 64)
-     innermostUnrollHeaders.insert(header);
-   }
-  }
-  for (const ir::BlockId header : innermostLoopHeaders) {
-   const bool hasParentLoop = std::any_of(
-    sourceLoopMembers.begin(), sourceLoopMembers.end(),
-    [&](const auto& loop) {
-     return loop.first != header && loop.second.count(header) != 0;
-    });
-   if (!hasParentLoop) continue;
-   for (const auto& [loopHeader, latch] : sourceBackedges) {
-    if (loopHeader == header)
-     innermostNestedLoopLatches.insert(latch);
-   }
-   auto members = std::find_if(
-    sourceLoopMembers.begin(), sourceLoopMembers.end(),
-    [&](const auto& loop) { return loop.first == header; });
-   if (members != sourceLoopMembers.end())
-    innermostNestedLoopBlocks.insert(members->second.begin(), members->second.end());
+   if (!containsNestedLoop && members.size() <= 8 && instructionCount <= 64)
+    innermostUnrollHeaders.insert(header);
   }
   std::unordered_map<ir::BlockId, llvm::MDNode*> loopUnrollMetadata;
   for (const ir::BlockId header : innermostUnrollHeaders) {
@@ -1004,8 +979,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
-    if (!innermostNestedLoopBlocks.count(bb.id) &&
-        instructionIndex != 0 && instructionIndex % 4096 == 0) {
+    if (instructionIndex != 0 && instructionIndex % 4096 == 0) {
      commitPendingInstructionCount(b, pendingInstructionCount);
      pendingInstructionCount = 0;
      emitGeneratedPoll(
@@ -1892,8 +1866,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    commitPendingInstructionCount(b, pendingInstructionCount);
    pendingInstructionCount = 0;
    const auto& t=bb.terminator;
-   if (sourceBackedgeLatches.count(bb.id) &&
-       !innermostNestedLoopLatches.count(bb.id) && !bb.instructions.empty()) {
+   if (sourceBackedgeLatches.count(bb.id) && !bb.instructions.empty()) {
     const SourceLocation backedgeLocation = bb.instructions.back().location;
     emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false);
    }
