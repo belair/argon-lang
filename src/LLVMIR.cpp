@@ -890,7 +890,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     }
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
-    if (instructionIndex != 0 && instructionIndex % 256 == 0)
+    if (!blockCanBatchSteps && instructionIndex != 0 &&
+         instructionIndex % 256 == 0)
      emitGeneratedPoll(
       bb.name + ".batch." + std::to_string(instructionIndex),
       i.location, false);
