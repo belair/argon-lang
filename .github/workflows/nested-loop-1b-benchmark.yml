@@ -53,6 +53,16 @@ jobs:
           measure_compile swan ./build/swanc -O3 benchmarks/nested_loop_1b.swan -o build/nested_loop_swan
           measure_compile rust rustc --edition=2021 -C opt-level=3 -C codegen-units=1 -C target-cpu=native benchmarks/nested_loop_1b.rs -o build/nested_loop_rust
 
+      - name: Emit optimized LLVM IR for loop analysis
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/swanc -O3 --emit-llvm benchmarks/nested_loop_1b.swan \
+            -o build/nested-loop-results/swan-optimized.ll
+          rustc --edition=2021 -C opt-level=3 -C codegen-units=1 \
+            -C target-cpu=native --emit=llvm-ir benchmarks/nested_loop_1b.rs \
+            -o build/nested-loop-results/rust-optimized.ll
+
       - name: Run identical 1B workloads and sample RSS
         shell: bash
         run: |
@@ -194,9 +204,11 @@ jobs:
           print("\n".join(lines))
           PY
 
-      - name: Upload benchmark report
+      - name: Upload benchmark report and optimized IR
         uses: actions/upload-artifact@v4
         with:
           name: swan-rust-1b-nested-loop-benchmark
-          path: build/nested-loop-results/comparison.*
+          path: |
+            build/nested-loop-results/comparison.*
+            build/nested-loop-results/*-optimized.ll
           if-no-files-found: error
