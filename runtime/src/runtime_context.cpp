@@ -456,7 +456,9 @@ extern "C" int32_t swan_runtime_generated_safepoint_at(
 extern "C" int32_t swan_runtime_generated_step_checks_enabled(
     SwanRuntimeContext* context) {
     return context &&
-        (context->config.max_steps != 0 || context->config.timeout_ns != 0);
+        (context->config.max_steps != 0 || context->config.timeout_ns != 0 ||
+         (context->generatedState.load(std::memory_order_acquire) &
+          GeneratedInteractiveMask) != 0);
 }
 
 extern "C" int32_t swan_runtime_generated_current_step_checks_enabled(void) {
@@ -471,13 +473,11 @@ extern "C" int32_t swan_runtime_generated_source_tracking_enabled(
 }
 
 extern "C" int32_t swan_runtime_generated_record_steps(
-    SwanRuntimeContext* context, uint64_t steps) {
+    SwanRuntimeContext* context, uint64_t steps, int32_t exactChecksEnabled) {
     if (!context) return 1;
-    // Exact-budget and timed configurations already account for every
-    // instruction in swan_runtime_consume_steps. Only unlimited runs publish
-    // this generated-code batch to the metrics counter.
-    if (steps != 0 && context->config.max_steps == 0 &&
-        context->config.timeout_ns == 0) {
+    // Checked generated paths account through swan_runtime_consume_steps;
+    // only the unbounded fast path publishes instruction batches here.
+    if (steps != 0 && !exactChecksEnabled) {
         uint64_t current = context->steps.load(std::memory_order_relaxed);
         for (;;) {
             const uint64_t next =
