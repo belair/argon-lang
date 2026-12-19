@@ -192,33 +192,36 @@ static void testUnterminatedMultilineBlockCommentTokenOrder() {
 
 static void testCompleteOperationalOperatorTokens() {
     swanc::Lexer lexer(
-        "== != < <= > >= <=> + - * / % ** "
+        "= == ! != < <= > >= <=> "
+        "+ ++ - -- * / % ** "
         "+= -= *= /= %= **= && || ^^ & | ^ ~ "
         "&= |= ^= << >> >>> <<= >>= >>>= "
-        "?? ??= ?. -> ->* => .. ..= ..< ...\n");
+        "? ?? ??= ?. ?[ ] .* -> ->* => .. ..= ..< ...\\n");
     const auto result = lexer.tokenize();
     CHECK(result.ok());
     const auto tokens = kinds(result);
     const std::vector<TokenKind> expected{
-        TokenKind::EqualEqual, TokenKind::BangEqual,
+        TokenKind::Equal, TokenKind::EqualEqual,
+        TokenKind::Bang, TokenKind::BangEqual,
         TokenKind::Less, TokenKind::LessEqual, TokenKind::Greater,
         TokenKind::GreaterEqual, TokenKind::Spaceship,
-        TokenKind::Plus, TokenKind::Minus, TokenKind::Star,
-        TokenKind::Slash, TokenKind::Percent,
+        TokenKind::Plus, TokenKind::PlusPlus,
+        TokenKind::Minus, TokenKind::MinusMinus,
+        TokenKind::Star, TokenKind::Slash, TokenKind::Percent,
         TokenKind::Power, TokenKind::PlusEqual, TokenKind::MinusEqual,
-        TokenKind::StarEqual, TokenKind::SlashEqual,
-        TokenKind::PercentEqual,
+        TokenKind::StarEqual, TokenKind::SlashEqual, TokenKind::PercentEqual,
         TokenKind::PowerEqual, TokenKind::AndAnd, TokenKind::OrOr,
         TokenKind::LogicalXor, TokenKind::Ampersand, TokenKind::Pipe,
         TokenKind::Caret, TokenKind::Tilde, TokenKind::AmpersandEqual,
         TokenKind::PipeEqual, TokenKind::CaretEqual, TokenKind::ShiftLeft,
         TokenKind::ShiftRight, TokenKind::ShiftRightUnsigned,
         TokenKind::ShiftLeftEqual, TokenKind::ShiftRightEqual,
-        TokenKind::ShiftRightUnsignedEqual, TokenKind::QuestionQuestion,
-        TokenKind::NullCoalescingEqual, TokenKind::QuestionDot,
-        TokenKind::Arrow, TokenKind::ArrowStar, TokenKind::FatArrow,
-        TokenKind::Range, TokenKind::RangeInclusive,
-        TokenKind::RangeExclusive, TokenKind::Ellipsis
+        TokenKind::ShiftRightUnsignedEqual, TokenKind::Question,
+        TokenKind::QuestionQuestion, TokenKind::NullCoalescingEqual,
+        TokenKind::QuestionDot, TokenKind::QuestionLeftBracket,
+        TokenKind::RightBracket, TokenKind::DotStar, TokenKind::Arrow,
+        TokenKind::ArrowStar, TokenKind::FatArrow, TokenKind::Range,
+        TokenKind::RangeInclusive, TokenKind::RangeExclusive, TokenKind::Ellipsis
     };
     std::vector<TokenKind> actual;
     for (const auto kind : tokens) {
@@ -227,13 +230,13 @@ static void testCompleteOperationalOperatorTokens() {
     }
     if (actual != expected) {
         std::cerr << "operator token mismatch: expected " << expected.size()
-                  << " tokens, got " << actual.size() << '\n';
+                  << " tokens, got " << actual.size() << '\\n';
         for (std::size_t index = 0; index < actual.size(); ++index)
             std::cerr << "  actual[" << index << "] = "
-                      << swanc::tokenKindName(actual[index]) << '\n';
+                      << swanc::tokenKindName(actual[index]) << '\\n';
         for (std::size_t index = 0; index < expected.size(); ++index)
             std::cerr << "  expected[" << index << "] = "
-                      << swanc::tokenKindName(expected[index]) << '\n';
+                      << swanc::tokenKindName(expected[index]) << '\\n';
     }
     CHECK(actual == expected);
 }
