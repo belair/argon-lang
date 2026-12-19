@@ -520,18 +520,26 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
 
   auto flushPendingSteps = [&](llvm::IRBuilder<>& builder, bool checkStatus) {
    auto* pending = builder.CreateLoad(i64Type, pendingSteps, "swan.pending.steps.load");
+   builder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
+   auto* hasPending = builder.CreateICmpNE(
+    pending, llvm::ConstantInt::get(i64Type, 0));
+   auto* recordBlock = llvm::BasicBlock::Create(
+    c, "swan.runtime.steps.record", builder.GetInsertBlock()->getParent());
+   auto* continueBlock = llvm::BasicBlock::Create(
+    c, "swan.runtime.steps.continue", builder.GetInsertBlock()->getParent());
+   builder.CreateCondBr(hasPending, recordBlock, continueBlock);
+   builder.SetInsertPoint(recordBlock);
    auto* result = builder.CreateCall(
     runtimeGeneratedRecordStepsFunction, {runtimeContext, pending},
     "swan.runtime.record.steps");
-   builder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
    if (checkStatus) {
     auto* succeeded = builder.CreateICmpNE(
      result, llvm::ConstantInt::get(i32RuntimeType, 0));
-    auto* continueBlock = llvm::BasicBlock::Create(
-     c, "swan.runtime.steps.continue", builder.GetInsertBlock()->getParent());
     builder.CreateCondBr(succeeded, continueBlock, runtimeFailureBlock);
-    builder.SetInsertPoint(continueBlock);
+   } else {
+    builder.CreateBr(continueBlock);
    }
+   builder.SetInsertPoint(continueBlock);
   };
   // Runtime failures can leave a block before its normal terminator. Flush
   // the instructions already executed in that block before unwinding frames.
@@ -1685,13 +1693,15 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else vals[i.result]=v;
     }
    }
+   // Publish the completed block's instruction count. This keeps the local
+   // counter bounded to one block and checks asynchronous cancellation before
+   // taking either branch or returning.
+   flushPendingSteps(b, true);
    const auto& t=bb.terminator;
    switch(t.kind){
    case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
    case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
    case ir::Terminator::Kind::Return: {
-    // No successor block will flush this block's pending instruction count.
-    flushPendingSteps(b, true);
     // A nested call can fail on its final instruction. Poll once more before
     // returning so the caller cannot accidentally publish a success value.
     auto* returnGuard = b.CreateCall(
