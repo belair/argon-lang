@@ -106,15 +106,6 @@ std::unique_ptr<E> cloneExpression(const E& source) {
     return copy;
 }
 
-void replaceResultReference(E& expression) {
-    if (expression.kind == E::Kind::Identifier && expression.value == "result")
-        return;
-    if (expression.left) replaceResultReference(*expression.left);
-    if (expression.right) replaceResultReference(*expression.right);
-    for (auto& argument : expression.arguments)
-        if (argument) replaceResultReference(*argument);
-}
-
 std::unique_ptr<S> contractFailureGuard(const E& condition) {
     auto guard = std::make_unique<S>();
     guard->kind = S::Kind::If;
@@ -136,6 +127,11 @@ std::unique_ptr<S> contractFailureGuard(const E& condition) {
     call->left->kind = E::Kind::Identifier;
     call->left->location = condition.location;
     call->left->value = "abort";
+    auto message = std::make_unique<E>();
+    message->kind = E::Kind::String;
+    message->location = condition.location;
+    message->value = "Swan contract violation";
+    call->arguments.push_back(std::move(message));
     failure->expression = std::move(call);
     guard->body.push_back(std::move(failure));
     return guard;
