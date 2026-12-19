@@ -826,7 +826,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     // the shared atomic state at every basic-block entry defeats batching for
     // tight loops that lower to many small blocks.
     auto* batchReady = b.CreateICmpUGE(
-     pending, llvm::ConstantInt::get(i64Type, 256),
+     pending, llvm::ConstantInt::get(i64Type, 4096),
      "swan.runtime.batch.ready");
     auto* shouldPoll = batchReady;
     if (includeExactChecks)
@@ -858,36 +858,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     ? SourceLocation{} : bb.instructions.front().location;
    emitGeneratedPoll(bb.name, blockLocation, true, bb.instructions.empty());
 
-   // Batch metrics for short blocks made only of operations that cannot enter
-   // runtime helpers. Exact step budgets still use the per-instruction guard;
-   // this batch is for unlimited-run metrics and cancellation cadence.
-   const bool blockCanBatchSteps = bb.instructions.size() <= 256 &&
-    std::all_of(bb.instructions.begin(), bb.instructions.end(),
-    [](const ir::Instruction& instruction) {
-     switch (instruction.opcode) {
-     case ir::Opcode::Constant:
-     case ir::Opcode::Allocate:
-     case ir::Opcode::Load:
-     case ir::Opcode::Store:
-     case ir::Opcode::Unary:
-     case ir::Opcode::Binary:
-      return true;
-     default:
-      return false;
-     }
-    });
-   if (blockCanBatchSteps) {
-    auto* pendingBeforeBlock = b.CreateLoad(
-     i64Type, pendingSteps, "swan.pending.steps.block.before");
-    b.CreateStore(
-     b.CreateAdd(pendingBeforeBlock,
-      llvm::ConstantInt::get(i64Type, bb.instructions.size())),
-     pendingSteps);
-   }
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
-    if (!blockCanBatchSteps && instructionIndex != 0 &&
-        instructionIndex % 256 == 0)
+    if (instructionIndex != 0 && instructionIndex % 4096 == 0)
      emitGeneratedPoll(
       bb.name + ".batch." + std::to_string(instructionIndex),
       i.location, false, false);
@@ -924,13 +897,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      emitSourceLocationUpdate();
     }
 
-    if (!blockCanBatchSteps) {
-     auto* pendingBefore = b.CreateLoad(
-      i64Type, pendingSteps, "swan.pending.steps.before");
-     b.CreateStore(
-      b.CreateAdd(pendingBefore, llvm::ConstantInt::get(i64Type, 1)),
-      pendingSteps);
-    }
+    auto* pendingBefore = b.CreateLoad(
+     i64Type, pendingSteps, "swan.pending.steps.before");
+    b.CreateStore(
+     b.CreateAdd(pendingBefore, llvm::ConstantInt::get(i64Type, 1)),
+     pendingSteps);
 
     auto* stepCheckBlock = llvm::BasicBlock::Create(
      c, bb.name + ".runtime.step.check." + std::to_string(instructionIndex), fi);
