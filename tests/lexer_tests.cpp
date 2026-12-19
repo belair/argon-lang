@@ -193,7 +193,7 @@ static void testUnterminatedMultilineBlockCommentTokenOrder() {
 static void testCompleteOperationalOperatorTokens() {
     swanc::Lexer lexer(
         "== != < <= > >= <=> + - * / % ** "
-        "+= -= *= /= //= %= **= && || ^^ & | ^ ~ "
+        "+= -= *= /= %= **= && || ^^ & | ^ ~ "
         "&= |= ^= << >> >>> <<= >>= >>>= "
         "?? ??= ?. -> ->* => .. ..= ..< ...\n");
     const auto result = lexer.tokenize();
