@@ -698,12 +698,12 @@ int main() {
     {
         const auto parsed = parse(
             "fn sequence()\n"
-            "    then final = 1\n");
+            "    then finalValue = 1\n");
         assert(parsed.ok());
         assert(parsed.program.statements[0]->body.size() == 1);
         assert(parsed.program.statements[0]->body[0]->kind ==
                swanc::ast::Stmt::Kind::Variable);
-        assert(parsed.program.statements[0]->body[0]->name == "final");
+        assert(parsed.program.statements[0]->body[0]->name == "finalValue");
     }
 
     return 0;
