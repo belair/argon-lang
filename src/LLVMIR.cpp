@@ -227,17 +227,22 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  auto* runtimeGeneratedSafepointAtFunction = runtimeFunction(
   "swan_runtime_generated_safepoint_at", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType, i64Type}, {});
+ runtimeGeneratedSafepointAtFunction->addFnAttr(llvm::Attribute::Cold);
  
  auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
   "swan_runtime_generated_update_frame_location", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
   "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
+ runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::ReadOnly);
+ runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
+ runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
   "swan_runtime_generated_record_steps", i32RuntimeType,
   generatedStepParameters, {});
  auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
   "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
+ runtimeGeneratedConsumeStepsFunction->addFnAttr(llvm::Attribute::Cold);
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
@@ -822,7 +827,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     auto* pending = b.CreateLoad(
      i64Type, pendingSteps, "swan.pending.steps.at.poll");
     // Poll asynchronously requested cancellation, pause, and debugger state
-    // at the same bounded 256-instruction cadence as step batching. Loading
+    // at the same bounded 4096-instruction cadence as step batching. Loading
     // the shared atomic state at every basic-block entry defeats batching for
     // tight loops that lower to many small blocks.
     auto* batchReady = b.CreateICmpUGE(
@@ -838,7 +843,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      c, blockName + ".runtime.poll", fi);
     auto* continueBlock = llvm::BasicBlock::Create(
      c, blockName + ".runtime.continue", fi);
-    b.CreateCondBr(shouldPoll, pollBlock, continueBlock);
+    auto* pollBranch = b.CreateCondBr(shouldPoll, pollBlock, continueBlock);
+    pollBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
+     llvm::MDString::get(c, "branch_weights"),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 4096))
+    }));
 
     b.SetInsertPoint(pollBlock);
     auto* safepointResult = b.CreateCall(
@@ -907,7 +917,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      c, bb.name + ".runtime.step.check." + std::to_string(instructionIndex), fi);
     auto* instructionBlock = llvm::BasicBlock::Create(
      c, bb.name + ".runtime.instruction." + std::to_string(instructionIndex), fi);
-    b.CreateCondBr(runtimeStepChecksEnabled, stepCheckBlock, instructionBlock);
+    auto* stepCheckBranch = b.CreateCondBr(
+     runtimeStepChecksEnabled, stepCheckBlock, instructionBlock);
+    stepCheckBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
+     llvm::MDString::get(c, "branch_weights"),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 100000))
+    }));
     b.SetInsertPoint(stepCheckBlock);
     auto* stepResult = b.CreateCall(runtimeGeneratedConsumeStepsFunction, {
      runtimeContext, llvm::ConstantInt::get(i64Type, 1)
