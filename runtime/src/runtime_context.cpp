@@ -475,11 +475,14 @@ extern "C" int32_t swan_runtime_generated_source_tracking_enabled(
 extern "C" int32_t swan_runtime_generated_record_steps(
     SwanRuntimeContext* context, uint64_t steps) {
     if (!context) return 1;
-    // Exact-budget and timed configurations already account for every
-    // instruction in swan_runtime_consume_steps. Only unlimited runs publish
-    // this generated-code batch to the metrics counter.
+    // Exact-budget, timed, and interactive configurations account for
+    // every instruction through swan_runtime_consume_steps. Only the truly
+    // unbounded fast path publishes generated batches to the metrics counter.
+    const uint32_t state =
+        context->generatedState.load(std::memory_order_acquire);
     if (steps != 0 && context->config.max_steps == 0 &&
-        context->config.timeout_ns == 0) {
+        context->config.timeout_ns == 0 &&
+        (state & GeneratedInteractiveMask) == 0) {
         uint64_t current = context->steps.load(std::memory_order_relaxed);
         for (;;) {
             const uint64_t next =
@@ -496,8 +499,6 @@ extern "C" int32_t swan_runtime_generated_record_steps(
     // Batched accounting replaces per-instruction cancellation checks only
     // for unlimited runs. Poll at each block flush so cancellation during a
     // straight-line block is still observed before control leaves that block.
-    const uint32_t state =
-        context->generatedState.load(std::memory_order_acquire);
     if (state & GeneratedFailed) return 0;
     if (state & GeneratedCancelled) {
         setError(context, SWAN_RUNTIME_ERROR_CANCELLED,
