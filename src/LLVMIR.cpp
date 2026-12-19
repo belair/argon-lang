@@ -222,6 +222,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  auto* runtimeGeneratedSafepointAtFunction = runtimeFunction(
   "swan_runtime_generated_safepoint_at", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType, i64Type}, {});
+ auto* runtimeGeneratedStatePointerFunction = runtimeFunction(
+  "swan_runtime_generated_state_pointer", bytePointerType, {bytePointerType}, {});
  auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
   "swan_runtime_generated_update_frame_location", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
@@ -235,7 +237,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
-     !runtimeGeneratedSafepointAtFunction || !runtimeUpdateFrameLocationFunction ||
+     !runtimeGeneratedSafepointAtFunction || !runtimeGeneratedStatePointerFunction ||
+     !runtimeUpdateFrameLocationFunction ||
      !runtimeGeneratedStepChecksEnabledFunction ||
      !runtimeGeneratedRecordStepsFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
@@ -466,6 +469,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    "swan.runtime.step.checks.enabled");
   auto* runtimeStepChecksEnabled = b.CreateICmpNE(
    runtimeStepChecksResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+  auto* runtimeStateAddress = b.CreateCall(
+   runtimeGeneratedStatePointerFunction, {runtimeContext},
+   "swan.runtime.state.address");
+  auto* runtimeStatePointer = b.CreateBitCast(
+   runtimeStateAddress, llvm::PointerType::getUnqual(i32RuntimeType),
+   "swan.runtime.state.pointer");
   SourceLocation runtimeFrameLocation{};
   for (const auto& sourceBlock : f.blocks) {
    if (!sourceBlock.instructions.empty()) {
