@@ -181,6 +181,28 @@ int main() {
     source.functions.push_back(pointAccess);
     source.exports.push_back("point_x");
 
+    ir::Function bitwiseAnd;
+    bitwiseAnd.name = "bitwise_and";
+    bitwiseAnd.returnType = {ir::TypeKind::Int, "i64"};
+    bitwiseAnd.parameters.push_back({13, ir::InvalidSymbol, "left",
+        {ir::TypeKind::Int, "i64"}});
+    bitwiseAnd.parameters.push_back({14, ir::InvalidSymbol, "right",
+        {ir::TypeKind::Int, "i64"}});
+    ir::BasicBlock bitwiseEntry;
+    bitwiseEntry.id = 5;
+    bitwiseEntry.name = "entry";
+    ir::Instruction bitwiseInstruction;
+    bitwiseInstruction.opcode = ir::Opcode::Binary;
+    bitwiseInstruction.result = 15;
+    bitwiseInstruction.type = {ir::TypeKind::Int, "i64"};
+    bitwiseInstruction.operands = {13, 14};
+    bitwiseInstruction.text = "&";
+    bitwiseEntry.instructions.push_back(bitwiseInstruction);
+    bitwiseEntry.terminator.kind = ir::Terminator::Kind::Return;
+    bitwiseEntry.terminator.value = 15;
+    bitwiseAnd.blocks.push_back(bitwiseEntry);
+    source.functions.push_back(bitwiseAnd);
+
     std::cerr << "llvm-ir-test: base module generation\n";
     auto generated = llvm_backend::IRGenerator{}.generate(source);
     if (!generated.ok()) {
@@ -197,6 +219,15 @@ int main() {
     assert(generated.module->getFunction("enum_round_trip")->getReturnType()->isIntegerTy(32));
     assert(generated.module->getFunction("point_x"));
     assert(generated.module->getFunction("point_x")->getEntryBlock().size() >= 4);
+    assert(generated.module->getFunction("bitwise_and"));
+    bool sawBitwiseAnd = false;
+    for (const auto& block : *generated.module->getFunction("bitwise_and")) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawBitwiseAnd |= binary && binary->getOpcode() == llvm::Instruction::And;
+        }
+    }
+    assert(sawBitwiseAnd);
 
     auto* loweredCalculate = generated.module->getFunction("calculate");
     bool sawGeneratedEnter = false;
