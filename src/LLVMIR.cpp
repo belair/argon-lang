@@ -810,6 +810,21 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    b.SetInsertPoint(blocks[bb.id]);
    auto* pendingAtBlockEntry = b.CreateLoad(
     i64Type, pendingSteps, "swan.pending.steps.at.block.entry");
+   // Unlimited execution polls cancellation/debugger state once per 256
+   // generated instructions, not once per tiny IR basic block. Bounded or
+   // timed execution retains the exact per-block safepoint behavior.
+   auto* batchReady = b.CreateICmpUGE(
+    pendingAtBlockEntry, llvm::ConstantInt::get(i64Type, 256),
+    "swan.runtime.batch.ready");
+   auto* shouldPoll = b.CreateOr(
+    runtimeStepChecksEnabled, batchReady, "swan.runtime.should.poll");
+   auto* pollBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.poll", fi);
+   auto* sourceBodyBlock = llvm::BasicBlock::Create(
+    c, bb.name + ".runtime.body", fi);
+   b.CreateCondBr(shouldPoll, pollBlock, sourceBodyBlock);
+
+   b.SetInsertPoint(pollBlock);
    auto* safepointResult = b.CreateCall(
     runtimeGeneratedSafepointAtFunction, {
      runtimeContext, runtimeFrameFileName,
@@ -822,9 +837,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    b.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
    auto* safepointSucceeded = b.CreateICmpNE(
     safepointResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-   auto* sourceBodyBlock = llvm::BasicBlock::Create(
-    c, bb.name + ".runtime.body", fi);
    b.CreateCondBr(safepointSucceeded, sourceBodyBlock, runtimeFailureBlock);
+
    b.SetInsertPoint(sourceBodyBlock);
    for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
