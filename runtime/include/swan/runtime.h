@@ -166,7 +166,8 @@ int32_t swan_runtime_generated_safepoint_at(SwanRuntimeContext* context,
 int32_t swan_runtime_generated_step_checks_enabled(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_current_step_checks_enabled(void);
 int32_t swan_runtime_generated_source_tracking_enabled(SwanRuntimeContext* context);
-int32_t swan_runtime_generated_record_steps(SwanRuntimeContext* context, uint64_t steps);
+int32_t swan_runtime_generated_record_steps(
+    SwanRuntimeContext* context, uint64_t steps, int32_t exact_checks_enabled);
 int32_t swan_runtime_generated_consume_steps(SwanRuntimeContext* context, uint64_t steps);
 /* Main-entry helpers create/destroy a default context only when none is bound. */
 SwanRuntimeContext* swan_runtime_generated_main_enter(void);
