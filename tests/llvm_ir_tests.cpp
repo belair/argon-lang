@@ -182,6 +182,7 @@ int main() {
     source.exports.push_back("point_x");
 
     ir::Function bitwiseAnd;
+    bitwiseAnd.symbol = 87;
     bitwiseAnd.name = "bitwise_and";
     bitwiseAnd.returnType = {ir::TypeKind::Int, "i64"};
     bitwiseAnd.parameters.push_back({13, ir::InvalidSymbol, "left",
@@ -202,14 +203,19 @@ int main() {
     bitwiseEntry.terminator.value = 15;
     bitwiseAnd.blocks.push_back(bitwiseEntry);
     source.functions.push_back(bitwiseAnd);
+    source.exports.push_back("bitwise_and");
     ir::Function bitwiseOr = bitwiseAnd;
+    bitwiseOr.symbol = 88;
     bitwiseOr.name = "bitwise_or";
     bitwiseOr.blocks.front().instructions.front().text = "|";
     source.functions.push_back(bitwiseOr);
+    source.exports.push_back("bitwise_or");
     ir::Function bitwiseXor = bitwiseAnd;
+    bitwiseXor.symbol = 89;
     bitwiseXor.name = "bitwise_xor";
     bitwiseXor.blocks.front().instructions.front().text = "^";
     source.functions.push_back(bitwiseXor);
+    source.exports.push_back("bitwise_xor");
 
     std::cerr << "llvm-ir-test: base module generation\n";
     auto generated = llvm_backend::IRGenerator{}.generate(source);
