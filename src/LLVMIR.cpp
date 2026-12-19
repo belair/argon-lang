@@ -222,12 +222,19 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
   "swan_runtime_generated_update_frame_location", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
+ auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
+  "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
+ auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
+  "swan_runtime_generated_record_steps", llvm::Type::getVoidTy(c),
+  generatedStepParameters, {});
  auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
   "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
-     !runtimeUpdateFrameLocationFunction || !runtimeGeneratedConsumeStepsFunction) {
+     !runtimeUpdateFrameLocationFunction ||
+     !runtimeGeneratedStepChecksEnabledFunction ||
+     !runtimeGeneratedRecordStepsFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
   return r;
  }
@@ -451,6 +458,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    runtimeContext = b.CreateCall(runtimeCurrentFunction, {},
                                  "swan.runtime.context");
   }
+  auto* runtimeStepChecksResult = b.CreateCall(
+   runtimeGeneratedStepChecksEnabledFunction, {runtimeContext},
+   "swan.runtime.step.checks.enabled");
+  auto* runtimeStepChecksEnabled = b.CreateICmpNE(
+   runtimeStepChecksResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+
   SourceLocation runtimeFrameLocation{};
   for (const auto& sourceBlock : f.blocks) {
    if (!sourceBlock.instructions.empty()) {
@@ -499,6 +512,19 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    llvm::IRBuilder<> entryBuilder(&fi->getEntryBlock(), fi->getEntryBlock().begin());
    return entryBuilder.CreateAlloca(type, nullptr, name);
   };
+  auto* pendingSteps = entryAlloca(i64Type, "swan.pending.steps");
+  llvm::IRBuilder<> pendingInitBuilder(runtimeEntryBlock, runtimeEntryBlock->begin());
+  pendingInitBuilder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
+
+  auto flushPendingSteps = [&](llvm::IRBuilder<>& builder) {
+   auto* pending = builder.CreateLoad(i64Type, pendingSteps, "swan.pending.steps.load");
+   builder.CreateCall(runtimeGeneratedRecordStepsFunction, {runtimeContext, pending});
+   builder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
+  };
+  // Runtime failures can leave a block before its normal terminator. Flush
+  // the instructions already executed in that block before unwinding frames.
+  llvm::IRBuilder<> failureFlushBuilder(runtimeFailureBlock, runtimeFailureBlock->begin());
+  flushPendingSteps(failureFlushBuilder);
 
   // Prove a narrow but valuable stack-allocation case: primitive arrays whose
   // only uses are indexing and local-variable loads/stores. Any return, call,
@@ -791,15 +817,33 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      b.SetInsertPoint(locationBlock);
     }
 
+    // In the unlimited configuration, count instructions in a local SSA-
+    // promotable counter and publish the batch at block exits and calls.
+    // Exact per-instruction checks remain enabled whenever a step budget or
+    // timeout is configured.
+    auto* pendingBefore = b.CreateLoad(i64Type, pendingSteps, "swan.pending.steps.before");
+    auto* pendingIncrement = b.CreateSelect(
+     runtimeStepChecksEnabled,
+     llvm::ConstantInt::get(i64Type, 0),
+     llvm::ConstantInt::get(i64Type, 1),
+     "swan.pending.steps.increment");
+    b.CreateStore(b.CreateAdd(pendingBefore, pendingIncrement), pendingSteps);
+
+    auto* stepCheckBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.step.check." + std::to_string(instructionIndex), fi);
+    auto* instructionBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.instruction." + std::to_string(instructionIndex), fi);
+    b.CreateCondBr(runtimeStepChecksEnabled, stepCheckBlock, instructionBlock);
+    b.SetInsertPoint(stepCheckBlock);
     auto* stepResult = b.CreateCall(runtimeGeneratedConsumeStepsFunction, {
      runtimeContext, llvm::ConstantInt::get(i64Type, 1)
     }, "swan.runtime.step");
     auto* stepSucceeded = b.CreateICmpNE(
      stepResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-    auto* instructionBlock = llvm::BasicBlock::Create(
-     c, bb.name + ".runtime.instruction." + std::to_string(instructionIndex), fi);
     b.CreateCondBr(stepSucceeded, instructionBlock, runtimeFailureBlock);
     b.SetInsertPoint(instructionBlock);
+    if (i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall)
+     flushPendingSteps(b);
     auto op=[&](std::size_t n)->llvm::Value*{if(n>=i.operands.size()||!vals.count(i.operands[n]))return nullptr;return vals[i.operands[n]];};
     llvm::Value* v=nullptr;
     switch(i.opcode){
@@ -1610,6 +1654,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else vals[i.result]=v;
     }
    }
+   // Every instruction in a normally completed block has now executed.
+   // Publish the local count once instead of crossing the C ABI per IR op.
+   flushPendingSteps(b);
    const auto& t=bb.terminator;
    switch(t.kind){
    case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
