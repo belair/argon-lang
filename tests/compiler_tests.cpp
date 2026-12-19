@@ -1090,11 +1090,18 @@ int main() {
             }
         }
         // The loop's post-termination statements are stored on its
-        // alternative edge and lowered into THIR's exit block.
-        for (const auto& node : contractCompilation.hirModule.nodes) {
-            if (node.kind == swanc::hir::NodeKind::While &&
-                !node.alternative.empty())
-                sawLoopExitPrint = true;
+        // alternative edge and emitted into a THIR flow block.
+        for (const auto& node : contractCompilation.thirModule.source.nodes) {
+            if (node.kind != swanc::hir::NodeKind::While) continue;
+            for (const auto thenStatement : node.alternative) {
+                for (const auto& function : contractCompilation.thirModule.functions) {
+                    for (const auto& block : function.blocks) {
+                        if (std::find(block.statements.begin(), block.statements.end(),
+                                      thenStatement) != block.statements.end())
+                            sawLoopExitPrint = true;
+                    }
+                }
+            }
         }
         assert(sawContractAbort);
         assert(sawLoopExitPrint);
