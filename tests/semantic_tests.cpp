@@ -991,5 +991,11 @@ int main() {
         "    return index\n");
     assert(thenAfterWhile.ok());
 
+    auto thenBinding = analyze(
+        "fn sequence() -> int\n"
+        "    then final = 1\n"
+        "    return final\n");
+    assert(thenBinding.ok());
+
     return 0;
 }
