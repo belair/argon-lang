@@ -219,13 +219,14 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   "swan_runtime_generated_leave", llvm::Type::getVoidTy(c), {bytePointerType}, {});
  auto* runtimeGeneratedSafepointFunction = runtimeFunction(
   "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
+ auto* runtimeGeneratedSafepointAtFunction = runtimeFunction(
+  "swan_runtime_generated_safepoint_at", i32RuntimeType,
+  {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
   "swan_runtime_generated_update_frame_location", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
   "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
- auto* runtimeGeneratedSourceTrackingEnabledFunction = runtimeFunction(
-  "swan_runtime_generated_source_tracking_enabled", i32RuntimeType, {bytePointerType}, {});
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
   "swan_runtime_generated_record_steps", llvm::Type::getVoidTy(c),
   generatedStepParameters, {});
@@ -236,7 +237,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
      !runtimeUpdateFrameLocationFunction ||
      !runtimeGeneratedStepChecksEnabledFunction ||
-     !runtimeGeneratedSourceTrackingEnabledFunction ||
      !runtimeGeneratedRecordStepsFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
   return r;
@@ -786,7 +786,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    checkedStackArrayIndices.clear();
    b.SetInsertPoint(blocks[bb.id]);
    auto* safepointResult = b.CreateCall(
-    runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.safepoint");
+    runtimeGeneratedSafepointAtFunction, {
+     runtimeContext, runtimeFrameFileName,
+     llvm::ConstantInt::get(i32RuntimeType,
+      bb.instructions.empty() ? 0 : bb.instructions.front().location.line),
+     llvm::ConstantInt::get(i32RuntimeType,
+      bb.instructions.empty() ? 0 : bb.instructions.front().location.column)
+    }, "swan.runtime.safepoint");
    auto* safepointSucceeded = b.CreateICmpNE(
     safepointResult, llvm::ConstantInt::get(i32RuntimeType, 0));
    auto* sourceBodyBlock = llvm::BasicBlock::Create(
@@ -826,24 +832,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     };
     if (operationNeedsSourceLocation) {
      emitSourceLocationUpdate();
-    } else if (instructionIndex == 0) {
-     // Re-read this flag at each block so a debugger attached while the
-     // function is running starts receiving fresh source locations.
-     auto* runtimeSourceTrackingResult = b.CreateCall(
-      runtimeGeneratedSourceTrackingEnabledFunction, {runtimeContext},
-      "swan.runtime.source.tracking.enabled");
-     auto* runtimeSourceTrackingEnabled = b.CreateICmpNE(
-      runtimeSourceTrackingResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-     auto* locationUpdateBlock = llvm::BasicBlock::Create(
-      c, bb.name + ".runtime.location.poll", fi);
-     auto* locationContinueBlock = llvm::BasicBlock::Create(
-      c, bb.name + ".runtime.location.continue", fi);
-     b.CreateCondBr(runtimeSourceTrackingEnabled, locationUpdateBlock,
-                    locationContinueBlock);
-     b.SetInsertPoint(locationUpdateBlock);
-     emitSourceLocationUpdate();
-     b.CreateBr(locationContinueBlock);
-     b.SetInsertPoint(locationContinueBlock);
     }
 
     // In the unlimited configuration, count instructions in a local SSA-
