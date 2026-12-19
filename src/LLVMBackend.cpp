@@ -186,17 +186,18 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
     }
 
     auto modulePipeline = passBuilder.buildPerModuleDefaultPipeline(level);
-
-    // The generated runtime checks are guarded by a function-entry flag. Force
-    // non-trivial loop unswitching so the common unlimited-execution path can
-    // remove those cold per-instruction checks before the final O-level passes
-    // unroll and simplify the fast loop.
-    llvm::FunctionPassManager unswitchPipeline;
-    unswitchPipeline.addPass(
-        llvm::createFunctionToLoopPassAdaptor(llvm::SimpleLoopUnswitchPass(true)));
-    modulePipeline.addPass(
-        llvm::createModuleToFunctionPassAdaptor(std::move(unswitchPipeline)));
-    modulePipeline.addPass(passBuilder.buildPerModuleDefaultPipeline(level));
+    if (optimizationLevel >= 3) {
+        // The generated runtime checks are guarded by a function-entry flag.
+        // Force non-trivial loop unswitching at O3 so the common unlimited-
+        // execution path can remove cold per-instruction checks before the
+        // final O3 passes unroll and simplify the fast loop.
+        llvm::FunctionPassManager unswitchPipeline;
+        unswitchPipeline.addPass(
+            llvm::createFunctionToLoopPassAdaptor(llvm::SimpleLoopUnswitchPass(true)));
+        modulePipeline.addPass(
+            llvm::createModuleToFunctionPassAdaptor(std::move(unswitchPipeline)));
+        modulePipeline.addPass(passBuilder.buildPerModuleDefaultPipeline(level));
+    }
     modulePipeline.run(*result.module, moduleAnalysisManager);
 
     verificationMessage.clear();
