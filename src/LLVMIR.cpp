@@ -209,6 +209,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  llvm::SmallVector<llvm::Type*, 2> generatedStepParameters{
   bytePointerType, i64Type
  };
+ llvm::SmallVector<llvm::Type*, 3> generatedRecordStepParameters{
+  bytePointerType, i64Type, i32RuntimeType
+ };
  auto* runtimeCurrentFunction = runtimeFunction(
   "swan_runtime_current", bytePointerType, {}, {});
  const bool requiresUiCapability =
@@ -247,7 +250,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
   "swan_runtime_generated_record_steps", i32RuntimeType,
-  generatedStepParameters, {});
+  generatedRecordStepParameters, {});
  auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
   "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
  runtimeGeneratedConsumeStepsFunction->addFnAttr(llvm::Attribute::Cold);
@@ -633,8 +636,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    builder.CreateCondBr(hasPending, recordBlock, continueBlock);
    builder.SetInsertPoint(recordBlock);
    auto* result = builder.CreateCall(
-    runtimeGeneratedRecordStepsFunction, {runtimeContext, pending},
-    "swan.runtime.record.steps");
+    runtimeGeneratedRecordStepsFunction, {
+     runtimeContext, pending,
+     builder.CreateZExt(runtimeStepChecksEnabled, i32RuntimeType,
+                        "swan.runtime.exact.checks.enabled")
+    }, "swan.runtime.record.steps");
    if (checkStatus) {
     auto* succeeded = builder.CreateICmpNE(
      result, llvm::ConstantInt::get(i32RuntimeType, 0));
@@ -649,8 +655,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   llvm::IRBuilder<> failureFlushBuilder(runtimeFailureBlock, runtimeFailureBlock->begin());
   auto* failedPendingSteps = failureFlushBuilder.CreateLoad(
    i64Type, pendingSteps, "swan.pending.steps.failure");
-  failureFlushBuilder.CreateCall(runtimeGeneratedRecordStepsFunction,
-                                  {runtimeContext, failedPendingSteps});
+  failureFlushBuilder.CreateCall(runtimeGeneratedRecordStepsFunction, {
+   runtimeContext, failedPendingSteps,
+   failureFlushBuilder.CreateZExt(runtimeStepChecksEnabled, i32RuntimeType,
+                                  "swan.runtime.failure.exact.checks.enabled")
+  });
   failureFlushBuilder.CreateStore(
    llvm::ConstantInt::get(i64Type, 0), pendingSteps);
 
