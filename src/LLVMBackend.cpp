@@ -57,6 +57,11 @@ pipeline::StageResult Optimizer::run() {
 pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimizationLevel) {
     pipeline::StageResult stage;
     stage.stage = "LLVM optimization";
+    if (optimizationLevel > 3) {
+        stage.state = pipeline::StageState::Failed;
+        stage.diagnostics.emplace_back("LLVM optimization level must be between 0 and 3");
+        return stage;
+    }
     if (!result.context || !result.module) {
         stage.state = pipeline::StageState::Failed;
         stage.diagnostics.emplace_back("LLVM module or context is missing");
@@ -102,7 +107,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             llvm::Triple(targetTriple),
             hostTarget.first,
             hostTarget.second, targetOptions,
-            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Aggressive, false
+            std::nullopt, std::nullopt, codeGenLevel, false
         )
     );
 #elif LLVM_VERSION_MAJOR >= 18
@@ -120,7 +125,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions, llvm::None,
-            llvm::None, llvm::CodeGenOpt::Aggressive
+            llvm::None, codeGenLevel
         )
     );
 #endif
@@ -196,7 +201,8 @@ pipeline::StageResult TargetCodeGenerator::run(
     LLVMModuleResult& result,
     LLVMObjectResult& output,
     const std::string& requestedTriple,
-    const std::string& cpu
+    const std::string& cpu,
+    unsigned optimizationLevel
 ) {
     output = LLVMObjectResult{};
     pipeline::StageResult stage;
@@ -237,6 +243,17 @@ pipeline::StageResult TargetCodeGenerator::run(
 
     llvm::TargetOptions options;
     const llvm::Triple targetTriple(triple);
+#if LLVM_VERSION_MAJOR >= 18
+    const auto codeGenLevel = optimizationLevel == 0 ? llvm::CodeGenOptLevel::None :
+        optimizationLevel == 1 ? llvm::CodeGenOptLevel::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOptLevel::Aggressive :
+                                 llvm::CodeGenOptLevel::Default;
+#else
+    const auto codeGenLevel = optimizationLevel == 0 ? llvm::CodeGenOpt::None :
+        optimizationLevel == 1 ? llvm::CodeGenOpt::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOpt::Aggressive :
+                                 llvm::CodeGenOpt::Default;
+#endif
     const auto hostTarget = cpu.empty() && triple == llvm::sys::getDefaultTargetTriple()
         ? detectedHostTarget()
         : std::pair<std::string, std::string>{"generic", ""};
