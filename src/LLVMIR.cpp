@@ -242,8 +242,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
  auto* runtimeGeneratedCurrentStepChecksEnabledFunction = runtimeFunction(
   "swan_runtime_generated_current_step_checks_enabled", i32RuntimeType, {}, {});
- runtimeGeneratedCurrentStepChecksEnabledFunction->setMemoryEffects(
-  llvm::MemoryEffects::readOnly());
  runtimeGeneratedCurrentStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
  runtimeGeneratedCurrentStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
