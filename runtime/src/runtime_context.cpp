@@ -361,10 +361,16 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
     if (!context) return 1;
 
+    // Only take the lock-free path for the context currently bound to this
+    // generated thread. Direct host calls retain the public safepoint's full
+    // lifetime registration, so concurrent teardown remains safe.
+    if (currentRuntimeContext != context || currentRuntimeGeneration == 0)
+        return swan_runtime_safepoint(context);
+
     // Generated functions hold a RuntimeTaskGuard for their entire lifetime,
     // so context teardown cannot race this poll. In the normal case there is
-    // no debugger hook or pause request: avoid the public safepoint's registry
-    // registration, thread-id map traffic, and mutex operations entirely.
+    // no debugger hook or pause request: avoid registry registration,
+    // thread-id map traffic, and mutex operations entirely.
     if (!swan_runtime_check(context)) return 0;
     if (!context->pauseRequested.load(std::memory_order_acquire) &&
         !context->debuggerHookInstalled.load(std::memory_order_acquire))
