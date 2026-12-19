@@ -516,7 +516,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    loopOperands.push_back(llvm::MDNode::get(c, {
     llvm::MDString::get(c, "llvm.loop.unroll.count"),
     llvm::ConstantAsMetadata::get(
-     llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 8))
+     // These loops have at most 64 IR instructions in their body. Unrolling
+     // by 64 amortizes backedge safepoints while bounding the poll interval.
+     llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 64))
    }));
    auto* loopId = llvm::MDNode::getDistinct(c, loopOperands);
    loopId->replaceOperandWith(0, loopId);
