@@ -872,7 +872,6 @@ std::unique_ptr<S> Parser::loopStatement() {
     node->kind = S::Kind::Loop;
     node->location = previous().location;
     node->body = block();
-    if (match(K::KwThen)) node->alternative = block();
     return node;
 }
 
@@ -910,7 +909,6 @@ std::unique_ptr<S> Parser::forStatement() {
     }
 
     node->body = block();
-    if (match(K::KwThen)) node->alternative = block();
     return node;
 }
 
