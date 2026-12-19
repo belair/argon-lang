@@ -956,11 +956,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     auto* pending = b.CreateLoad(
      i64Type, pendingSteps, "swan.pending.steps.at.poll");
     // Poll asynchronously requested cancellation, pause, and debugger state
-    // at the same bounded 4096-instruction cadence as step batching. Loading
+    // at a bounded 65,536-instruction cadence on the fast path. Loading
     // the shared atomic state at every basic-block entry defeats batching for
     // tight loops that lower to many small blocks.
     auto* batchReady = b.CreateICmpUGE(
-     pending, llvm::ConstantInt::get(i64Type, 4096),
+     pending, llvm::ConstantInt::get(i64Type, 65536),
      "swan.runtime.batch.ready");
     auto* shouldPoll = batchReady;
     if (includeExactChecks)
@@ -976,7 +976,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     pollBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
      llvm::MDString::get(c, "branch_weights"),
      llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
-     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 4096))
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 65536))
     }));
 
     b.SetInsertPoint(pollBlock);
