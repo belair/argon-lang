@@ -146,7 +146,7 @@ jobs:
           report = {
               "workload": "three nested loops, 1000 x 1000 x 1000 = 1,000,000,000 iterations",
               "operation": "runtime-seeded signed 64-bit recurrence with a 31-bit mask per iteration",
-              "input": "both programs receive the same ASCII seed byte through stdin",
+              "input": "both programs receive ASCII '1' through stdin; 20 * 49 + 20 sets each loop bound to 1000",
               "repetitions": repetitions,
               "optimization": "Swan -O3; Rust rustc -C opt-level=3 -C codegen-units=1",
               "memory_method": "Linux /proc VmRSS sampled every 1 ms",
@@ -164,7 +164,7 @@ jobs:
               "",
               f"Workload: {report['workload']}.",
               f"Checksum validated identically: {expected}.",
-              "Both programs receive the same runtime seed from stdin to prevent compile-time evaluation.",
+              "Both programs receive the same runtime seed from stdin; the seed also determines the 1000-iteration loop bound.",
               "",
               "| Language | Compile + link (s) | Runtime median (s) | Min (s) | Max (s) | Peak RSS (MiB) | Lowest RSS (MiB) |",
               "|---|---:|---:|---:|---:|---:|---:|",
@@ -184,7 +184,7 @@ jobs:
               "Each executable ran three times in alternating order. Compilation includes "
               "compiler startup and native linking. RSS is sampled every 1 ms; short-lived "
               "peaks between samples may be missed. Both programs execute the same loop "
-              "bounds, recurrence, and checksum validation. Both programs receive the same runtime stdin seed.",
+              "bounds, recurrence, and checksum validation. Both programs receive the same runtime stdin seed, which determines the loop bound.",
               "",
           ]
           (root / "comparison.md").write_text("\n".join(lines))
