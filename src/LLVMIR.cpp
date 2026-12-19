@@ -818,7 +818,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    auto emitGeneratedPoll = [&](const std::string& blockName,
                                 SourceLocation location,
                                 bool includeExactChecks,
-                                bool forcePoll = false) {
+                                bool forcePoll) {
     auto* pending = b.CreateLoad(
      i64Type, pendingSteps, "swan.pending.steps.at.poll");
     // Poll asynchronously requested cancellation, pause, and debugger state
@@ -862,7 +862,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     if (instructionIndex != 0 && instructionIndex % 256 == 0)
      emitGeneratedPoll(
       bb.name + ".batch." + std::to_string(instructionIndex),
-      i.location, false);
+      i.location, false, false);
 
     // Keep precise locations for debugger/pause snapshots and operations
     // that can enter runtime code. Pure arithmetic and local loads/stores do
