@@ -122,6 +122,10 @@ struct SwanRuntimeContext {
     // every block in ordinary execution.
     std::atomic<bool> pauseRequested{false};
     std::atomic<bool> debuggerHookInstalled{false};
+    // One atomic state word is polled by generated basic-block safepoints.
+    // The individual booleans remain for host/runtime APIs; this mirror
+    // collapses the normal generated-code poll to a single acquire load.
+    std::atomic<uint32_t> generatedState{0};
     std::atomic<uint64_t> steps{0};
     std::atomic<uint64_t> reserved{0};
     std::atomic<uint64_t> peakReserved{0};
@@ -160,10 +164,22 @@ struct SwanRuntimeContext {
     }
 };
 
-
-
-
 namespace {
+constexpr uint32_t GeneratedFailed = 1u << 0;
+constexpr uint32_t GeneratedCancelled = 1u << 1;
+constexpr uint32_t GeneratedPauseRequested = 1u << 2;
+constexpr uint32_t GeneratedDebuggerInstalled = 1u << 3;
+constexpr uint32_t GeneratedInteractiveMask =
+    GeneratedPauseRequested | GeneratedDebuggerInstalled;
+
+void setGeneratedStateFlag(SwanRuntimeContext* context, uint32_t flag, bool enabled) {
+    if (!context) return;
+    if (enabled)
+        context->generatedState.fetch_or(flag, std::memory_order_release);
+    else
+        context->generatedState.fetch_and(~flag, std::memory_order_release);
+}
+
 void updatePeak(std::atomic<uint64_t>& peak, uint64_t value) {
     uint64_t current = peak.load(std::memory_order_relaxed);
     while (current < value && !peak.compare_exchange_weak(
@@ -192,6 +208,7 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
     }
     context->errors.fetch_add(1, std::memory_order_relaxed);
     context->failed.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
 }
 
 struct RuntimeTaskGuard {
@@ -280,12 +297,14 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         generatedMainOwnedGeneration = 0;
     }
     context->cancelled.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedCancelled, true);
     context->pauseChanged.notify_all();
     std::vector<CleanupEntry> cleanups;
     {
         std::unique_lock<std::mutex> lock(context->mutex);
         context->paused = false;
         context->pauseRequested.store(false, std::memory_order_release);
+        setGeneratedStateFlag(context, GeneratedPauseRequested, false);
         context->pauseChanged.notify_all();
         context->safepointsDrained.wait(lock, [context] {
             return context->activeSafepoints == 0 && context->activeTasks == 0;
@@ -371,9 +390,12 @@ extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context)
     // so context teardown cannot race this poll. In the normal case there is
     // no debugger hook or pause request: avoid registry registration,
     // thread-id map traffic, and mutex operations entirely.
+    const uint32_t generatedState =
+        context->generatedState.load(std::memory_order_acquire);
+    if (context->config.timeout_ns == 0 && generatedState == 0)
+        return 1;
     if (!swan_runtime_check(context)) return 0;
-    if (!context->pauseRequested.load(std::memory_order_acquire) &&
-        !context->debuggerHookInstalled.load(std::memory_order_acquire))
+    if ((generatedState & GeneratedInteractiveMask) == 0)
         return 1;
 
     // Preserve full pause/debugger semantics when either feature is active.
@@ -392,9 +414,12 @@ extern "C" int32_t swan_runtime_generated_safepoint_at(
     // lifetime. Update source coordinates only when interactive tracking is
     // active; ordinary execution avoids the frame mutex entirely.
     if (currentRuntimeContext == context && currentRuntimeGeneration != 0) {
+        const uint32_t generatedState =
+            context->generatedState.load(std::memory_order_acquire);
+        if (context->config.timeout_ns == 0 && generatedState == 0)
+            return 1;
         if (!swan_runtime_check(context)) return 0;
-        if (!context->pauseRequested.load(std::memory_order_acquire) &&
-            !context->debuggerHookInstalled.load(std::memory_order_acquire))
+        if ((generatedState & GeneratedInteractiveMask) == 0)
             return 1;
         if (!swan_runtime_update_frame_location(context, fileName, line, column))
             return 0;
@@ -563,6 +588,7 @@ extern "C" void swan_runtime_request_pause(SwanRuntimeContext* context) {
     std::lock_guard<std::mutex> lock(context->mutex);
     context->paused = true;
     context->pauseRequested.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedPauseRequested, true);
 }
 
 extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
@@ -582,6 +608,7 @@ extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
     context->debugHook = hook;
     context->debugUserData = userData;
     context->debuggerHookInstalled.store(hook != nullptr, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedDebuggerInstalled, hook != nullptr);
 }
 
 extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
@@ -818,6 +845,7 @@ extern "C" void swan_runtime_clear_error(SwanRuntimeContext* context) {
     std::lock_guard<std::mutex> lock(context->mutex);
     context->error = {};
     context->failed.store(false, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedFailed, false);
 }
 
 extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes) {
