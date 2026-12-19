@@ -57,7 +57,8 @@ void requeueCallback(void*) {
     if (requeueCount == 1) assert(swan_runtime_enqueue(requeueContext, requeueCallback, nullptr));
 }
 uint64_t fakeTime = 100;
-uint64_t clock(void*) { return fakeTime; }
+std::atomic<uint64_t> clockCalls{0};
+uint64_t clock(void*) { clockCalls.fetch_add(1); return fakeTime; }
 uint64_t loggedRun = 0, loggedTrace = 0, loggedSpan = 0;
 uint32_t loggedLine = 0, loggedColumn = 0;
 std::string loggedFile;
@@ -763,6 +764,21 @@ int main() {
     assert(cleanupOrder.size() == 2);
     assert(cleanupOrder[0] == 2 && cleanupOrder[1] == 1);
     assert(cleanupThrows == 1);
+
+    // Generated safepoints in an unlimited run must not call the host clock.
+    // The generated fast path is entered only while a generated task is active.
+    SwanRuntimeConfig noTimeoutConfig{};
+    noTimeoutConfig.clock = clock;
+    SwanRuntimeContext* noTimeout = swan_runtime_create(&noTimeoutConfig);
+    assert(noTimeout);
+    assert(swan_runtime_set_current(noTimeout) == nullptr);
+    assert(swan_runtime_generated_enter(noTimeout, "clock-test", nullptr, 1, 1));
+    clockCalls.store(0);
+    assert(swan_runtime_generated_safepoint(noTimeout));
+    assert(clockCalls.load() == 0);
+    swan_runtime_generated_leave(noTimeout);
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(noTimeout);
 
     // Unlimited execution metrics saturate rather than wrapping on overflow.
     SwanRuntimeContext* unbounded = swan_runtime_create(nullptr);
