@@ -1712,17 +1712,15 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else vals[i.result]=v;
     }
    }
-   // Publish the completed block's instruction count. This keeps the local
-   // counter bounded to one block and checks asynchronous cancellation before
-   // taking either branch or returning.
-   flushPendingSteps(b, true);
+   // Keep pending instruction counts across ordinary branch edges so
+   // short loop bodies can share one runtime safepoint batch.
    const auto& t=bb.terminator;
    switch(t.kind){
    case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
    case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
    case ir::Terminator::Kind::Return: {
-    // A nested call can fail on its final instruction. Poll once more before
-    // returning so the caller cannot accidentally publish a success value.
+    // Publish remaining instruction metrics before the final status check.
+    flushPendingSteps(b, true);
     auto* returnGuard = b.CreateCall(
      runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.return.guard");
     auto* returnAccepted = b.CreateICmpNE(
