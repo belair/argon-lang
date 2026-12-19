@@ -904,7 +904,22 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
                                     "stack.array.element.address");
   };
 
+  auto commitPendingInstructionCount = [&](llvm::IRBuilder<>& builder,
+                                            std::uint64_t instructionCount) {
+   if (instructionCount == 0) return;
+   auto* pendingBefore = builder.CreateLoad(
+    i64Type, pendingSteps, "swan.pending.steps.segment.before");
+   auto* pendingIncrement = builder.CreateSelect(
+    runtimeStepChecksEnabled,
+    llvm::ConstantInt::get(i64Type, 0),
+    llvm::ConstantInt::get(i64Type, instructionCount),
+    "swan.pending.steps.segment.increment");
+   builder.CreateStore(
+    builder.CreateAdd(pendingBefore, pendingIncrement), pendingSteps);
+  };
+
   for(const auto& bb:f.blocks){if(!blocks.count(bb.id))continue;
+   std::uint64_t pendingInstructionCount = 0;
    checkedArrayAddresses.clear();
    heapArrayLayouts.clear();
    checkedStackArrayIndices.clear();
@@ -963,10 +978,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
-    if (instructionIndex != 0 && instructionIndex % 4096 == 0)
+    if (instructionIndex != 0 && instructionIndex % 4096 == 0) {
+     commitPendingInstructionCount(b, pendingInstructionCount);
+     pendingInstructionCount = 0;
      emitGeneratedPoll(
       bb.name + ".batch." + std::to_string(instructionIndex),
       i.location, false, false);
+    }
 
     // Keep precise locations for debugger/pause snapshots and operations
     // that can enter runtime code. Pure arithmetic and local loads/stores do
@@ -980,6 +998,20 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      i.opcode == ir::Opcode::GetIndex || i.opcode == ir::Opcode::SetIndex ||
      i.opcode == ir::Opcode::IteratorBegin || i.opcode == ir::Opcode::IteratorHasNext ||
      i.opcode == ir::Opcode::IteratorNext;
+    const ir::Type firstOperandType = i.operands.empty()
+     ? ir::Type{} : sourceValueType(f, i.operands.front());
+    const bool binaryMayCallRuntime = i.opcode == ir::Opcode::Binary &&
+     (firstOperandType.kind == ir::TypeKind::String ||
+      firstOperandType.kind == ir::TypeKind::Enum);
+    const bool operationMayCallRuntime =
+     operationNeedsSourceLocation || binaryMayCallRuntime;
+    // Commit completed pure instructions before a runtime operation can fail.
+    // The common arithmetic path now updates the counter once per segment,
+    // rather than loading/storing it for every IR instruction.
+    if (operationMayCallRuntime) {
+     commitPendingInstructionCount(b, pendingInstructionCount);
+     pendingInstructionCount = 0;
+    }
     auto emitSourceLocationUpdate = [&] {
      llvm::Value* sourceFile = f.sourceFile.empty()
       ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
@@ -1000,15 +1032,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      emitSourceLocationUpdate();
     }
 
-    auto* pendingBefore = b.CreateLoad(
-     i64Type, pendingSteps, "swan.pending.steps.before");
-    auto* pendingIncrement = b.CreateSelect(
-     runtimeStepChecksEnabled,
-     llvm::ConstantInt::get(i64Type, 0),
-     llvm::ConstantInt::get(i64Type, 1),
-     "swan.pending.steps.increment");
-    b.CreateStore(b.CreateAdd(pendingBefore, pendingIncrement), pendingSteps);
-
     auto* stepCheckBlock = llvm::BasicBlock::Create(
      c, bb.name + ".runtime.step.check." + std::to_string(instructionIndex), fi);
     auto* instructionBlock = llvm::BasicBlock::Create(
@@ -1028,8 +1051,14 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      stepResult, llvm::ConstantInt::get(i32RuntimeType, 0));
     b.CreateCondBr(stepSucceeded, instructionBlock, runtimeFailureBlock);
     b.SetInsertPoint(instructionBlock);
-    if (i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall)
+    if (i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall) {
+     commitPendingInstructionCount(b, 1);
      flushPendingSteps(b, true);
+    } else if (operationMayCallRuntime) {
+     commitPendingInstructionCount(b, 1);
+    } else {
+     ++pendingInstructionCount;
+    }
     auto op=[&](std::size_t n)->llvm::Value*{if(n>=i.operands.size()||!vals.count(i.operands[n]))return nullptr;return vals[i.operands[n]];};
     llvm::Value* v=nullptr;
     switch(i.opcode){
@@ -1831,8 +1860,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else vals[i.result]=v;
     }
    }
-   // Keep pending instruction counts across ordinary branch edges so
-   // short loop bodies can share one runtime safepoint batch.
+   // Carry the completed block's instruction count across ordinary
+   // branch edges. Loop headers and backedges poll the shared batch counter.
+   commitPendingInstructionCount(b, pendingInstructionCount);
+   pendingInstructionCount = 0;
    const auto& t=bb.terminator;
    if (sourceBackedgeLatches.count(bb.id) && !bb.instructions.empty()) {
     const SourceLocation backedgeLocation = bb.instructions.back().location;
