@@ -478,11 +478,11 @@ extern "C" int32_t swan_runtime_generated_record_steps(
     // Exact-budget, timed, and interactive configurations account for
     // every instruction through swan_runtime_consume_steps. Only the truly
     // unbounded fast path publishes generated batches to the metrics counter.
-    const uint32_t state =
+    const uint32_t accountingState =
         context->generatedState.load(std::memory_order_acquire);
     if (steps != 0 && context->config.max_steps == 0 &&
         context->config.timeout_ns == 0 &&
-        (state & GeneratedInteractiveMask) == 0) {
+        (accountingState & GeneratedInteractiveMask) == 0) {
         uint64_t current = context->steps.load(std::memory_order_relaxed);
         for (;;) {
             const uint64_t next =
@@ -496,6 +496,10 @@ extern "C" int32_t swan_runtime_generated_record_steps(
         }
     }
 
+    // Re-read after accounting so cancellation/failure arriving during the
+    // batch flush is not hidden by the earlier metrics-mode snapshot.
+    const uint32_t state =
+        context->generatedState.load(std::memory_order_acquire);
     // Batched accounting replaces per-instruction cancellation checks only
     // for unlimited runs. Poll at each block flush so cancellation during a
     // straight-line block is still observed before control leaves that block.
