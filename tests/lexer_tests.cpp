@@ -227,13 +227,13 @@ static void testCompleteOperationalOperatorTokens() {
     }
     if (actual != expected) {
         std::cerr << "operator token mismatch: expected " << expected.size()
-                  << " tokens, got " << actual.size() << '\\n';
+                  << " tokens, got " << actual.size() << '\n';
         for (std::size_t index = 0; index < actual.size(); ++index)
             std::cerr << "  actual[" << index << "] = "
-                      << swanc::tokenKindName(actual[index]) << '\\n';
+                      << swanc::tokenKindName(actual[index]) << '\n';
         for (std::size_t index = 0; index < expected.size(); ++index)
             std::cerr << "  expected[" << index << "] = "
-                      << swanc::tokenKindName(expected[index]) << '\\n';
+                      << swanc::tokenKindName(expected[index]) << '\n';
     }
     CHECK(actual == expected);
 }
