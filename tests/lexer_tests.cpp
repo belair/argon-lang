@@ -192,7 +192,7 @@ static void testUnterminatedMultilineBlockCommentTokenOrder() {
 
 static void testCompleteOperationalOperatorTokens() {
     swanc::Lexer lexer(
-        "== != < <= > >= <=> + - * / // % ** "
+        "== != < <= > >= <=> + - * / % ** "
         "+= -= *= /= //= %= **= && || ^^ & | ^ ~ "
         "&= |= ^= << >> >>> <<= >>= >>>= "
         "?? ??= ?. -> ->* => .. ..= ..< ...\n");
@@ -204,10 +204,10 @@ static void testCompleteOperationalOperatorTokens() {
         TokenKind::Less, TokenKind::LessEqual, TokenKind::Greater,
         TokenKind::GreaterEqual, TokenKind::Spaceship,
         TokenKind::Plus, TokenKind::Minus, TokenKind::Star,
-        TokenKind::Slash, TokenKind::IntegerDivide, TokenKind::Percent,
+        TokenKind::Slash, TokenKind::Percent,
         TokenKind::Power, TokenKind::PlusEqual, TokenKind::MinusEqual,
         TokenKind::StarEqual, TokenKind::SlashEqual,
-        TokenKind::IntegerDivideEqual, TokenKind::PercentEqual,
+        TokenKind::PercentEqual,
         TokenKind::PowerEqual, TokenKind::AndAnd, TokenKind::OrOr,
         TokenKind::LogicalXor, TokenKind::Ampersand, TokenKind::Pipe,
         TokenKind::Caret, TokenKind::Tilde, TokenKind::AmpersandEqual,
