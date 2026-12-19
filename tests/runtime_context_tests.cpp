@@ -80,6 +80,12 @@ void destroyFromDebugHook(void*, const SwanRuntimeFrame*) {
 }
 
 int main() {
+    // Context-free generated code still has a valid immutable zero poll word.
+    auto* emptyPollWord = static_cast<const std::atomic<uint32_t>*>(
+        swan_runtime_generated_state_pointer(nullptr));
+    assert(emptyPollWord);
+    assert(emptyPollWord->load(std::memory_order_acquire) == 0);
+
     // Generated code remains runnable without an embedding runtime context.
     assert(swan_runtime_generated_update_frame_location(nullptr, nullptr, 1, 1));
 
