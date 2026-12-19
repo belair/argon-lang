@@ -470,11 +470,17 @@ extern "C" int32_t swan_runtime_generated_record_steps(
     SwanRuntimeContext* context, uint64_t steps) {
     if (!context) return 1;
     if (steps != 0) {
-        const uint64_t previous =
-            context->steps.fetch_add(steps, std::memory_order_relaxed);
-        if (steps > std::numeric_limits<uint64_t>::max() - previous)
-            context->steps.store(std::numeric_limits<uint64_t>::max(),
-                                 std::memory_order_relaxed);
+        uint64_t current = context->steps.load(std::memory_order_relaxed);
+        for (;;) {
+            const uint64_t next =
+                steps > std::numeric_limits<uint64_t>::max() - current
+                    ? std::numeric_limits<uint64_t>::max()
+                    : current + steps;
+            if (context->steps.compare_exchange_weak(
+                    current, next, std::memory_order_relaxed,
+                    std::memory_order_relaxed))
+                break;
+        }
     }
 
     // Batched accounting replaces per-instruction cancellation checks only
