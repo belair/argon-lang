@@ -544,7 +544,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   // Runtime failures can leave a block before its normal terminator. Flush
   // the instructions already executed in that block before unwinding frames.
   llvm::IRBuilder<> failureFlushBuilder(runtimeFailureBlock, runtimeFailureBlock->begin());
-  flushPendingSteps(failureFlushBuilder, false);
+  auto* failedPendingSteps = failureFlushBuilder.CreateLoad(
+   i64Type, pendingSteps, "swan.pending.steps.failure");
+  failureFlushBuilder.CreateCall(runtimeGeneratedRecordStepsFunction,
+                                  {runtimeContext, failedPendingSteps});
+  failureFlushBuilder.CreateStore(
+   llvm::ConstantInt::get(i64Type, 0), pendingSteps);
 
   // Prove a narrow but valuable stack-allocation case: primitive arrays whose
   // only uses are indexing and local-variable loads/stores. Any return, call,
