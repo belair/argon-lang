@@ -466,12 +466,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    "swan.runtime.step.checks.enabled");
   auto* runtimeStepChecksEnabled = b.CreateICmpNE(
    runtimeStepChecksResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-  auto* runtimeSourceTrackingResult = b.CreateCall(
-   runtimeGeneratedSourceTrackingEnabledFunction, {runtimeContext},
-   "swan.runtime.source.tracking.enabled");
-  auto* runtimeSourceTrackingEnabled = b.CreateICmpNE(
-   runtimeSourceTrackingResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-
   SourceLocation runtimeFrameLocation{};
   for (const auto& sourceBlock : f.blocks) {
    if (!sourceBlock.instructions.empty()) {
@@ -833,8 +827,13 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     if (operationNeedsSourceLocation) {
      emitSourceLocationUpdate();
     } else if (instructionIndex == 0) {
-     // Source locations are refreshed at every block only while interactive
-     // source tracking is enabled. Runtime calls still get exact locations.
+     // Re-read this flag at each block so a debugger attached while the
+     // function is running starts receiving fresh source locations.
+     auto* runtimeSourceTrackingResult = b.CreateCall(
+      runtimeGeneratedSourceTrackingEnabledFunction, {runtimeContext},
+      "swan.runtime.source.tracking.enabled");
+     auto* runtimeSourceTrackingEnabled = b.CreateICmpNE(
+      runtimeSourceTrackingResult, llvm::ConstantInt::get(i32RuntimeType, 0));
      auto* locationUpdateBlock = llvm::BasicBlock::Create(
       c, bb.name + ".runtime.location.poll", fi);
      auto* locationContinueBlock = llvm::BasicBlock::Create(
