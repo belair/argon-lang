@@ -23,7 +23,7 @@
 #include <llvm/Config/llvm-config.h>
 #include <optional>
 #include <llvm/Passes/PassBuilder.h>
-#include <llvm/Transforms/Scalar/LoopUnswitch.h>
+#include <llvm/Transforms/Scalar/SimpleLoopUnswitch.h>
 #include <llvm/Support/raw_ostream.h>
 
 namespace swanc::llvm_backend {
@@ -193,7 +193,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
     // unroll and simplify the fast loop.
     llvm::FunctionPassManager unswitchPipeline;
     unswitchPipeline.addPass(
-        llvm::createFunctionToLoopPassAdaptor(llvm::LoopUnswitchPass(true)));
+        llvm::createFunctionToLoopPassAdaptor(llvm::SimpleLoopUnswitchPass(true)));
     modulePipeline.addPass(
         llvm::createModuleToFunctionPassAdaptor(std::move(unswitchPipeline)));
     modulePipeline.addPass(passBuilder.buildPerModuleDefaultPipeline(level));
