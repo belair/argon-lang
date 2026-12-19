@@ -6,6 +6,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Verifier.h>
+#include <llvm/Support/ModRef.h>
 #include <llvm/Support/raw_ostream.h>
 #if __has_include(<llvm/TargetParser/Host.h>)
 #include <llvm/TargetParser/Host.h>
@@ -235,6 +236,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
   "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
+ runtimeGeneratedStepChecksEnabledFunction->setMemoryEffects(
+  llvm::MemoryEffects::readOnly());
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
