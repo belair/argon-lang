@@ -2,6 +2,10 @@
 #include "swanc/llvm/LLVMIR.hpp"
 
 #include <llvm/IR/Verifier.h>
+#include <llvm/IR/Instructions.h>
+#include <llvm/IR/PassManager.h>
+#include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Transforms/Scalar/SimplifyCFG.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Target/TargetMachine.h>
@@ -28,6 +32,70 @@
 namespace swanc::llvm_backend {
 
 namespace {
+class PruneFastBackedgePollsPass
+    : public llvm::PassInfoMixin<PruneFastBackedgePollsPass> {
+public:
+    llvm::PreservedAnalyses run(
+        llvm::Function& function,
+        llvm::FunctionAnalysisManager& analyses
+    ) {
+        if (function.isDeclaration()) return llvm::PreservedAnalyses::all();
+
+        auto& loopInfo = analyses.getResult<llvm::LoopAnalysis>(function);
+        llvm::SmallVector<llvm::Loop*, 8> worklist;
+        for (llvm::Loop* loop : loopInfo) worklist.push_back(loop);
+
+        bool changed = false;
+        while (!worklist.empty()) {
+            llvm::Loop* loop = worklist.pop_back_val();
+            for (llvm::Loop* child : loop->getSubLoops())
+                worklist.push_back(child);
+
+            llvm::BasicBlock* latch = loop->getLoopLatch();
+            if (!latch) continue;
+
+            llvm::SmallVector<llvm::BranchInst*, 8> polls;
+            for (llvm::BasicBlock* block : loop->blocks()) {
+                // Only inspect blocks owned by this loop, not nested loops.
+                if (loopInfo.getLoopFor(block) != loop) continue;
+                auto* branch = llvm::dyn_cast<llvm::BranchInst>(
+                    block->getTerminator());
+                if (branch && branch->isConditional() &&
+                    branch->getNumSuccessors() == 2 &&
+                    branch->getMetadata("swan.runtime.fast.backedge.poll"))
+                    polls.push_back(branch);
+            }
+            if (polls.size() < 2) continue;
+
+            // Loop unrolling duplicates the backedge poll in each unrolled
+            // copy. Keep the poll whose continuation reaches the real latch;
+            // the other copies are redundant and would reintroduce one poll
+            // branch per source iteration.
+            llvm::BranchInst* latchPoll = nullptr;
+            for (llvm::BranchInst* branch : polls) {
+                if (branch->getSuccessor(1) == latch) {
+                    latchPoll = branch;
+                    break;
+                }
+            }
+            if (!latchPoll) continue;
+
+            for (llvm::BranchInst* branch : polls) {
+                if (branch == latchPoll) continue;
+                llvm::BasicBlock* continueBlock = branch->getSuccessor(1);
+                auto* replacement = llvm::BranchInst::Create(
+                    continueBlock, branch);
+                replacement->setDebugLoc(branch->getDebugLoc());
+                branch->eraseFromParent();
+                changed = true;
+            }
+        }
+
+        return changed ? llvm::PreservedAnalyses::none()
+                       : llvm::PreservedAnalyses::all();
+    }
+};
+
 std::pair<std::string, std::string> detectedHostTarget() {
 #if LLVM_VERSION_MAJOR >= 20
     const auto hostFeatures = llvm::sys::getHostCPUFeatures();
@@ -185,6 +253,11 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
     }
 
     auto modulePipeline = passBuilder.buildPerModuleDefaultPipeline(level);
+    llvm::FunctionPassManager fastPollCleanup;
+    fastPollCleanup.addPass(PruneFastBackedgePollsPass());
+    fastPollCleanup.addPass(llvm::SimplifyCFGPass());
+    modulePipeline.addPass(
+        llvm::createModuleToFunctionPassAdaptor(std::move(fastPollCleanup)));
     modulePipeline.run(*result.module, moduleAnalysisManager);
 
     verificationMessage.clear();
