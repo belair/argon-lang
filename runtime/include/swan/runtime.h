@@ -160,6 +160,8 @@ int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
                                     uint32_t line, uint32_t column);
 void swan_runtime_generated_leave(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context);
+int32_t swan_runtime_generated_safepoint_at(SwanRuntimeContext* context,
+    const char* file_name, uint32_t line, uint32_t column);
 /* Generated code uses block-local step batches when no exact budget or timeout is active. */
 int32_t swan_runtime_generated_step_checks_enabled(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_source_tracking_enabled(SwanRuntimeContext* context);
