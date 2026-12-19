@@ -76,6 +76,111 @@ bool isAssignmentOperator(K kind) {
     }
 }
 
+
+// Contract expressions are lowered to ordinary control-flow before HIR lowering.
+// This keeps contract enforcement on the same optimized/code-generated path as
+// user-written conditionals rather than adding a parallel backend mechanism.
+std::unique_ptr<E> cloneExpression(const E& source) {
+    auto copy = std::make_unique<E>();
+    copy->kind = source.kind;
+    copy->location = source.location;
+    copy->value = source.value;
+    copy->isOptionalAccess = source.isOptionalAccess;
+    copy->typeArguments = source.typeArguments;
+    copy->parameters = source.parameters;
+    if (source.left) copy->left = cloneExpression(*source.left);
+    if (source.right) copy->right = cloneExpression(*source.right);
+    for (const auto& argument : source.arguments)
+        if (argument) copy->arguments.push_back(cloneExpression(*argument));
+    for (const auto& child : source.body) {
+        if (!child) continue;
+        auto statement = std::make_unique<S>();
+        statement->kind = child->kind;
+        statement->location = child->location;
+        statement->name = child->name;
+        statement->annotation = child->annotation;
+        statement->expression = child->expression
+            ? cloneExpression(*child->expression) : nullptr;
+        copy->body.push_back(std::move(statement));
+    }
+    return copy;
+}
+
+void replaceResultReference(E& expression) {
+    if (expression.kind == E::Kind::Identifier && expression.value == "result")
+        return;
+    if (expression.left) replaceResultReference(*expression.left);
+    if (expression.right) replaceResultReference(*expression.right);
+    for (auto& argument : expression.arguments)
+        if (argument) replaceResultReference(*argument);
+}
+
+std::unique_ptr<S> contractFailureGuard(const E& condition) {
+    auto guard = std::make_unique<S>();
+    guard->kind = S::Kind::If;
+    guard->location = condition.location;
+    auto negated = std::make_unique<E>();
+    negated->kind = E::Kind::Unary;
+    negated->location = condition.location;
+    negated->value = "!";
+    negated->right = cloneExpression(condition);
+    guard->condition = std::move(negated);
+
+    auto failure = std::make_unique<S>();
+    failure->kind = S::Kind::Expression;
+    failure->location = condition.location;
+    auto call = std::make_unique<E>();
+    call->kind = E::Kind::Call;
+    call->location = condition.location;
+    call->left = std::make_unique<E>();
+    call->left->kind = E::Kind::Identifier;
+    call->left->location = condition.location;
+    call->left->value = "abort";
+    failure->expression = std::move(call);
+    guard->body.push_back(std::move(failure));
+    return guard;
+}
+
+void lowerPostconditions(std::vector<std::unique_ptr<S>>& statements,
+                         const std::vector<std::unique_ptr<E>>& conditions,
+                         const std::string& returnType) {
+    for (auto& statement : statements) {
+        if (!statement) continue;
+        if (statement->kind == S::Kind::Function) continue;
+        if (statement->kind == S::Kind::Return) {
+            auto wrapped = std::make_unique<S>();
+            wrapped->kind = S::Kind::Block;
+            wrapped->location = statement->location;
+            if (statement->expression) {
+                auto result = std::make_unique<S>();
+                result->kind = S::Kind::Variable;
+                result->location = statement->location;
+                result->name = "result";
+                result->annotation = returnType;
+                result->bindingKind = S::BindingKind::Let;
+                result->expression = std::move(statement->expression);
+                wrapped->body.push_back(std::move(result));
+            }
+            for (const auto& condition : conditions)
+                if (condition) wrapped->body.push_back(contractFailureGuard(*condition));
+            auto returned = std::make_unique<S>();
+            returned->kind = S::Kind::Return;
+            returned->location = statement->location;
+            if (statement->expression) {
+                returned->expression = std::make_unique<E>();
+                returned->expression->kind = E::Kind::Identifier;
+                returned->expression->location = statement->location;
+                returned->expression->value = "result";
+            }
+            wrapped->body.push_back(std::move(returned));
+            statement = std::move(wrapped);
+            continue;
+        }
+        lowerPostconditions(statement->body, conditions, returnType);
+        lowerPostconditions(statement->alternative, conditions, returnType);
+    }
+}
+
 } // namespace
 
 Parser::Parser(std::vector<T> tokens)
@@ -762,6 +867,7 @@ std::unique_ptr<S> Parser::whileStatement() {
     node->location = previous().location;
     node->condition = expression();
     node->body = block();
+    if (match(K::KwThen)) node->alternative = block();
     return node;
 }
 
@@ -770,6 +876,7 @@ std::unique_ptr<S> Parser::loopStatement() {
     node->kind = S::Kind::Loop;
     node->location = previous().location;
     node->body = block();
+    if (match(K::KwThen)) node->alternative = block();
     return node;
 }
 
@@ -807,6 +914,7 @@ std::unique_ptr<S> Parser::forStatement() {
     }
 
     node->body = block();
+    if (match(K::KwThen)) node->alternative = block();
     return node;
 }
 
@@ -932,6 +1040,46 @@ std::unique_ptr<S> Parser::functionDeclaration(bool isExtern, bool isOperator) {
 
     if (!isExtern && aggregateMode_ != 3) {
         node->body = block();
+        std::vector<std::unique_ptr<E>> requiresConditions;
+        std::vector<std::unique_ptr<E>> ensuresConditions;
+        bool sawEnsures = false;
+        std::size_t clauseCount = 0;
+        while (clauseCount < node->body.size() && node->body[clauseCount] &&
+               (node->body[clauseCount]->kind == S::Kind::Requires ||
+                node->body[clauseCount]->kind == S::Kind::Ensures)) {
+            auto clause = std::move(node->body[clauseCount]);
+            if (clause->kind == S::Kind::Requires) {
+                if (sawEnsures)
+                    report("'requires' clauses must appear before 'ensures' clauses");
+                if (clause->condition)
+                    requiresConditions.push_back(std::move(clause->condition));
+            } else {
+                sawEnsures = true;
+                if (clause->condition)
+                    ensuresConditions.push_back(std::move(clause->condition));
+            }
+            ++clauseCount;
+        }
+        node->body.erase(node->body.begin(),
+                         node->body.begin() + static_cast<std::ptrdiff_t>(clauseCount));
+
+        std::vector<std::unique_ptr<S>> loweredRequires;
+        loweredRequires.reserve(requiresConditions.size());
+        for (const auto& condition : requiresConditions)
+            if (condition) loweredRequires.push_back(contractFailureGuard(*condition));
+        loweredRequires.insert(loweredRequires.end(),
+            std::make_move_iterator(node->body.begin()),
+            std::make_move_iterator(node->body.end()));
+        node->body = std::move(loweredRequires);
+
+        if (!ensuresConditions.empty()) {
+            lowerPostconditions(node->body, ensuresConditions, node->annotation);
+            if (node->annotation.empty() || node->annotation == "void" ||
+                node->annotation == "Void") {
+                for (const auto& condition : ensuresConditions)
+                    if (condition) node->body.push_back(contractFailureGuard(*condition));
+            }
+        }
     }
 
     return node;
@@ -1068,6 +1216,17 @@ std::vector<std::unique_ptr<S>> Parser::block() {
 }
 
 std::unique_ptr<S> Parser::statement() {
+    if (match(K::KwThen)) return statement();
+
+    if (match(K::KwRequires) || match(K::KwEnsures)) {
+        auto clause = std::make_unique<S>();
+        clause->kind = previous().kind == K::KwRequires
+            ? S::Kind::Requires : S::Kind::Ensures;
+        clause->location = previous().location;
+        clause->condition = expression();
+        return clause;
+    }
+
     if (aggregateMode_ == 1 && check(K::Identifier)) {
         auto node = std::make_unique<S>();
         node->kind = S::Kind::Field;
