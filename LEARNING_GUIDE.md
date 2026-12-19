@@ -332,16 +332,18 @@ belong at the start of the function body, before ordinary statements.
 
 ### Operators
 
-The lexer and expression parser recognize the following operator families:
+The lexer tokenizes the following operator families. The expression parser consumes
+expression operators; arrows and range markers are also used by declaration and
+control-flow grammar:
 
 | Family | Operators |
 |---|---|
 | Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `&=`, `|=`, `^=`, `<<=`, `>>=`, `>>>=`, `??=` |
-| Arithmetic | `+`, `-`, `*`, `/`, `%`, `**` |
+| Arithmetic | `+`, `-`, `*`, `/`, `%`, `**`, `++`, `--` |
 | Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=`, `<=>` |
 | Logical | `!`, `not`, `&&`, `and`, `||`, `or`, `^^` |
 | Bitwise and shifts | `~`, `&`, `|`, `^`, `<<`, `>>`, `>>>` |
-| Null-coalescing and optional access | `??`, `??=`, `?.` |
+| Null-coalescing and optional access | `??`, `??=`, `?.`, `?[` |
 | Ranges and structural operators | `..`, `..=`, `..<`, `...`, `->`, `->*`, `=>` |
 
 The lexer uses longest-match recognition for overlapping spellings such as
