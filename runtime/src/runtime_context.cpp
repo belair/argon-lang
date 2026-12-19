@@ -395,7 +395,11 @@ extern "C" int32_t swan_runtime_generated_safepoint_at(
             return 1;
         if (!swan_runtime_update_frame_location(context, fileName, line, column))
             return 0;
-        return swan_runtime_safepoint(context);
+        if (!swan_runtime_safepoint(context)) return 0;
+        // 2 means execution may continue and interactive source tracking is
+        // active. Generated LLVM code reuses this result instead of making a
+        // second C ABI call to query the same two flags.
+        return 2;
     }
 
     // Preserve the public lifetime-registration path for direct/unbound calls.
