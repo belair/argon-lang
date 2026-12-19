@@ -51,7 +51,7 @@ jobs:
             awk -v a="$start" -v b="$finish" 'BEGIN { printf "%.6f\n", (b-a)/1000000000 }' > "build/nested-loop-results/$key.compile_seconds"
           }
           measure_compile swan ./build/swanc -O3 benchmarks/nested_loop_1b.swan -o build/nested_loop_swan
-          measure_compile rust rustc --edition=2021 -C opt-level=3 -C codegen-units=1 benchmarks/nested_loop_1b.rs -o build/nested_loop_rust
+          measure_compile rust rustc --edition=2021 -C opt-level=3 -C codegen-units=1 -C target-cpu=native benchmarks/nested_loop_1b.rs -o build/nested_loop_rust
 
       - name: Run identical 1B workloads and sample RSS
         shell: bash
