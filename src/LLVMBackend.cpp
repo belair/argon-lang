@@ -67,13 +67,36 @@ public:
             }
             if (polls.size() < 2) continue;
 
+            auto blockContainsSafepoint = [](llvm::BasicBlock* block) {
+                for (llvm::Instruction& instruction : *block) {
+                    auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                    auto* callee = call ? call->getCalledFunction() : nullptr;
+                    if (callee &&
+                        callee->getName().contains(
+                            "swan_runtime_generated_safepoint_at"))
+                        return true;
+                }
+                return false;
+            };
+            auto continuationForPoll = [&](llvm::BranchInst* branch) {
+                llvm::BasicBlock* first = branch->getSuccessor(0);
+                llvm::BasicBlock* second = branch->getSuccessor(1);
+                const bool firstIsPoll = blockContainsSafepoint(first);
+                const bool secondIsPoll = blockContainsSafepoint(second);
+                if (firstIsPoll != secondIsPoll)
+                    return firstIsPoll ? second : first;
+                // The frontend emits poll as successor zero. Keep this
+                // fallback for LLVM versions that merge the poll block.
+                return second;
+            };
+
             // Loop unrolling duplicates the backedge poll in each unrolled
             // copy. Keep the poll whose continuation reaches the real latch;
             // the other copies are redundant and would reintroduce one poll
             // branch per source iteration.
             llvm::BranchInst* latchPoll = nullptr;
             for (llvm::BranchInst* branch : polls) {
-                if (branch->getSuccessor(1) == latch) {
+                if (continuationForPoll(branch) == latch) {
                     latchPoll = branch;
                     break;
                 }
@@ -82,7 +105,7 @@ public:
 
             for (llvm::BranchInst* branch : polls) {
                 if (branch == latchPoll) continue;
-                llvm::BasicBlock* continueBlock = branch->getSuccessor(1);
+                llvm::BasicBlock* continueBlock = continuationForPoll(branch);
                 auto* replacement = llvm::BranchInst::Create(
                     continueBlock, branch);
                 replacement->setDebugLoc(branch->getDebugLoc());
