@@ -49,7 +49,6 @@ thread_local uint64_t currentRuntimeGeneration = 0;
 // Nonzero only while this thread is inside compiler-generated task frames.
 // It lets generated safepoints skip registry lifetime registration safely.
 thread_local uint64_t generatedTaskDepth = 0;
-std::atomic<uint32_t> emptyGeneratedState{0};
 thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
 thread_local uint64_t generatedMainOwnedGeneration = 0;
 
@@ -383,21 +382,6 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
     uint32_t line, uint32_t column) {
     if (!context) return 1;
     return swan_runtime_update_frame_location(context, fileName, line, column);
-}
-
-static_assert(std::atomic<uint32_t>::is_always_lock_free,
-              "Generated runtime polling requires lock-free 32-bit atomics");
-static_assert(sizeof(std::atomic<uint32_t>) == sizeof(uint32_t),
-              "Generated runtime poll word must match uint32_t size");
-static_assert(alignof(std::atomic<uint32_t>) >= alignof(uint32_t),
-              "Generated runtime poll word must satisfy uint32_t alignment");
-
-extern "C" void* swan_runtime_generated_state_pointer(SwanRuntimeContext* context) {
-    // Generated code always performs an atomic load through this pointer. A
-    // shared immutable zero word keeps the no-context path safe without a
-    // branch in every generated basic block.
-    return context ? static_cast<void*>(&context->generatedState)
-                   : static_cast<void*>(&emptyGeneratedState);
 }
 
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
