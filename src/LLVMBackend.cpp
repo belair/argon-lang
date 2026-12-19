@@ -67,12 +67,6 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
         stage.diagnostics.emplace_back("LLVM module or context is missing");
         return stage;
     }
-    if (optimizationLevel > 3) {
-        stage.state = pipeline::StageState::Failed;
-        stage.diagnostics.emplace_back("LLVM optimization level must be between 0 and 3");
-        return stage;
-    }
-
     if (llvm::InitializeNativeTarget() ||
         llvm::InitializeNativeTargetAsmPrinter() ||
         llvm::InitializeNativeTargetAsmParser()) {
@@ -101,13 +95,26 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
     const auto hostTarget = targetTriple == llvm::sys::getDefaultTargetTriple()
         ? detectedHostTarget()
         : std::pair<std::string, std::string>{"generic", ""};
+#if LLVM_VERSION_MAJOR >= 18
+    const auto optimizationCodeGenLevel =
+        optimizationLevel == 0 ? llvm::CodeGenOptLevel::None :
+        optimizationLevel == 1 ? llvm::CodeGenOptLevel::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOptLevel::Aggressive :
+                                 llvm::CodeGenOptLevel::Default;
+#else
+    const auto optimizationCodeGenLevel =
+        optimizationLevel == 0 ? llvm::CodeGenOpt::None :
+        optimizationLevel == 1 ? llvm::CodeGenOpt::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOpt::Aggressive :
+                                 llvm::CodeGenOpt::Default;
+#endif
 #if LLVM_VERSION_MAJOR >= 21
     std::unique_ptr<llvm::TargetMachine> optimizationTarget(
         selectedTarget->createTargetMachine(
             llvm::Triple(targetTriple),
             hostTarget.first,
             hostTarget.second, targetOptions,
-            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Default, false
+            std::nullopt, std::nullopt, optimizationCodeGenLevel, false
         )
     );
 #elif LLVM_VERSION_MAJOR >= 18
@@ -116,7 +123,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions,
-            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Aggressive, false
+            std::nullopt, std::nullopt, optimizationCodeGenLevel, false
         )
     );
 #else
@@ -125,7 +132,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions, llvm::None,
-            llvm::None, llvm::CodeGenOpt::Default
+            llvm::None, optimizationCodeGenLevel
         )
     );
 #endif
