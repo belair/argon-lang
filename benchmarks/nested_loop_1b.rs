@@ -1,5 +1,9 @@
+use std::io::Read;
+
 fn main() {
-    let mut checksum: i64 = 1;
+    let mut seed = [0_u8; 1];
+    std::io::stdin().read_exact(&mut seed).expect("benchmark seed");
+    let mut checksum: i64 = seed[0] as i64;
     for i in 0_i64..1000 {
         for j in 0_i64..1000 {
             for k in 0_i64..1000 {
