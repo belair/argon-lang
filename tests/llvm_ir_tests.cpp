@@ -84,8 +84,22 @@ int main() {
     load.symbol = 77;
     helperEntry.instructions.push_back(load);
 
+    ir::Instruction bitwiseMask;
+    bitwiseMask.opcode = ir::Opcode::Constant;
+    bitwiseMask.result = 7;
+    bitwiseMask.type = {ir::TypeKind::Int, "i64"};
+    bitwiseMask.text = "3";
+    helperEntry.instructions.push_back(bitwiseMask);
+    ir::Instruction bitwiseAnd;
+    bitwiseAnd.opcode = ir::Opcode::Binary;
+    bitwiseAnd.result = 8;
+    bitwiseAnd.type = {ir::TypeKind::Int, "i64"};
+    bitwiseAnd.operands = {6, 7};
+    bitwiseAnd.text = "&";
+    helperEntry.instructions.push_back(bitwiseAnd);
+
     helperEntry.terminator.kind = ir::Terminator::Kind::Return;
-    helperEntry.terminator.value = 6;
+    helperEntry.terminator.value = 8;
     helper.blocks.push_back(helperEntry);
     source.functions.push_back(helper);
     source.exports.push_back("helper");
@@ -197,11 +211,20 @@ int main() {
     assert(generated.module->getFunction("enum_round_trip")->getReturnType()->isIntegerTy(32));
     assert(generated.module->getFunction("point_x"));
     assert(generated.module->getFunction("point_x")->getEntryBlock().size() >= 4);
+    bool sawBitwiseAnd = false;
+    for (const auto& block : *generated.module->getFunction("helper")) {
+        for (const auto& instruction : block) {
+            const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+            sawBitwiseAnd |= binary && binary->getOpcode() == llvm::Instruction::And;
+        }
+    }
+    assert(sawBitwiseAnd);
 
     auto* loweredCalculate = generated.module->getFunction("calculate");
     bool sawGeneratedEnter = false;
     bool sawGeneratedLeave = false;
     bool sawGeneratedSafepoint = false;
+    bool sawGeneratedSafepointAt = false;
     bool sawGeneratedStepCharge = false;
     for (const auto& block : *loweredCalculate) {
         for (const auto& instruction : block) {
@@ -211,11 +234,12 @@ int main() {
             sawGeneratedEnter |= name == "swan_runtime_generated_enter";
             sawGeneratedLeave |= name == "swan_runtime_generated_leave";
             sawGeneratedSafepoint |= name == "swan_runtime_generated_safepoint";
+            sawGeneratedSafepointAt |= name == "swan_runtime_generated_safepoint_at";
             sawGeneratedStepCharge |= name == "swan_runtime_generated_consume_steps";
         }
     }
     assert(sawGeneratedEnter && sawGeneratedLeave);
-    assert(sawGeneratedSafepoint && sawGeneratedStepCharge);
+    assert(sawGeneratedSafepoint && sawGeneratedSafepointAt && sawGeneratedStepCharge);
 
     ir::Module entryModule;
     entryModule.imports.push_back("swanui");
@@ -1274,5 +1298,40 @@ int main() {
         }
     }
     assert(sawFloatAdd);
+
+    // Raw pointer slots must not trigger managed-object releases. CMM owns
+    // managed-value cleanup; LLVM pointer representation alone proves nothing.
+    ir::Module rawPointerStore;
+    semantic::SymbolInfo rawPointerSymbol;
+    rawPointerSymbol.id = 90;
+    rawPointerSymbol.kind = semantic::SymbolKind::Variable;
+    rawPointerSymbol.name = "raw";
+    rawPointerSymbol.declaredType = "ptr";
+    rawPointerStore.symbols.push_back(rawPointerSymbol);
+    ir::Function rawPointerFunction;
+    rawPointerFunction.name = "store_raw_pointer";
+    rawPointerFunction.returnType = {ir::TypeKind::Void, "void"};
+    rawPointerFunction.parameters.push_back(
+        {91, ir::InvalidSymbol, "value", {ir::TypeKind::Pointer, "ptr"}});
+    ir::BasicBlock rawPointerEntry;
+    rawPointerEntry.id = 1;
+    rawPointerEntry.name = "entry";
+    ir::Instruction rawPointerSlot;
+    rawPointerSlot.opcode = ir::Opcode::Allocate;
+    rawPointerSlot.result = 92;
+    rawPointerSlot.type = {ir::TypeKind::Pointer, "ptr"};
+    rawPointerSlot.text = "raw";
+    rawPointerSlot.symbol = 90;
+    rawPointerEntry.instructions.push_back(rawPointerSlot);
+    ir::Instruction rawPointerWrite;
+    rawPointerWrite.opcode = ir::Opcode::Store;
+    rawPointerWrite.operands = {92, 91};
+    rawPointerEntry.instructions.push_back(rawPointerWrite);
+    rawPointerEntry.terminator.kind = ir::Terminator::Kind::Return;
+    rawPointerFunction.blocks.push_back(rawPointerEntry);
+    rawPointerStore.functions.push_back(rawPointerFunction);
+    const auto rawPointerLLVM = llvm_backend::IRGenerator{}.generate(rawPointerStore);
+    assert(rawPointerLLVM.ok());
+    assert(rawPointerLLVM.module->getFunction("__swan_release") == nullptr);
     return 0;
 }

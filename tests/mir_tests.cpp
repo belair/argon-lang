@@ -50,6 +50,34 @@ int main() {
         assert(plan.diagnostics.empty());
     }
 
+    // Raw pointers are not managed heap objects. CMM must not emit
+    // retain/release operations for copies of them; managed strings remain owned.
+    {
+        mir::Module module;
+        mir::Function function;
+        function.name = "raw_pointer_ownership";
+        mir::LocalDecl rawPointer;
+        rawPointer.id = 1;
+        rawPointer.name = "raw";
+        rawPointer.type = {ir::TypeKind::Pointer, "ptr"};
+        rawPointer.originOpcode = ir::Opcode::Load;
+        mir::LocalDecl managedString;
+        managedString.id = 2;
+        managedString.name = "managed";
+        managedString.type = {ir::TypeKind::String, "String"};
+        managedString.originOpcode = ir::Opcode::Load;
+        function.locals = {rawPointer, managedString};
+        module.functions.push_back(function);
+
+        cmm::AnalysisResult analysis;
+        cmm::OwnershipAnalysis::run(module, analysis);
+        assert(analysis.ok());
+        assert(analysis.functions.size() == 1);
+        assert(analysis.functions.front().locals.size() == 2);
+        assert(analysis.functions.front().locals[0].ownership == cmm::OwnershipKind::Trivial);
+        assert(analysis.functions.front().locals[1].ownership == cmm::OwnershipKind::Owned);
+    }
+
     // MIR constants propagate through a diamond only when every reachable
     // predecessor establishes the same value.
     {

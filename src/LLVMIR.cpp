@@ -5,7 +5,9 @@
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/Transforms/Utils/Cloning.h>
 #include <llvm/IR/Verifier.h>
+#include <llvm/Support/ModRef.h>
 #include <llvm/Support/raw_ostream.h>
 #if __has_include(<llvm/TargetParser/Host.h>)
 #include <llvm/TargetParser/Host.h>
@@ -24,6 +26,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace swanc::llvm_backend {
 namespace {
@@ -70,11 +73,13 @@ llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm:
  bool boolean=x->getType()->isIntegerTy(1);
  const bool arithmetic=op=="+"||op=="-"||op=="*"||op=="/"||op=="//"||op=="%";
  const bool shift=op=="<<"||op==">>"||op==">>>";
+ const bool bitwise=op=="&"||op=="|"||op=="^";
  const bool logical=op=="&&"||op=="and"||op=="||"||op=="or"||op=="^^";
  const bool ordering=op=="<"||op=="<="||op==">"||op==">=";
  const bool equality=op=="=="||op=="!=";
  if((arithmetic&&!(f||integer))||
     (shift&&!integer)||
+    (bitwise&&!integer)||
     (logical&&!boolean)||
     (ordering&&!(f||integer))||
     (equality&&!(f||integer||boolean))){
@@ -89,6 +94,9 @@ llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm:
  if(op=="<<")return b.CreateShl(x,y);
  if(op==">>")return isUnsigned?b.CreateLShr(x,y):b.CreateAShr(x,y);
  if(op==">>>")return b.CreateLShr(x,y);
+ if(op=="&")return b.CreateAnd(x,y);
+ if(op=="|")return b.CreateOr(x,y);
+ if(op=="^")return b.CreateXor(x,y);
  if(op=="&&"||op=="and")return b.CreateAnd(x,y);
  if(op=="||"||op=="or")return b.CreateOr(x,y);
  if(op=="^^")return b.CreateXor(x,y);
@@ -219,15 +227,37 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   "swan_runtime_generated_leave", llvm::Type::getVoidTy(c), {bytePointerType}, {});
  auto* runtimeGeneratedSafepointFunction = runtimeFunction(
   "swan_runtime_generated_safepoint", i32RuntimeType, {bytePointerType}, {});
+ auto* runtimeGeneratedSafepointAtFunction = runtimeFunction(
+  "swan_runtime_generated_safepoint_at", i32RuntimeType,
+  {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType, i64Type}, {});
+ runtimeGeneratedSafepointAtFunction->addFnAttr(llvm::Attribute::Cold);
+ 
  auto* runtimeUpdateFrameLocationFunction = runtimeFunction(
   "swan_runtime_generated_update_frame_location", i32RuntimeType,
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
+ auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
+  "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
+ runtimeGeneratedStepChecksEnabledFunction->setMemoryEffects(
+  llvm::MemoryEffects::readOnly());
+ runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
+ auto* runtimeGeneratedCurrentStepChecksEnabledFunction = runtimeFunction(
+  "swan_runtime_generated_current_step_checks_enabled", i32RuntimeType, {}, {});
+ runtimeGeneratedCurrentStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
+ runtimeGeneratedCurrentStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
+ runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
+ auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
+  "swan_runtime_generated_record_steps", i32RuntimeType,
+  generatedStepParameters, {});
  auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
   "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
+ runtimeGeneratedConsumeStepsFunction->addFnAttr(llvm::Attribute::Cold);
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
-     !runtimeUpdateFrameLocationFunction || !runtimeGeneratedConsumeStepsFunction) {
+     !runtimeGeneratedSafepointAtFunction || !runtimeUpdateFrameLocationFunction ||
+     !runtimeGeneratedStepChecksEnabledFunction ||
+     !runtimeGeneratedCurrentStepChecksEnabledFunction ||
+     !runtimeGeneratedRecordStepsFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
   return r;
  }
@@ -418,7 +448,97 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   };
   VM vals;BM blocks;std::unordered_map<llvm::Value*,llvm::Type*> storageTypes;
   std::unordered_map<ir::ValueId,llvm::FunctionType*> callableTypes;
-  std::unordered_map<ir::SymbolId,llvm::FunctionType*> storageCallableTypes;for(const auto& block:f.blocks)blocks[block.id]=llvm::BasicBlock::Create(c,block.name,fi);
+  std::unordered_map<ir::SymbolId,llvm::FunctionType*> storageCallableTypes;
+  std::unordered_map<ir::BlockId, std::size_t> sourceBlockOrder;
+  std::unordered_map<ir::BlockId, std::vector<ir::BlockId>> sourcePredecessors;
+  for (std::size_t index = 0; index < f.blocks.size(); ++index)
+   sourceBlockOrder[f.blocks[index].id] = index;
+  std::vector<std::pair<ir::BlockId, ir::BlockId>> sourceBackedges;
+  for (const auto& sourceBlock : f.blocks) {
+   const auto& terminator = sourceBlock.terminator;
+   auto addSuccessor = [&](ir::BlockId target) {
+    auto targetOrder = sourceBlockOrder.find(target);
+    if (targetOrder == sourceBlockOrder.end()) return;
+    sourcePredecessors[target].push_back(sourceBlock.id);
+    if (targetOrder->second <= sourceBlockOrder[sourceBlock.id])
+     sourceBackedges.emplace_back(target, sourceBlock.id);
+   };
+   if (terminator.kind == ir::Terminator::Kind::Branch)
+    addSuccessor(terminator.first);
+   else if (terminator.kind == ir::Terminator::Kind::ConditionalBranch) {
+    addSuccessor(terminator.first);
+    addSuccessor(terminator.second);
+   }
+  }
+  std::unordered_set<ir::BlockId> innermostUnrollHeaders;
+  std::unordered_set<ir::BlockId> sourceLoopBlocks;
+  std::unordered_map<ir::BlockId, std::size_t> sourceLoopInstructionCounts;
+  std::unordered_set<ir::BlockId> sourceBackedgeLatches;
+  for (const auto& [header, latch] : sourceBackedges) {
+   sourceBackedgeLatches.insert(latch);
+   std::unordered_set<ir::BlockId> members{header, latch};
+   std::vector<ir::BlockId> worklist{latch};
+   while (!worklist.empty()) {
+    const ir::BlockId current = worklist.back();
+    worklist.pop_back();
+    for (const ir::BlockId predecessor : sourcePredecessors[current]) {
+     if (predecessor == header) continue;
+     auto order = sourceBlockOrder.find(predecessor);
+     if (order == sourceBlockOrder.end() ||
+         order->second < sourceBlockOrder[header])
+      continue;
+     if (members.insert(predecessor).second)
+      worklist.push_back(predecessor);
+    }
+   }
+   bool containsNestedLoop = false;
+   for (const auto& [nestedHeader, nestedLatch] : sourceBackedges) {
+    (void)nestedLatch;
+    if (nestedHeader != header && members.count(nestedHeader)) {
+     containsNestedLoop = true;
+     break;
+    }
+   }
+   std::size_t instructionCount = 0;
+   for (const ir::BlockId member : members)
+    instructionCount += f.blocks[sourceBlockOrder[member]].instructions.size();
+   for (const ir::BlockId member : members) {
+    sourceLoopBlocks.insert(member);
+    auto [found, inserted] =
+     sourceLoopInstructionCounts.emplace(member, instructionCount);
+    if (!inserted)
+     found->second = std::min(found->second, instructionCount);
+   }
+   if (!containsNestedLoop && members.size() <= 8 && instructionCount <= 64)
+    innermostUnrollHeaders.insert(header);
+  }
+
+  std::unordered_map<ir::BlockId, llvm::MDNode*> loopUnrollMetadata;
+  for (const ir::BlockId header : innermostUnrollHeaders) {
+   llvm::SmallVector<llvm::Metadata*, 3> loopOperands;
+   loopOperands.push_back(nullptr);
+   loopOperands.push_back(llvm::MDNode::get(c, {
+    llvm::MDString::get(c, "llvm.loop.unroll.enable")
+   }));
+   loopOperands.push_back(llvm::MDNode::get(c, {
+    llvm::MDString::get(c, "llvm.loop.unroll.count"),
+    llvm::ConstantAsMetadata::get(
+     // A moderate unroll factor amortizes loop-control and runtime-poll
+     // overhead while limiting code growth. The benchmark workflow guards
+     // against regressions in the large-loop workload.
+     llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 16))
+   }));
+   auto* loopId = llvm::MDNode::getDistinct(c, loopOperands);
+   loopId->replaceOperandWith(0, loopId);
+   loopUnrollMetadata.emplace(header, loopId);
+  }
+  auto attachLoopUnrollMetadata = [&](llvm::Instruction* terminator,
+                                      ir::BlockId target) {
+   auto found = loopUnrollMetadata.find(target);
+   if (found != loopUnrollMetadata.end())
+    terminator->setMetadata(llvm::LLVMContext::MD_loop, found->second);
+  };
+  for(const auto& block:f.blocks)blocks[block.id]=llvm::BasicBlock::Create(c,block.name,fi);
   auto a=fi->arg_begin();for(const auto& p:f.parameters){if(a==fi->arg_end())break;if(p.value)vals[p.value]=&*a;++a;}
   llvm::IRBuilder<> b(c);
   auto* sourceEntryBlock = blocks[f.blocks.front().id];
@@ -451,6 +571,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    runtimeContext = b.CreateCall(runtimeCurrentFunction, {},
                                  "swan.runtime.context");
   }
+  auto* runtimeStepChecksResult = b.CreateCall(
+   runtimeGeneratedStepChecksEnabledFunction, {runtimeContext},
+   "swan.runtime.step.checks.enabled");
+  auto* runtimeStepChecksEnabled = b.CreateICmpNE(
+   runtimeStepChecksResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+  
   SourceLocation runtimeFrameLocation{};
   for (const auto& sourceBlock : f.blocks) {
    if (!sourceBlock.instructions.empty()) {
@@ -499,6 +625,42 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    llvm::IRBuilder<> entryBuilder(&fi->getEntryBlock(), fi->getEntryBlock().begin());
    return entryBuilder.CreateAlloca(type, nullptr, name);
   };
+  auto* pendingSteps = entryAlloca(i64Type, "swan.pending.steps");
+  llvm::IRBuilder<> pendingInitBuilder(pendingSteps->getNextNode());
+  pendingInitBuilder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
+
+  auto flushPendingSteps = [&](llvm::IRBuilder<>& builder, bool checkStatus) {
+   auto* pending = builder.CreateLoad(i64Type, pendingSteps, "swan.pending.steps.load");
+   builder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
+   auto* hasPending = builder.CreateICmpNE(
+    pending, llvm::ConstantInt::get(i64Type, 0));
+   auto* recordBlock = llvm::BasicBlock::Create(
+    c, "swan.runtime.steps.record", builder.GetInsertBlock()->getParent());
+   auto* continueBlock = llvm::BasicBlock::Create(
+    c, "swan.runtime.steps.continue", builder.GetInsertBlock()->getParent());
+   builder.CreateCondBr(hasPending, recordBlock, continueBlock);
+   builder.SetInsertPoint(recordBlock);
+   auto* result = builder.CreateCall(
+    runtimeGeneratedRecordStepsFunction, {runtimeContext, pending},
+    "swan.runtime.record.steps");
+   if (checkStatus) {
+    auto* succeeded = builder.CreateICmpNE(
+     result, llvm::ConstantInt::get(i32RuntimeType, 0));
+    builder.CreateCondBr(succeeded, continueBlock, runtimeFailureBlock);
+   } else {
+    builder.CreateBr(continueBlock);
+   }
+   builder.SetInsertPoint(continueBlock);
+  };
+  // Runtime failures can leave a block before its normal terminator. Flush
+  // the instructions already executed in that block before unwinding frames.
+  llvm::IRBuilder<> failureFlushBuilder(runtimeFailureBlock, runtimeFailureBlock->begin());
+  auto* failedPendingSteps = failureFlushBuilder.CreateLoad(
+   i64Type, pendingSteps, "swan.pending.steps.failure");
+  failureFlushBuilder.CreateCall(runtimeGeneratedRecordStepsFunction,
+                                  {runtimeContext, failedPendingSteps});
+  failureFlushBuilder.CreateStore(
+   llvm::ConstantInt::get(i64Type, 0), pendingSteps);
 
   // Prove a narrow but valuable stack-allocation case: primitive arrays whose
   // only uses are indexing and local-variable loads/stores. Any return, call,
@@ -752,43 +914,171 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
                                     "stack.array.element.address");
   };
 
+  auto commitPendingInstructionCount = [&](llvm::IRBuilder<>& builder,
+                                            std::uint64_t instructionCount) {
+   if (instructionCount == 0) return;
+   auto* pendingBefore = builder.CreateLoad(
+    i64Type, pendingSteps, "swan.pending.steps.segment.before");
+   auto* pendingIncrement = builder.CreateSelect(
+    runtimeStepChecksEnabled,
+    llvm::ConstantInt::get(i64Type, 0),
+    llvm::ConstantInt::get(i64Type, instructionCount),
+    "swan.pending.steps.segment.increment");
+   builder.CreateStore(
+    builder.CreateAdd(pendingBefore, pendingIncrement), pendingSteps);
+  };
+
   for(const auto& bb:f.blocks){if(!blocks.count(bb.id))continue;
+   std::uint64_t pendingInstructionCount = 0;
    checkedArrayAddresses.clear();
    heapArrayLayouts.clear();
    checkedStackArrayIndices.clear();
    b.SetInsertPoint(blocks[bb.id]);
-   auto* safepointResult = b.CreateCall(
-    runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.safepoint");
-   auto* safepointSucceeded = b.CreateICmpNE(
-    safepointResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-   auto* sourceBodyBlock = llvm::BasicBlock::Create(
-    c, bb.name + ".runtime.body", fi);
-   b.CreateCondBr(safepointSucceeded, sourceBodyBlock, runtimeFailureBlock);
-   b.SetInsertPoint(sourceBodyBlock);
-   for(const auto& i:bb.instructions){
-    llvm::Value* sourceFile = f.sourceFile.empty()
-     ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
-     : b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
-    auto* locationResult = b.CreateCall(runtimeUpdateFrameLocationFunction, {
-     runtimeContext, sourceFile,
-     llvm::ConstantInt::get(i32RuntimeType, i.location.line),
-     llvm::ConstantInt::get(i32RuntimeType, i.location.column)
-    }, "swan.runtime.source.location");
-    auto* locationSucceeded = b.CreateICmpNE(
-     locationResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-    auto* stepBlock = llvm::BasicBlock::Create(
-     c, bb.name + ".runtime.step", fi);
-    b.CreateCondBr(locationSucceeded, stepBlock, runtimeFailureBlock);
-    b.SetInsertPoint(stepBlock);
+   auto emitGeneratedPoll = [&](const std::string& blockName,
+                                SourceLocation location,
+                                bool includeExactChecks,
+                                bool forcePoll,
+                                bool isBackedge) {
+    auto* pending = b.CreateLoad(
+     i64Type, pendingSteps, "swan.pending.steps.at.poll");
+    // Poll asynchronously requested cancellation, pause, and debugger state
+    // at a bounded 65,536-instruction cadence on the fast path. Loading
+    // the shared atomic state at every basic-block entry defeats batching for
+    // tight loops that lower to many small blocks.
+    auto* batchReady = b.CreateICmpUGE(
+     pending, llvm::ConstantInt::get(i64Type, 65536),
+     "swan.runtime.batch.ready");
+    auto* shouldPoll = batchReady;
+    if (includeExactChecks)
+     shouldPoll = b.CreateOr(
+      shouldPoll, runtimeStepChecksEnabled, "swan.runtime.required.poll");
+    if (forcePoll)
+     shouldPoll = llvm::ConstantInt::getTrue(c);
+    auto* pollBlock = llvm::BasicBlock::Create(
+     c, blockName + ".runtime.poll", fi);
+    auto* continueBlock = llvm::BasicBlock::Create(
+     c, blockName + ".runtime.continue", fi);
+    auto* pollBranch = b.CreateCondBr(shouldPoll, pollBlock, continueBlock);
+    if (isBackedge)
+     pollBranch->setMetadata("swan.runtime.backedge.poll", llvm::MDNode::get(c, {}));
+    pollBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
+     llvm::MDString::get(c, "branch_weights"),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 65536))
+    }));
+
+    b.SetInsertPoint(pollBlock);
+    auto* safepointResult = b.CreateCall(
+     runtimeGeneratedSafepointAtFunction, {
+      runtimeContext, runtimeFrameFileName,
+      llvm::ConstantInt::get(i32RuntimeType, location.line),
+      llvm::ConstantInt::get(i32RuntimeType, location.column),
+      pending
+     }, "swan.runtime.safepoint");
+    b.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
+    auto* safepointSucceeded = b.CreateICmpNE(
+     safepointResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+    b.CreateCondBr(safepointSucceeded, continueBlock, runtimeFailureBlock);
+    b.SetInsertPoint(continueBlock);
+   };
+   const SourceLocation blockLocation = bb.instructions.empty()
+    ? SourceLocation{} : bb.instructions.front().location;
+   const bool blockIsInLoop = sourceLoopBlocks.count(bb.id) != 0;
+   const auto loopInstructionCount = sourceLoopInstructionCounts.find(bb.id);
+   const bool largeLoopNeedsEntryPoll =
+    loopInstructionCount != sourceLoopInstructionCounts.end() &&
+    loopInstructionCount->second > 4096;
+   // Small loops poll at backedges. Large loops retain block-entry polls so a
+   // single iteration spanning many blocks cannot starve cancellation checks.
+   if (!blockIsInLoop || largeLoopNeedsEntryPoll || bb.instructions.empty())
+    emitGeneratedPoll(
+     bb.name, blockLocation, !blockIsInLoop || largeLoopNeedsEntryPoll,
+     bb.instructions.empty(), false);
+
+    for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
+    const auto& i=bb.instructions[instructionIndex];
+    if (instructionIndex != 0 && instructionIndex % 4096 == 0) {
+     commitPendingInstructionCount(b, pendingInstructionCount);
+     pendingInstructionCount = 0;
+     emitGeneratedPoll(
+      bb.name + ".batch." + std::to_string(instructionIndex),
+      i.location, false, false, false);
+    }
+
+    // Keep precise locations for debugger/pause snapshots and operations
+    // that can enter runtime code. Pure arithmetic and local loads/stores do
+    // not need a mutex-protected frame update on every loop iteration.
+    const bool operationNeedsSourceLocation =
+     i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall ||
+     i.opcode == ir::Opcode::ArrayConstruct || i.opcode == ir::Opcode::EnumConstruct ||
+     i.opcode == ir::Opcode::TaskConstruct || i.opcode == ir::Opcode::TaskGet ||
+     i.opcode == ir::Opcode::FunctionReference ||
+     i.opcode == ir::Opcode::GetMember || i.opcode == ir::Opcode::SetMember ||
+     i.opcode == ir::Opcode::GetIndex || i.opcode == ir::Opcode::SetIndex ||
+     i.opcode == ir::Opcode::IteratorBegin || i.opcode == ir::Opcode::IteratorHasNext ||
+     i.opcode == ir::Opcode::IteratorNext;
+    bool binaryMayCallRuntime = false;
+    if (i.opcode == ir::Opcode::Binary && !i.operands.empty()) {
+     const ir::Type firstOperandType = sourceValueType(f, i.operands.front());
+     binaryMayCallRuntime = firstOperandType.kind == ir::TypeKind::String ||
+                            firstOperandType.kind == ir::TypeKind::Enum;
+    }
+    const bool operationMayCallRuntime =
+     operationNeedsSourceLocation || binaryMayCallRuntime;
+    // Commit completed pure instructions before a runtime operation can fail.
+    // The common arithmetic path now updates the counter once per segment,
+    // rather than loading/storing it for every IR instruction.
+    if (operationMayCallRuntime) {
+     commitPendingInstructionCount(b, pendingInstructionCount);
+     pendingInstructionCount = 0;
+    }
+    auto emitSourceLocationUpdate = [&] {
+     llvm::Value* sourceFile = f.sourceFile.empty()
+      ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
+      : b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
+     auto* locationResult = b.CreateCall(runtimeUpdateFrameLocationFunction, {
+      runtimeContext, sourceFile,
+      llvm::ConstantInt::get(i32RuntimeType, i.location.line),
+      llvm::ConstantInt::get(i32RuntimeType, i.location.column)
+     }, "swan.runtime.source.location");
+     auto* locationSucceeded = b.CreateICmpNE(
+      locationResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+     auto* locationBlock = llvm::BasicBlock::Create(
+      c, bb.name + ".runtime.location." + std::to_string(instructionIndex), fi);
+     b.CreateCondBr(locationSucceeded, locationBlock, runtimeFailureBlock);
+     b.SetInsertPoint(locationBlock);
+    };
+    if (operationNeedsSourceLocation) {
+     emitSourceLocationUpdate();
+    }
+
+    auto* stepCheckBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.step.check." + std::to_string(instructionIndex), fi);
+    auto* instructionBlock = llvm::BasicBlock::Create(
+     c, bb.name + ".runtime.instruction." + std::to_string(instructionIndex), fi);
+    auto* stepCheckBranch = b.CreateCondBr(
+     runtimeStepChecksEnabled, stepCheckBlock, instructionBlock);
+    stepCheckBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
+     llvm::MDString::get(c, "branch_weights"),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
+     llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 100000))
+    }));
+    b.SetInsertPoint(stepCheckBlock);
     auto* stepResult = b.CreateCall(runtimeGeneratedConsumeStepsFunction, {
      runtimeContext, llvm::ConstantInt::get(i64Type, 1)
     }, "swan.runtime.step");
     auto* stepSucceeded = b.CreateICmpNE(
      stepResult, llvm::ConstantInt::get(i32RuntimeType, 0));
-    auto* instructionBlock = llvm::BasicBlock::Create(
-     c, bb.name + ".runtime.instruction", fi);
     b.CreateCondBr(stepSucceeded, instructionBlock, runtimeFailureBlock);
     b.SetInsertPoint(instructionBlock);
+    if (i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall) {
+     commitPendingInstructionCount(b, 1);
+     flushPendingSteps(b, true);
+    } else if (operationMayCallRuntime) {
+     commitPendingInstructionCount(b, 1);
+    } else {
+     ++pendingInstructionCount;
+    }
     auto op=[&](std::size_t n)->llvm::Value*{if(n>=i.operands.size()||!vals.count(i.operands[n]))return nullptr;return vals[i.operands[n]];};
     llvm::Value* v=nullptr;
     switch(i.opcode){
@@ -846,15 +1136,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       llvm::Value* address=p;
       if(address->getType()!=expectedPointer)
        address=b.CreateBitCast(address,expectedPointer,"store.address");
-      if (storageTypes.count(p) && x->getType()->isPointerTy() &&
-          !stackArrayStorageSlots.count(i.operands[0])) {
-       auto* previous = b.CreateLoad(x->getType(), address, "store.previous");
-       auto* bytePointer = llvm::PointerType::getUnqual(c);
-       auto* release = runtimeFunction("__swan_release", llvm::Type::getVoidTy(c),
-                                        {bytePointer}, i.location);
-       if (release)
-        b.CreateCall(release, {b.CreateBitCast(previous, bytePointer)});
-      }
+      // Do not infer ownership from LLVM's pointer type. CMM has already
+      // inserted the precise retain/release operations for managed values.
+      // Releasing every pointer-valued slot here also releases borrowed pointers,
+      // function references, and values whose replacement cleanup CMM emitted.
       b.CreateStore(x,address);
       if (i.symbol != ir::InvalidSymbol && i.operands.size() > 1 &&
           callableTypes.count(i.operands[1]))
@@ -1050,13 +1335,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       base,llvm::PointerType::getUnqual(aggregateTypes.at(aggregate->name)),i.text+".base"
      );
      auto* address=b.CreateStructGEP(aggregateTypes.at(aggregate->name),structPointer,index,i.text+".addr");
-     if (storageTypes.count(base) && fieldType->isPointerTy()) {
-      auto* previous = b.CreateLoad(fieldType, address, i.text + ".previous");
-      auto* bytePointer = llvm::PointerType::getUnqual(c);
-      auto* release = runtimeFunction("__swan_release", llvm::Type::getVoidTy(c),
-                                      {bytePointer}, i.location);
-      if (release) b.CreateCall(release, {b.CreateBitCast(previous, bytePointer)});
-     }
+     // CMM owns aggregate-field lifetime transitions. LLVM pointer-typed
+     // fields are not necessarily managed objects, so do not add an implicit
+     // release here; that can duplicate CMM cleanup or release a borrowed value.
      b.CreateStore(value,address);break;
     }
     case ir::Opcode::ArrayConstruct: {
@@ -1599,13 +1880,35 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      else vals[i.result]=v;
     }
    }
+   // Carry the completed block's instruction count across ordinary
+   // branch edges. Loop headers and backedges poll the shared batch counter.
+   commitPendingInstructionCount(b, pendingInstructionCount);
+   pendingInstructionCount = 0;
    const auto& t=bb.terminator;
+   if (sourceBackedgeLatches.count(bb.id) && !bb.instructions.empty()) {
+    const SourceLocation backedgeLocation = bb.instructions.back().location;
+    emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false, true);
+   }
    switch(t.kind){
-   case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
-   case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
+   case ir::Terminator::Kind::Branch:
+    if (blocks.count(t.first)) {
+     auto* branch = b.CreateBr(blocks[t.first]);
+     attachLoopUnrollMetadata(branch, t.first);
+    } else fail(r.diagnostics, "Missing branch target", t.location);
+    break;
+   case ir::Terminator::Kind::ConditionalBranch:
+    if (vals.count(t.condition) && blocks.count(t.first) && blocks.count(t.second) &&
+        vals[t.condition]->getType()->isIntegerTy(1)) {
+     auto* branch = b.CreateCondBr(vals[t.condition], blocks[t.first], blocks[t.second]);
+     if (loopUnrollMetadata.count(t.first))
+      attachLoopUnrollMetadata(branch, t.first);
+     else
+      attachLoopUnrollMetadata(branch, t.second);
+    } else fail(r.diagnostics, "Malformed conditional branch (condition must be bool and targets must exist)", t.location);
+    break;
    case ir::Terminator::Kind::Return: {
-    // A nested call can fail on its final instruction. Poll once more before
-    // returning so the caller cannot accidentally publish a success value.
+    // Publish remaining instruction metrics before the final status check.
+    flushPendingSteps(b, true);
     auto* returnGuard = b.CreateCall(
      runtimeGeneratedSafepointFunction, {runtimeContext}, "swan.runtime.return.guard");
     auto* returnAccepted = b.CreateICmpNE(
@@ -1636,12 +1939,131 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     break;
    }
    case ir::Terminator::Kind::Unreachable:
+    flushPendingSteps(b, true);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
     b.CreateUnreachable();break;
    case ir::Terminator::Kind::None:fail(r.diagnostics,"Unterminated block '"+bb.name+"'");break;
    }
+  }
+
+  // Split loop-bearing functions into an exact-check version and an unbounded
+  // fast version. The dispatch happens once per function invocation, rather
+  // than branching around every generated instruction in the hot loop.
+  if (!sourceBackedges.empty()) {
+   llvm::ValueToValueMapTy fastMap;
+   llvm::ValueToValueMapTy checkedMap;
+   auto* fastClone = llvm::CloneFunction(fi, fastMap);
+   auto* checkedClone = llvm::CloneFunction(fi, checkedMap);
+   fastClone->setName(fi->getName().str() + ".swan.unbounded");
+   checkedClone->setName(fi->getName().str() + ".swan.checked");
+   fastClone->setLinkage(llvm::GlobalValue::InternalLinkage);
+   checkedClone->setLinkage(llvm::GlobalValue::InternalLinkage);
+
+   auto specializeStepChecks = [&](llvm::Function* clone, bool enabled) {
+    llvm::SmallVector<llvm::CallInst*, 2> calls;
+    for (auto& block : *clone) {
+     for (auto& instruction : block) {
+      if (!enabled) {
+       if (auto* branch = llvm::dyn_cast<llvm::BranchInst>(&instruction);
+           branch && branch->getMetadata("swan.runtime.backedge.poll"))
+        branch->setMetadata(
+         "swan.runtime.fast.backedge.poll", llvm::MDNode::get(c, {}));
+      }
+      auto* call = llvm::dyn_cast<llvm::CallInst>(&instruction);
+      if (call && call->getCalledFunction() ==
+                      runtimeGeneratedStepChecksEnabledFunction)
+       calls.push_back(call);
+     }
+    }
+    for (auto* call : calls) {
+     call->replaceAllUsesWith(llvm::ConstantInt::get(
+      i32RuntimeType, enabled ? 1 : 0));
+     call->eraseFromParent();
+    }
+   };
+   specializeStepChecks(fastClone, false);
+   specializeStepChecks(checkedClone, true);
+
+   if (f.name == "main") {
+    // The dispatch wrapper creates the runtime context before querying the
+    // step budget. Reuse that context inside each clone instead of creating a
+    // second nested main context; the clone still owns the matching main-leave.
+    auto reuseMainContext = [&](llvm::Function* clone) {
+     llvm::SmallVector<llvm::CallInst*, 2> mainEnters;
+     for (auto& block : *clone) {
+      for (auto& instruction : block) {
+       auto* call = llvm::dyn_cast<llvm::CallInst>(&instruction);
+       if (call && call->getCalledFunction() == runtimeGeneratedMainEnterFunction)
+        mainEnters.push_back(call);
+      }
+     }
+     for (auto* call : mainEnters) {
+      auto* currentContext = llvm::CallInst::Create(
+       runtimeCurrentFunction, {}, "swan.runtime.context.reused", call);
+      call->replaceAllUsesWith(currentContext);
+      call->eraseFromParent();
+     }
+    };
+    reuseMainContext(fastClone);
+    reuseMainContext(checkedClone);
+   }
+
+   for (auto& oldBlock : *fi) oldBlock.dropAllReferences();
+   while (!fi->empty()) fi->back().eraseFromParent();
+
+   auto* dispatchEntry = llvm::BasicBlock::Create(c, "swan.dispatch", fi);
+   auto* checkedDispatch = llvm::BasicBlock::Create(c, "swan.dispatch.checked", fi);
+   auto* fastDispatch = llvm::BasicBlock::Create(c, "swan.dispatch.unbounded", fi);
+   llvm::IRBuilder<> dispatchBuilder(dispatchEntry);
+   if (f.name == "main") {
+    // main's runtime context is normally created by its body. Dispatch must
+    // create it first, otherwise the step-check query sees a null context and
+    // incorrectly selects the unbounded clone even when limits are configured.
+    auto* context = dispatchBuilder.CreateCall(
+     runtimeGeneratedMainEnterFunction, {
+      llvm::ConstantInt::get(i64Type, defaultRuntimeCapabilities)
+     }, "swan.dispatch.runtime.context");
+    auto* contextReady = llvm::BasicBlock::Create(
+     c, "swan.dispatch.context.ready", fi);
+    auto* contextFailure = llvm::BasicBlock::Create(
+     c, "swan.dispatch.context.failure", fi);
+    auto* contextCreated = dispatchBuilder.CreateICmpNE(
+     context, llvm::ConstantPointerNull::get(bytePointerType));
+    dispatchBuilder.CreateCondBr(contextCreated, contextReady, contextFailure);
+    llvm::IRBuilder<> failureBuilder(contextFailure);
+    failureBuilder.CreateRet(llvm::ConstantInt::get(i32RuntimeType, 70));
+    dispatchBuilder.SetInsertPoint(contextReady);
+   }
+   auto* checksResult = dispatchBuilder.CreateCall(
+    runtimeGeneratedCurrentStepChecksEnabledFunction, {},
+    "swan.dispatch.step.checks");
+   auto* checksEnabled = dispatchBuilder.CreateICmpNE(
+    checksResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+   auto* dispatchBranch = dispatchBuilder.CreateCondBr(
+    checksEnabled, checkedDispatch, fastDispatch);
+   dispatchBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
+    llvm::MDString::get(c, "branch_weights"),
+    llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
+    llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 100000))
+   }));
+
+   llvm::SmallVector<llvm::Value*, 8> arguments;
+   for (auto& argument : fi->args()) arguments.push_back(&argument);
+   auto emitDispatchCall = [&](llvm::BasicBlock* block, llvm::Function* target) {
+    llvm::IRBuilder<> builder(block);
+    auto* call = builder.CreateCall(target, arguments);
+    call->setCallingConv(target->getCallingConv());
+    call->setAttributes(target->getAttributes());
+    call->setTailCallKind(llvm::CallInst::TCK_Tail);
+    if (fi->getReturnType()->isVoidTy())
+     builder.CreateRetVoid();
+    else
+     builder.CreateRet(call);
+   };
+   emitDispatchCall(checkedDispatch, checkedClone);
+   emitDispatchCall(fastDispatch, fastClone);
   }
  }
  if(!r.diagnostics.empty()){r.module.reset();return r;}

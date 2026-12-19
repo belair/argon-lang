@@ -315,7 +315,8 @@ int compileSource(const std::string& filename, const Options& options,
 
     swanc::llvm_backend::LLVMObjectResult object;
     stage = swanc::llvm_backend::TargetCodeGenerator::run(
-        llvmModule, object, options.targetTriple, options.cpu
+        llvmModule, object, options.targetTriple, options.cpu,
+        options.optimizationLevel
     );
     if (!stage.ready()) {
         for (const auto& diagnostic : stage.diagnostics)

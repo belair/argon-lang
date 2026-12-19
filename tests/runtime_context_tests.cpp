@@ -57,7 +57,8 @@ void requeueCallback(void*) {
     if (requeueCount == 1) assert(swan_runtime_enqueue(requeueContext, requeueCallback, nullptr));
 }
 uint64_t fakeTime = 100;
-uint64_t clock(void*) { return fakeTime; }
+std::atomic<uint64_t> clockCalls{0};
+uint64_t clock(void*) { clockCalls.fetch_add(1); return fakeTime; }
 uint64_t loggedRun = 0, loggedTrace = 0, loggedSpan = 0;
 uint32_t loggedLine = 0, loggedColumn = 0;
 std::string loggedFile;
@@ -79,6 +80,32 @@ void destroyFromDebugHook(void*, const SwanRuntimeFrame*) {
 }
 
 int main() {
+    assert(!swan_runtime_generated_current_step_checks_enabled());
+
+    // The specialized generated-code dispatcher must select exact checks
+    // whenever the currently bound context has a step budget or timeout.
+    SwanRuntimeConfig dispatchConfig{};
+    dispatchConfig.max_steps = 8;
+    SwanRuntimeContext* dispatchContext = swan_runtime_create(&dispatchConfig);
+    assert(dispatchContext);
+    assert(swan_runtime_set_current(dispatchContext) == nullptr);
+    assert(swan_runtime_generated_current_step_checks_enabled());
+    assert(swan_runtime_set_current(nullptr) == dispatchContext);
+    assert(!swan_runtime_generated_current_step_checks_enabled());
+    swan_runtime_destroy(dispatchContext);
+
+    // Interactive debugger hooks also select the checked safepoint path even
+    // when no instruction budget or timeout is configured.
+    SwanRuntimeContext* interactiveContext = swan_runtime_create(nullptr);
+    assert(interactiveContext);
+    assert(swan_runtime_set_current(interactiveContext) == nullptr);
+    swan_runtime_set_debugger_hook(interactiveContext, debugHook, nullptr);
+    assert(swan_runtime_generated_current_step_checks_enabled());
+    swan_runtime_set_debugger_hook(interactiveContext, nullptr, nullptr);
+    assert(!swan_runtime_generated_current_step_checks_enabled());
+    assert(swan_runtime_set_current(nullptr) == interactiveContext);
+    swan_runtime_destroy(interactiveContext);
+
     // Generated code remains runnable without an embedding runtime context.
     assert(swan_runtime_generated_update_frame_location(nullptr, nullptr, 1, 1));
 
@@ -232,6 +259,12 @@ int main() {
     config.clock = clock;
     SwanRuntimeContext* context = swan_runtime_create(&config);
     assert(context);
+    assert(swan_runtime_generated_step_checks_enabled(context));
+    assert(!swan_runtime_generated_source_tracking_enabled(context));
+    swan_runtime_set_debugger_hook(context, debugHook, nullptr);
+    assert(swan_runtime_generated_source_tracking_enabled(context));
+    swan_runtime_set_debugger_hook(context, nullptr, nullptr);
+    assert(!swan_runtime_generated_source_tracking_enabled(context));
     SwanRuntimeError error{};
 
     assert(swan_runtime_current() == nullptr);
@@ -764,14 +797,52 @@ int main() {
     assert(cleanupOrder[0] == 2 && cleanupOrder[1] == 1);
     assert(cleanupThrows == 1);
 
+    // Generated safepoints in an unlimited run must not call the host clock.
+    // The generated fast path is entered only while a generated task is active.
+    SwanRuntimeConfig noTimeoutConfig{};
+    noTimeoutConfig.clock = clock;
+    SwanRuntimeContext* noTimeout = swan_runtime_create(&noTimeoutConfig);
+    assert(noTimeout);
+    assert(swan_runtime_set_current(noTimeout) == nullptr);
+    assert(swan_runtime_generated_enter(noTimeout, "clock-test", nullptr, 1, 1));
+    clockCalls.store(0);
+    assert(swan_runtime_generated_safepoint(noTimeout));
+    assert(swan_runtime_generated_safepoint_at(
+        noTimeout, "clock-test.swan", 2, 3, 0) == 1);
+    assert(clockCalls.load() == 0);
+
+    // The generated safepoint result reports interactive tracking without a
+    // second status-query call, and still dispatches the debugger hook.
+    const int previousDebugCalls = debugCalls.load();
+    swan_runtime_set_debugger_hook(noTimeout, debugHook, nullptr);
+    assert(swan_runtime_generated_safepoint_at(
+        noTimeout, "clock-test.swan", 4, 5, 0) == 2);
+    assert(debugCalls.load() == previousDebugCalls + 1);
+    swan_runtime_set_debugger_hook(noTimeout, nullptr, nullptr);
+    assert(swan_runtime_generated_safepoint_at(
+        noTimeout, "clock-test.swan", 6, 7, 0) == 1);
+
+    swan_runtime_generated_leave(noTimeout);
+    swan_runtime_set_current(nullptr);
+    swan_runtime_destroy(noTimeout);
+
     // Unlimited execution metrics saturate rather than wrapping on overflow.
     SwanRuntimeContext* unbounded = swan_runtime_create(nullptr);
     assert(unbounded);
+    assert(!swan_runtime_generated_step_checks_enabled(unbounded));
+    swan_runtime_generated_record_steps(unbounded, 7);
+    SwanRuntimeMetrics batchedMetrics{};
+    swan_runtime_get_metrics(unbounded, &batchedMetrics);
+    assert(batchedMetrics.steps_consumed == 7);
     assert(swan_runtime_consume_steps(unbounded, UINT64_MAX));
     assert(swan_runtime_consume_steps(unbounded, 1));
     SwanRuntimeMetrics unboundedMetrics{};
     swan_runtime_get_metrics(unbounded, &unboundedMetrics);
     assert(unboundedMetrics.steps_consumed == UINT64_MAX);
+    // The unlimited fast path still observes asynchronous cancellation.
+    swan_runtime_cancel(unbounded);
+    assert(!swan_runtime_generated_record_steps(unbounded, 1));
+    assert(!swan_runtime_consume_steps(unbounded, 1));
     swan_runtime_destroy(unbounded);
     return 0;
 }

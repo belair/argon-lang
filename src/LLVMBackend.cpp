@@ -2,6 +2,10 @@
 #include "swanc/llvm/LLVMIR.hpp"
 
 #include <llvm/IR/Verifier.h>
+#include <llvm/IR/Instructions.h>
+#include <llvm/IR/PassManager.h>
+#include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Transforms/Scalar/SimplifyCFG.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Target/TargetMachine.h>
@@ -28,6 +32,93 @@
 namespace swanc::llvm_backend {
 
 namespace {
+class PruneFastBackedgePollsPass
+    : public llvm::PassInfoMixin<PruneFastBackedgePollsPass> {
+public:
+    llvm::PreservedAnalyses run(
+        llvm::Function& function,
+        llvm::FunctionAnalysisManager& analyses
+    ) {
+        if (function.isDeclaration()) return llvm::PreservedAnalyses::all();
+
+        auto& loopInfo = analyses.getResult<llvm::LoopAnalysis>(function);
+        llvm::SmallVector<llvm::Loop*, 8> worklist;
+        for (llvm::Loop* loop : loopInfo) worklist.push_back(loop);
+
+        bool changed = false;
+        while (!worklist.empty()) {
+            llvm::Loop* loop = worklist.pop_back_val();
+            for (llvm::Loop* child : loop->getSubLoops())
+                worklist.push_back(child);
+
+            llvm::BasicBlock* latch = loop->getLoopLatch();
+            if (!latch) continue;
+
+            llvm::SmallVector<llvm::BranchInst*, 8> polls;
+            for (llvm::BasicBlock* block : loop->blocks()) {
+                // Only inspect blocks owned by this loop, not nested loops.
+                if (loopInfo.getLoopFor(block) != loop) continue;
+                auto* branch = llvm::dyn_cast<llvm::BranchInst>(
+                    block->getTerminator());
+                if (branch && branch->isConditional() &&
+                    branch->getNumSuccessors() == 2 &&
+                    branch->getMetadata("swan.runtime.fast.backedge.poll"))
+                    polls.push_back(branch);
+            }
+            if (polls.size() < 2) continue;
+
+            auto blockContainsSafepoint = [](llvm::BasicBlock* block) {
+                for (llvm::Instruction& instruction : *block) {
+                    auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                    auto* callee = call ? call->getCalledFunction() : nullptr;
+                    if (callee &&
+                        callee->getName().contains(
+                            "swan_runtime_generated_safepoint_at"))
+                        return true;
+                }
+                return false;
+            };
+            auto continuationForPoll = [&](llvm::BranchInst* branch) {
+                llvm::BasicBlock* first = branch->getSuccessor(0);
+                llvm::BasicBlock* second = branch->getSuccessor(1);
+                const bool firstIsPoll = blockContainsSafepoint(first);
+                const bool secondIsPoll = blockContainsSafepoint(second);
+                if (firstIsPoll != secondIsPoll)
+                    return firstIsPoll ? second : first;
+                // The frontend emits poll as successor zero. Keep this
+                // fallback for LLVM versions that merge the poll block.
+                return second;
+            };
+
+            // Loop unrolling duplicates the backedge poll in each unrolled
+            // copy. Keep the poll whose continuation reaches the real latch;
+            // the other copies are redundant and would reintroduce one poll
+            // branch per source iteration.
+            llvm::BranchInst* latchPoll = nullptr;
+            for (llvm::BranchInst* branch : polls) {
+                if (continuationForPoll(branch) == latch) {
+                    latchPoll = branch;
+                    break;
+                }
+            }
+            if (!latchPoll) continue;
+
+            for (llvm::BranchInst* branch : polls) {
+                if (branch == latchPoll) continue;
+                llvm::BasicBlock* continueBlock = continuationForPoll(branch);
+                auto* replacement = llvm::BranchInst::Create(
+                    continueBlock, branch);
+                replacement->setDebugLoc(branch->getDebugLoc());
+                branch->eraseFromParent();
+                changed = true;
+            }
+        }
+
+        return changed ? llvm::PreservedAnalyses::none()
+                       : llvm::PreservedAnalyses::all();
+    }
+};
+
 std::pair<std::string, std::string> detectedHostTarget() {
 #if LLVM_VERSION_MAJOR >= 20
     const auto hostFeatures = llvm::sys::getHostCPUFeatures();
@@ -57,17 +148,16 @@ pipeline::StageResult Optimizer::run() {
 pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimizationLevel) {
     pipeline::StageResult stage;
     stage.stage = "LLVM optimization";
-    if (!result.context || !result.module) {
-        stage.state = pipeline::StageState::Failed;
-        stage.diagnostics.emplace_back("LLVM module or context is missing");
-        return stage;
-    }
     if (optimizationLevel > 3) {
         stage.state = pipeline::StageState::Failed;
         stage.diagnostics.emplace_back("LLVM optimization level must be between 0 and 3");
         return stage;
     }
-
+    if (!result.context || !result.module) {
+        stage.state = pipeline::StageState::Failed;
+        stage.diagnostics.emplace_back("LLVM module or context is missing");
+        return stage;
+    }
     if (llvm::InitializeNativeTarget() ||
         llvm::InitializeNativeTargetAsmPrinter() ||
         llvm::InitializeNativeTargetAsmParser()) {
@@ -96,13 +186,26 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
     const auto hostTarget = targetTriple == llvm::sys::getDefaultTargetTriple()
         ? detectedHostTarget()
         : std::pair<std::string, std::string>{"generic", ""};
+#if LLVM_VERSION_MAJOR >= 18
+    const auto optimizationCodeGenLevel =
+        optimizationLevel == 0 ? llvm::CodeGenOptLevel::None :
+        optimizationLevel == 1 ? llvm::CodeGenOptLevel::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOptLevel::Aggressive :
+                                 llvm::CodeGenOptLevel::Default;
+#else
+    const auto optimizationCodeGenLevel =
+        optimizationLevel == 0 ? llvm::CodeGenOpt::None :
+        optimizationLevel == 1 ? llvm::CodeGenOpt::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOpt::Aggressive :
+                                 llvm::CodeGenOpt::Default;
+#endif
 #if LLVM_VERSION_MAJOR >= 21
     std::unique_ptr<llvm::TargetMachine> optimizationTarget(
         selectedTarget->createTargetMachine(
             llvm::Triple(targetTriple),
             hostTarget.first,
             hostTarget.second, targetOptions,
-            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Default, false
+            std::nullopt, std::nullopt, optimizationCodeGenLevel, false
         )
     );
 #elif LLVM_VERSION_MAJOR >= 18
@@ -111,7 +214,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions,
-            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Default, false
+            std::nullopt, std::nullopt, optimizationCodeGenLevel, false
         )
     );
 #else
@@ -120,7 +223,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions, llvm::None,
-            llvm::None, llvm::CodeGenOpt::Default
+            llvm::None, optimizationCodeGenLevel
         )
     );
 #endif
@@ -147,7 +250,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
         return stage;
     }
 
-    llvm::PassBuilder passBuilder;
+    llvm::PassBuilder passBuilder(optimizationTarget.get());
     llvm::LoopAnalysisManager loopAnalysisManager;
     llvm::FunctionAnalysisManager functionAnalysisManager;
     llvm::CGSCCAnalysisManager cgsccAnalysisManager;
@@ -173,6 +276,11 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
     }
 
     auto modulePipeline = passBuilder.buildPerModuleDefaultPipeline(level);
+    llvm::FunctionPassManager fastPollCleanup;
+    fastPollCleanup.addPass(PruneFastBackedgePollsPass());
+    fastPollCleanup.addPass(llvm::SimplifyCFGPass());
+    modulePipeline.addPass(
+        llvm::createModuleToFunctionPassAdaptor(std::move(fastPollCleanup)));
     modulePipeline.run(*result.module, moduleAnalysisManager);
 
     verificationMessage.clear();
@@ -196,7 +304,8 @@ pipeline::StageResult TargetCodeGenerator::run(
     LLVMModuleResult& result,
     LLVMObjectResult& output,
     const std::string& requestedTriple,
-    const std::string& cpu
+    const std::string& cpu,
+    unsigned optimizationLevel
 ) {
     output = LLVMObjectResult{};
     pipeline::StageResult stage;
@@ -237,6 +346,17 @@ pipeline::StageResult TargetCodeGenerator::run(
 
     llvm::TargetOptions options;
     const llvm::Triple targetTriple(triple);
+#if LLVM_VERSION_MAJOR >= 18
+    const auto codeGenLevel = optimizationLevel == 0 ? llvm::CodeGenOptLevel::None :
+        optimizationLevel == 1 ? llvm::CodeGenOptLevel::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOptLevel::Aggressive :
+                                 llvm::CodeGenOptLevel::Default;
+#else
+    const auto codeGenLevel = optimizationLevel == 0 ? llvm::CodeGenOpt::None :
+        optimizationLevel == 1 ? llvm::CodeGenOpt::Less :
+        optimizationLevel == 3 ? llvm::CodeGenOpt::Aggressive :
+                                 llvm::CodeGenOpt::Default;
+#endif
     const auto hostTarget = cpu.empty() && triple == llvm::sys::getDefaultTargetTriple()
         ? detectedHostTarget()
         : std::pair<std::string, std::string>{"generic", ""};
@@ -254,7 +374,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel, std::nullopt,
-            llvm::CodeGenOptLevel::Default, false
+            codeGenLevel, false
         )
     );
 #elif LLVM_VERSION_MAJOR >= 18
@@ -268,7 +388,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel, std::nullopt,
-            llvm::CodeGenOptLevel::Default, false
+            codeGenLevel, false
         )
     );
 #else
@@ -282,7 +402,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel,
-            llvm::None, llvm::CodeGenOpt::Default
+            llvm::None, codeGenLevel
         )
     );
 #endif

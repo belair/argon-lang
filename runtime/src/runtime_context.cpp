@@ -46,6 +46,9 @@ void copyText(char (&destination)[N], const char* source) {
 namespace {
 thread_local SwanRuntimeContext* currentRuntimeContext = nullptr;
 thread_local uint64_t currentRuntimeGeneration = 0;
+// Nonzero only while this thread is inside compiler-generated task frames.
+// It lets generated safepoints skip registry lifetime registration safely.
+thread_local uint64_t generatedTaskDepth = 0;
 thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
 thread_local uint64_t generatedMainOwnedGeneration = 0;
 
@@ -116,6 +119,16 @@ struct SwanRuntimeContext {
     std::atomic<bool> cancelled{false};
     std::atomic<bool> failed{false};
     std::atomic<bool> destroying{false};
+    // Generated code polls these flags at basic-block boundaries. Keeping
+    // their common inactive state atomic avoids entering the full host
+    // safepoint machinery (registry lookups, thread-id maps and mutexes) for
+    // every block in ordinary execution.
+    std::atomic<bool> pauseRequested{false};
+    std::atomic<bool> debuggerHookInstalled{false};
+    // One atomic state word is polled by generated basic-block safepoints.
+    // The individual booleans remain for host/runtime APIs; this mirror
+    // collapses the normal generated-code poll to a single acquire load.
+    std::atomic<uint32_t> generatedState{0};
     std::atomic<uint64_t> steps{0};
     std::atomic<uint64_t> reserved{0};
     std::atomic<uint64_t> peakReserved{0};
@@ -154,10 +167,22 @@ struct SwanRuntimeContext {
     }
 };
 
-
-
-
 namespace {
+constexpr uint32_t GeneratedFailed = 1u << 0;
+constexpr uint32_t GeneratedCancelled = 1u << 1;
+constexpr uint32_t GeneratedPauseRequested = 1u << 2;
+constexpr uint32_t GeneratedDebuggerInstalled = 1u << 3;
+constexpr uint32_t GeneratedInteractiveMask =
+    GeneratedPauseRequested | GeneratedDebuggerInstalled;
+
+void setGeneratedStateFlag(SwanRuntimeContext* context, uint32_t flag, bool enabled) {
+    if (!context) return;
+    if (enabled)
+        context->generatedState.fetch_or(flag, std::memory_order_release);
+    else
+        context->generatedState.fetch_and(~flag, std::memory_order_release);
+}
+
 void updatePeak(std::atomic<uint64_t>& peak, uint64_t value) {
     uint64_t current = peak.load(std::memory_order_relaxed);
     while (current < value && !peak.compare_exchange_weak(
@@ -185,6 +210,7 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
             context->error.frames[i] = stack[stack.size() - count + i];
     }
     context->errors.fetch_add(1, std::memory_order_relaxed);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
     context->failed.store(true, std::memory_order_release);
 }
 
@@ -256,6 +282,7 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
                     ? "Runtime context cannot be destroyed from its active task"
                     : "Runtime context cannot be destroyed from its active safepoint");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
                 context->failed.store(true, std::memory_order_release);
             }
             return;
@@ -273,12 +300,15 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         generatedMainOwnedContext = nullptr;
         generatedMainOwnedGeneration = 0;
     }
+    setGeneratedStateFlag(context, GeneratedCancelled, true);
     context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
     std::vector<CleanupEntry> cleanups;
     {
         std::unique_lock<std::mutex> lock(context->mutex);
         context->paused = false;
+        context->pauseRequested.store(false, std::memory_order_release);
+        setGeneratedStateFlag(context, GeneratedPauseRequested, false);
         context->pauseChanged.notify_all();
         context->safepointsDrained.wait(lock, [context] {
             return context->activeSafepoints == 0 && context->activeTasks == 0;
@@ -335,12 +365,15 @@ extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
         swan_runtime_task_leave(context);
         return 0;
     }
+    if (generatedTaskDepth != std::numeric_limits<uint64_t>::max())
+        ++generatedTaskDepth;
     return 1;
 }
 
 extern "C" void swan_runtime_generated_leave(SwanRuntimeContext* context) {
     if (!context) return;
     swan_runtime_leave_frame(context);
+    if (generatedTaskDepth != 0) --generatedTaskDepth;
     swan_runtime_task_leave(context);
 }
 
@@ -353,7 +386,130 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
 
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
     if (!context) return 1;
+
+    // Only take the lock-free path for the context currently bound to this
+    // generated thread. Direct host calls retain the public safepoint's full
+    // lifetime registration, so concurrent teardown remains safe.
+    if (currentRuntimeContext != context || currentRuntimeGeneration == 0 ||
+        generatedTaskDepth == 0)
+        return swan_runtime_safepoint(context);
+
+    // Generated functions hold a RuntimeTaskGuard for their entire lifetime,
+    // so context teardown cannot race this poll. In the normal case there is
+    // no debugger hook or pause request: avoid registry registration,
+    // thread-id map traffic, and mutex operations entirely.
+    const uint32_t generatedState =
+        context->generatedState.load(std::memory_order_acquire);
+    if (generatedState & GeneratedFailed) return 0;
+    if (generatedState & GeneratedCancelled) {
+        setError(context, SWAN_RUNTIME_ERROR_CANCELLED,
+                 "Execution cancelled", 0, 0);
+        return 0;
+    }
+    if (context->config.timeout_ns != 0 && !swan_runtime_check(context))
+        return 0;
+    if ((generatedState & GeneratedInteractiveMask) == 0)
+        return 1;
+
+    // Preserve full pause/debugger semantics when either feature is active.
     return swan_runtime_safepoint(context);
+}
+
+extern "C" int32_t swan_runtime_generated_safepoint_at(
+    SwanRuntimeContext* context, const char* fileName,
+    uint32_t line, uint32_t column, uint64_t pendingSteps) {
+    if (!context) return 1;
+    // Flush the previous block's local instruction count at the same boundary
+    // where generated code polls cancellation.
+    swan_runtime_generated_record_steps(context, pendingSteps);
+
+    // The bound generated context is protected by the current function's task
+    // lifetime. Update source coordinates only when interactive tracking is
+    // active; ordinary execution avoids the frame mutex entirely.
+    if (currentRuntimeContext == context && currentRuntimeGeneration != 0 &&
+        generatedTaskDepth != 0) {
+        const uint32_t generatedState =
+            context->generatedState.load(std::memory_order_acquire);
+        if (generatedState & GeneratedFailed) return 0;
+        if (generatedState & GeneratedCancelled) {
+            setError(context, SWAN_RUNTIME_ERROR_CANCELLED,
+                     "Execution cancelled", 0, 0);
+            return 0;
+        }
+        if (context->config.timeout_ns != 0 && !swan_runtime_check(context))
+            return 0;
+        if ((generatedState & GeneratedInteractiveMask) == 0)
+            return 1;
+        if (!swan_runtime_update_frame_location(context, fileName, line, column))
+            return 0;
+        if (!swan_runtime_safepoint(context)) return 0;
+        // 2 means execution may continue and interactive source tracking is
+        // active. Generated LLVM code reuses this result instead of making a
+        // second C ABI call to query the same two flags.
+        return 2;
+    }
+
+    // Preserve the public lifetime-registration path for direct/unbound calls.
+    return swan_runtime_safepoint(context);
+}
+
+extern "C" int32_t swan_runtime_generated_step_checks_enabled(
+    SwanRuntimeContext* context) {
+    return context &&
+        (context->config.max_steps != 0 || context->config.timeout_ns != 0 ||
+         (context->generatedState.load(std::memory_order_acquire) &
+          GeneratedInteractiveMask) != 0);
+}
+
+extern "C" int32_t swan_runtime_generated_current_step_checks_enabled(void) {
+    return swan_runtime_generated_step_checks_enabled(swan_runtime_current());
+}
+
+extern "C" int32_t swan_runtime_generated_source_tracking_enabled(
+    SwanRuntimeContext* context) {
+    return context &&
+        ((context->generatedState.load(std::memory_order_acquire) &
+          GeneratedInteractiveMask) != 0);
+}
+
+extern "C" int32_t swan_runtime_generated_record_steps(
+    SwanRuntimeContext* context, uint64_t steps) {
+    if (!context) return 1;
+    // Exact-budget, timed, and interactive configurations account for
+    // every instruction through swan_runtime_consume_steps. Only the truly
+    // unbounded fast path publishes generated batches to the metrics counter.
+    const uint32_t accountingState =
+        context->generatedState.load(std::memory_order_acquire);
+    if (steps != 0 && context->config.max_steps == 0 &&
+        context->config.timeout_ns == 0 &&
+        (accountingState & GeneratedInteractiveMask) == 0) {
+        uint64_t current = context->steps.load(std::memory_order_relaxed);
+        for (;;) {
+            const uint64_t next =
+                steps > std::numeric_limits<uint64_t>::max() - current
+                    ? std::numeric_limits<uint64_t>::max()
+                    : current + steps;
+            if (context->steps.compare_exchange_weak(
+                    current, next, std::memory_order_relaxed,
+                    std::memory_order_relaxed))
+                break;
+        }
+    }
+
+    // Re-read after accounting so cancellation/failure arriving during the
+    // batch flush is not hidden by the earlier metrics-mode snapshot.
+    const uint32_t state =
+        context->generatedState.load(std::memory_order_acquire);
+    // Batched accounting replaces per-instruction cancellation checks only
+    // for unlimited runs. Poll at each block flush so cancellation during a
+    // straight-line block is still observed before control leaves that block.
+    if (state & GeneratedFailed) return 0;
+    if (state & GeneratedCancelled) {
+        setError(context, SWAN_RUNTIME_ERROR_CANCELLED,
+                 "Execution cancelled", 0, 0);
+        return 0;
+    }
+    return 1;
 }
 
 extern "C" int32_t swan_runtime_generated_consume_steps(
@@ -419,6 +575,7 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
             context->error.kind = SWAN_RUNTIME_ERROR_HOST;
             copyText(context->error.message, "Unable to register cleanup callback");
             context->errors.fetch_add(1, std::memory_order_relaxed);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
             context->failed.store(true, std::memory_order_release);
         }
         return 0;
@@ -454,6 +611,7 @@ extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
                 copyText(context->error.message,
                          "Unable to register runtime task lifetime");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
                 context->failed.store(true, std::memory_order_release);
             }
         }
@@ -475,6 +633,7 @@ extern "C" void swan_runtime_task_leave(SwanRuntimeContext* context) {
 
 extern "C" void swan_runtime_cancel(SwanRuntimeContext* context) {
     if (!context) return;
+    setGeneratedStateFlag(context, GeneratedCancelled, true);
     context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
 }
@@ -486,6 +645,8 @@ extern "C" void swan_runtime_request_pause(SwanRuntimeContext* context) {
     if (!context) return;
     std::lock_guard<std::mutex> lock(context->mutex);
     context->paused = true;
+    context->pauseRequested.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedPauseRequested, true);
 }
 
 extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
@@ -493,6 +654,8 @@ extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
     {
         std::lock_guard<std::mutex> lock(context->mutex);
         context->paused = false;
+        context->pauseRequested.store(false, std::memory_order_release);
+        setGeneratedStateFlag(context, GeneratedPauseRequested, false);
     }
     context->pauseChanged.notify_all();
 }
@@ -503,6 +666,8 @@ extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
     std::lock_guard<std::mutex> lock(context->mutex);
     context->debugHook = hook;
     context->debugUserData = userData;
+    context->debuggerHookInstalled.store(hook != nullptr, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedDebuggerInstalled, hook != nullptr);
 }
 
 extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
@@ -530,6 +695,7 @@ extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
                 copyText(context->error.message,
                          "Unable to register runtime safepoint lifetime");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
                 context->failed.store(true, std::memory_order_release);
             }
             return 0;
@@ -598,9 +764,13 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
         setError(context, SWAN_RUNTIME_ERROR_CANCELLED, "Execution cancelled", 0, 0);
         return 0;
     }
+    // The clock is an injectable host callback and can be relatively costly.
+    // Do not invoke it at every generated safepoint when no timeout exists.
+    if (context->config.timeout_ns == 0) return 1;
     const uint64_t currentTime = context->now();
-    if (context->config.timeout_ns && currentTime >= context->startedAt &&
+    if (currentTime >= context->startedAt &&
         currentTime - context->startedAt >= context->config.timeout_ns) {
+    setGeneratedStateFlag(context, GeneratedCancelled, true);
         context->cancelled.store(true, std::memory_order_release);
         setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
         return 0;
@@ -609,15 +779,41 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
 }
 
 extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint64_t amount) {
-    if (!context || !swan_runtime_check(context)) return 0;
-    if (!context->config.max_steps) {
+    if (!context) return 0;
+
+    // Generated code already polls the full runtime state at each basic-block
+    // safepoint. In the common unlimited-execution configuration, instruction
+    // accounting only needs to observe sticky failure/cancellation flags here;
+    // calling swan_runtime_check for every IR instruction also reads the clock
+    // and repeats timeout bookkeeping on the loop's hottest path.
+    const auto addStepsSaturating = [context, amount] {
+        // Preserve saturation under concurrent callers. Generated code uses
+        // larger batches, so this retry loop is not on its ordinary hot path.
         uint64_t current = context->steps.load(std::memory_order_relaxed);
         for (;;) {
-            const uint64_t next = amount > std::numeric_limits<uint64_t>::max() - current
-                ? std::numeric_limits<uint64_t>::max() : current + amount;
-            if (context->steps.compare_exchange_weak(current, next,
-                std::memory_order_relaxed, std::memory_order_relaxed)) return 1;
+            const uint64_t next =
+                amount > std::numeric_limits<uint64_t>::max() - current
+                    ? std::numeric_limits<uint64_t>::max()
+                    : current + amount;
+            if (context->steps.compare_exchange_weak(
+                    current, next, std::memory_order_relaxed,
+                    std::memory_order_relaxed))
+                return;
         }
+    };
+
+    if (context->config.max_steps == 0 && context->config.timeout_ns == 0) {
+        if (context->failed.load(std::memory_order_acquire) ||
+            context->cancelled.load(std::memory_order_acquire))
+            return 0;
+        addStepsSaturating();
+        return 1;
+    }
+
+    if (!swan_runtime_check(context)) return 0;
+    if (!context->config.max_steps) {
+        addStepsSaturating();
+        return 1;
     }
     uint64_t current = context->steps.load(std::memory_order_relaxed);
     for (;;) {
@@ -715,6 +911,7 @@ extern "C" void swan_runtime_clear_error(SwanRuntimeContext* context) {
     std::lock_guard<std::mutex> lock(context->mutex);
     context->error = {};
     context->failed.store(false, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedFailed, false);
 }
 
 extern "C" void* swan_runtime_alloc(SwanRuntimeContext* context, uint64_t bytes) {
