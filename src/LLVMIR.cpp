@@ -809,7 +809,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall ||
      i.opcode == ir::Opcode::ArrayConstruct || i.opcode == ir::Opcode::EnumConstruct ||
      i.opcode == ir::Opcode::TaskConstruct || i.opcode == ir::Opcode::TaskGet ||
-     i.opcode == ir::Opcode::FunctionReference || i.opcode == ir::Opcode::Allocate ||
+     i.opcode == ir::Opcode::FunctionReference ||
      i.opcode == ir::Opcode::GetMember || i.opcode == ir::Opcode::SetMember ||
      i.opcode == ir::Opcode::GetIndex || i.opcode == ir::Opcode::SetIndex ||
      i.opcode == ir::Opcode::IteratorBegin || i.opcode == ir::Opcode::IteratorHasNext ||
