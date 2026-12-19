@@ -151,7 +151,7 @@ jobs:
               "operation": "runtime-seeded signed 64-bit recurrence with a 31-bit mask per iteration",
               "input": "both programs receive ASCII '1' through stdin; 20 * 49 + 20 sets each loop bound to 1000",
               "repetitions": repetitions,
-              "optimization": "Swan -O3; Rust rustc -C opt-level=3 -C codegen-units=1",
+              "optimization": "Swan -O3 with detected host target; Rust rustc -C opt-level=3 -C codegen-units=1 -C target-cpu=native",
               "memory_method": "Linux /proc VmRSS sampled every 1 ms",
               "checksum": expected,
               "results": results,
