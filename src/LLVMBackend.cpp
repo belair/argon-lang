@@ -102,7 +102,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             llvm::Triple(targetTriple),
             hostTarget.first,
             hostTarget.second, targetOptions,
-            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Default, false
+            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Aggressive, false
         )
     );
 #elif LLVM_VERSION_MAJOR >= 18
@@ -111,7 +111,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions,
-            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Default, false
+            std::nullopt, std::nullopt, llvm::CodeGenOptLevel::Aggressive, false
         )
     );
 #else
@@ -120,7 +120,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
             targetTriple,
             hostTarget.first,
             hostTarget.second, targetOptions, llvm::None,
-            llvm::None, llvm::CodeGenOpt::Default
+            llvm::None, llvm::CodeGenOpt::Aggressive
         )
     );
 #endif
@@ -147,7 +147,7 @@ pipeline::StageResult Optimizer::run(LLVMModuleResult& result, unsigned optimiza
         return stage;
     }
 
-    llvm::PassBuilder passBuilder;
+    llvm::PassBuilder passBuilder(optimizationTarget.get());
     llvm::LoopAnalysisManager loopAnalysisManager;
     llvm::FunctionAnalysisManager functionAnalysisManager;
     llvm::CGSCCAnalysisManager cgsccAnalysisManager;
@@ -254,7 +254,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel, std::nullopt,
-            llvm::CodeGenOptLevel::Default, false
+            llvm::CodeGenOptLevel::Aggressive, false
         )
     );
 #elif LLVM_VERSION_MAJOR >= 18
@@ -268,7 +268,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel, std::nullopt,
-            llvm::CodeGenOptLevel::Default, false
+            llvm::CodeGenOptLevel::Aggressive, false
         )
     );
 #else
@@ -282,7 +282,7 @@ pipeline::StageResult TargetCodeGenerator::run(
             cpu.empty() ? hostTarget.first : cpu,
             cpu.empty() ? hostTarget.second : "",
             options, relocationModel,
-            llvm::None, llvm::CodeGenOpt::Default
+            llvm::None, llvm::CodeGenOpt::Aggressive
         )
     );
 #endif
