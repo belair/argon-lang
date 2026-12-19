@@ -340,7 +340,7 @@ control-flow grammar:
 |---|---|
 | Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `&=`, `|=`, `^=`, `<<=`, `>>=`, `>>>=`, `??=` |
 | Arithmetic | `+`, `-`, `*`, `/`, `%`, `**`, `++`, `--` |
-| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=`, `<=>` |
+| Comparison and membership | `==`, `!=`, `<`, `<=`, `>`, `>=`, `<=>`, `in`, `is`, `as` |
 | Logical | `!`, `not`, `&&`, `and`, `||`, `or`, `^^` |
 | Bitwise and shifts | `~`, `&`, `|`, `^`, `<<`, `>>`, `>>>` |
 | Null-coalescing and optional access | `??`, `??=`, `?.`, `?[` |
