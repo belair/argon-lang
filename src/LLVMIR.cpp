@@ -1072,15 +1072,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       llvm::Value* address=p;
       if(address->getType()!=expectedPointer)
        address=b.CreateBitCast(address,expectedPointer,"store.address");
-      if (storageTypes.count(p) && x->getType()->isPointerTy() &&
-          !stackArrayStorageSlots.count(i.operands[0])) {
-       auto* previous = b.CreateLoad(x->getType(), address, "store.previous");
-       auto* bytePointer = llvm::PointerType::getUnqual(c);
-       auto* release = runtimeFunction("__swan_release", llvm::Type::getVoidTy(c),
-                                        {bytePointer}, i.location);
-       if (release)
-        b.CreateCall(release, {b.CreateBitCast(previous, bytePointer)});
-      }
+      // Do not infer ownership from LLVM's pointer type. CMM has already
+      // inserted the precise retain/release operations for managed values.
+      // Releasing every pointer-valued slot here also releases borrowed pointers,
+      // function references, and values whose replacement cleanup CMM emitted.
       b.CreateStore(x,address);
       if (i.symbol != ir::InvalidSymbol && i.operands.size() > 1 &&
           callableTypes.count(i.operands[1]))
@@ -1276,13 +1271,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       base,llvm::PointerType::getUnqual(aggregateTypes.at(aggregate->name)),i.text+".base"
      );
      auto* address=b.CreateStructGEP(aggregateTypes.at(aggregate->name),structPointer,index,i.text+".addr");
-     if (storageTypes.count(base) && fieldType->isPointerTy()) {
-      auto* previous = b.CreateLoad(fieldType, address, i.text + ".previous");
-      auto* bytePointer = llvm::PointerType::getUnqual(c);
-      auto* release = runtimeFunction("__swan_release", llvm::Type::getVoidTy(c),
-                                      {bytePointer}, i.location);
-      if (release) b.CreateCall(release, {b.CreateBitCast(previous, bytePointer)});
-     }
+     // CMM owns aggregate-field lifetime transitions. LLVM pointer-typed
+     // fields are not necessarily managed objects, so do not add an implicit
+     // release here; that can duplicate CMM cleanup or release a borrowed value.
      b.CreateStore(value,address);break;
     }
     case ir::Opcode::ArrayConstruct: {
