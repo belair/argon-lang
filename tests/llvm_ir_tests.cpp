@@ -1298,5 +1298,40 @@ int main() {
         }
     }
     assert(sawFloatAdd);
+
+    // Raw pointer slots must not trigger managed-object releases. CMM owns
+    // managed-value cleanup; LLVM pointer representation alone proves nothing.
+    ir::Module rawPointerStore;
+    semantic::SymbolInfo rawPointerSymbol;
+    rawPointerSymbol.id = 90;
+    rawPointerSymbol.kind = semantic::SymbolKind::Variable;
+    rawPointerSymbol.name = "raw";
+    rawPointerSymbol.declaredType = "ptr";
+    rawPointerStore.symbols.push_back(rawPointerSymbol);
+    ir::Function rawPointerFunction;
+    rawPointerFunction.name = "store_raw_pointer";
+    rawPointerFunction.returnType = {ir::TypeKind::Void, "void"};
+    rawPointerFunction.parameters.push_back(
+        {91, ir::InvalidSymbol, "value", {ir::TypeKind::Pointer, "ptr"}});
+    ir::BasicBlock rawPointerEntry;
+    rawPointerEntry.id = 1;
+    rawPointerEntry.name = "entry";
+    ir::Instruction rawPointerSlot;
+    rawPointerSlot.opcode = ir::Opcode::Allocate;
+    rawPointerSlot.result = 92;
+    rawPointerSlot.type = {ir::TypeKind::Pointer, "ptr"};
+    rawPointerSlot.text = "raw";
+    rawPointerSlot.symbol = 90;
+    rawPointerEntry.instructions.push_back(rawPointerSlot);
+    ir::Instruction rawPointerWrite;
+    rawPointerWrite.opcode = ir::Opcode::Store;
+    rawPointerWrite.operands = {92, 91};
+    rawPointerEntry.instructions.push_back(rawPointerWrite);
+    rawPointerEntry.terminator.kind = ir::Terminator::Kind::Return;
+    rawPointerFunction.blocks.push_back(rawPointerEntry);
+    rawPointerStore.functions.push_back(rawPointerFunction);
+    const auto rawPointerLLVM = llvm_backend::IRGenerator{}.generate(rawPointerStore);
+    assert(rawPointerLLVM.ok());
+    assert(rawPointerLLVM.module->getFunction("__swan_release") == nullptr);
     return 0;
 }
