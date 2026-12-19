@@ -225,6 +225,18 @@ static void testCompleteOperationalOperatorTokens() {
         if (kind != TokenKind::Newline && kind != TokenKind::EndOfFile)
             actual.push_back(kind);
     }
+    if (actual != expected) {
+        std::fprintf(stderr, "operator token mismatch: expected %zu tokens, got %zu\\n",
+                     expected.size(), actual.size());
+        for (std::size_t index = 0; index < actual.size(); ++index) {
+            const auto name = swanc::tokenKindName(actual[index]);
+            std::fprintf(stderr, "  actual[%zu] = %s\\n", index, name.c_str());
+        }
+        for (std::size_t index = 0; index < expected.size(); ++index) {
+            const auto name = swanc::tokenKindName(expected[index]);
+            std::fprintf(stderr, "  expected[%zu] = %s\\n", index, name.c_str());
+        }
+    }
     CHECK(actual == expected);
 }
 
