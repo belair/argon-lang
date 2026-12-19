@@ -202,6 +202,14 @@ int main() {
     bitwiseEntry.terminator.value = 15;
     bitwiseAnd.blocks.push_back(bitwiseEntry);
     source.functions.push_back(bitwiseAnd);
+    ir::Function bitwiseOr = bitwiseAnd;
+    bitwiseOr.name = "bitwise_or";
+    bitwiseOr.blocks.front().instructions.front().text = "|";
+    source.functions.push_back(bitwiseOr);
+    ir::Function bitwiseXor = bitwiseAnd;
+    bitwiseXor.name = "bitwise_xor";
+    bitwiseXor.blocks.front().instructions.front().text = "^";
+    source.functions.push_back(bitwiseXor);
 
     std::cerr << "llvm-ir-test: base module generation\n";
     auto generated = llvm_backend::IRGenerator{}.generate(source);
@@ -228,6 +236,19 @@ int main() {
         }
     }
     assert(sawBitwiseAnd);
+    auto hasBitwiseOpcode = [&](const char* functionName, unsigned opcode) {
+        auto* function = generated.module->getFunction(functionName);
+        assert(function);
+        for (const auto& block : *function) {
+            for (const auto& instruction : block) {
+                const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
+                if (binary && binary->getOpcode() == opcode) return true;
+            }
+        }
+        return false;
+    };
+    assert(hasBitwiseOpcode("bitwise_or", llvm::Instruction::Or));
+    assert(hasBitwiseOpcode("bitwise_xor", llvm::Instruction::Xor));
 
     auto* loweredCalculate = generated.module->getFunction("calculate");
     bool sawGeneratedEnter = false;
