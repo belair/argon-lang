@@ -517,9 +517,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    loopOperands.push_back(llvm::MDNode::get(c, {
     llvm::MDString::get(c, "llvm.loop.unroll.count"),
     llvm::ConstantAsMetadata::get(
-     // Keep the unroll factor small: larger factors increased code size
-     // and regressed the 1-billion-iteration runtime benchmark.
-     llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 8))
+     // A moderate unroll factor amortizes loop-control and runtime-poll
+     // overhead while limiting code growth. The benchmark workflow guards
+     // against regressions in the large-loop workload.
+     llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 16))
    }));
    auto* loopId = llvm::MDNode::getDistinct(c, loopOperands);
    loopId->replaceOperandWith(0, loopId);
