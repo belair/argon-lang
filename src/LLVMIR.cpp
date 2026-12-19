@@ -234,7 +234,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
   "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
- runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::ReadOnly);
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
