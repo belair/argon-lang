@@ -466,14 +466,29 @@ extern "C" int32_t swan_runtime_generated_source_tracking_enabled(
          context->debuggerHookInstalled.load(std::memory_order_acquire));
 }
 
-extern "C" void swan_runtime_generated_record_steps(
+extern "C" int32_t swan_runtime_generated_record_steps(
     SwanRuntimeContext* context, uint64_t steps) {
-    if (!context || steps == 0) return;
-    const uint64_t previous =
-        context->steps.fetch_add(steps, std::memory_order_relaxed);
-    if (steps > std::numeric_limits<uint64_t>::max() - previous)
-        context->steps.store(std::numeric_limits<uint64_t>::max(),
-                             std::memory_order_relaxed);
+    if (!context) return 1;
+    if (steps != 0) {
+        const uint64_t previous =
+            context->steps.fetch_add(steps, std::memory_order_relaxed);
+        if (steps > std::numeric_limits<uint64_t>::max() - previous)
+            context->steps.store(std::numeric_limits<uint64_t>::max(),
+                                 std::memory_order_relaxed);
+    }
+
+    // Batched accounting replaces per-instruction cancellation checks only
+    // for unlimited runs. Poll at each block flush so cancellation during a
+    // straight-line block is still observed before control leaves that block.
+    const uint32_t state =
+        context->generatedState.load(std::memory_order_acquire);
+    if (state & GeneratedFailed) return 0;
+    if (state & GeneratedCancelled) {
+        setError(context, SWAN_RUNTIME_ERROR_CANCELLED,
+                 "Execution cancelled", 0, 0);
+        return 0;
+    }
+    return 1;
 }
 
 extern "C" int32_t swan_runtime_generated_consume_steps(
