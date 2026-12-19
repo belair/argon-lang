@@ -384,6 +384,17 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
     return swan_runtime_update_frame_location(context, fileName, line, column);
 }
 
+static_assert(std::atomic<uint32_t>::is_always_lock_free,
+              "Generated runtime state polling requires lock-free 32-bit atomics");
+static_assert(sizeof(std::atomic<uint32_t>) == sizeof(uint32_t),
+              "Generated runtime state pointer must have the native uint32_t layout");
+static_assert(alignof(std::atomic<uint32_t>) >= alignof(uint32_t),
+              "Generated runtime state pointer must satisfy uint32_t alignment");
+
+extern "C" void* swan_runtime_generated_state_pointer(SwanRuntimeContext* context) {
+    return context ? static_cast<void*>(&context->generatedState) : nullptr;
+}
+
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
     if (!context) return 1;
 
