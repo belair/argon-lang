@@ -863,8 +863,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    // Pure scalar blocks cannot enter the runtime or fail through a structured
     // runtime operation. Charge their instruction count once per block rather
     // than emitting a load/add/store sequence for every IR instruction.
-    const bool blockCanBatchSteps = std::all_of(
-     bb.instructions.begin(), bb.instructions.end(),
+    const bool blockCanBatchSteps = bb.instructions.size() <= 256 &&
+     std::all_of(bb.instructions.begin(), bb.instructions.end(),
      [](const ir::Instruction& instruction) {
       switch (instruction.opcode) {
       case ir::Opcode::Constant:
