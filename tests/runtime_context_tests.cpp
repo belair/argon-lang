@@ -234,6 +234,11 @@ int main() {
     SwanRuntimeContext* context = swan_runtime_create(&config);
     assert(context);
     assert(swan_runtime_generated_step_checks_enabled(context));
+    assert(!swan_runtime_generated_source_tracking_enabled(context));
+    swan_runtime_set_debugger_hook(context, debugHook, nullptr);
+    assert(swan_runtime_generated_source_tracking_enabled(context));
+    swan_runtime_set_debugger_hook(context, nullptr, nullptr);
+    assert(!swan_runtime_generated_source_tracking_enabled(context));
     SwanRuntimeError error{};
 
     assert(swan_runtime_current() == nullptr);
