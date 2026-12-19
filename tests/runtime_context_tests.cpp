@@ -80,6 +80,20 @@ void destroyFromDebugHook(void*, const SwanRuntimeFrame*) {
 }
 
 int main() {
+    assert(!swan_runtime_generated_current_step_checks_enabled());
+
+    // The specialized generated-code dispatcher must select exact checks
+    // whenever the currently bound context has a step budget or timeout.
+    SwanRuntimeConfig dispatchConfig{};
+    dispatchConfig.max_steps = 8;
+    SwanRuntimeContext* dispatchContext = swan_runtime_create(&dispatchConfig);
+    assert(dispatchContext);
+    assert(swan_runtime_set_current(dispatchContext) == nullptr);
+    assert(swan_runtime_generated_current_step_checks_enabled());
+    assert(swan_runtime_set_current(nullptr) == dispatchContext);
+    assert(!swan_runtime_generated_current_step_checks_enabled());
+    swan_runtime_destroy(dispatchContext);
+
     // Generated code remains runnable without an embedding runtime context.
     assert(swan_runtime_generated_update_frame_location(nullptr, nullptr, 1, 1));
 
