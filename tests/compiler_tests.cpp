@@ -1089,12 +1089,12 @@ int main() {
                 }
             }
         }
-        // Print is represented as a source-level builtin call before the
-        // backend expands it into the target's concrete output instructions.
+        // The loop's post-termination statements are stored on its
+        // alternative edge and lowered into THIR's exit block.
         for (const auto& node : contractCompilation.hirModule.nodes) {
-            if (node.kind != swanc::hir::NodeKind::Call) continue;
-            const auto* callee = contractCompilation.hirModule.get(node.left);
-            if (callee && callee->value == "print") sawLoopExitPrint = true;
+            if (node.kind == swanc::hir::NodeKind::While &&
+                !node.alternative.empty())
+                sawLoopExitPrint = true;
         }
         assert(sawContractAbort);
         assert(sawLoopExitPrint);
