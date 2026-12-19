@@ -472,6 +472,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   }
   std::unordered_set<ir::BlockId> innermostUnrollHeaders;
   std::unordered_set<ir::BlockId> sourceLoopBlocks;
+  std::unordered_map<ir::BlockId, std::size_t> sourceLoopInstructionCounts;
   std::unordered_set<ir::BlockId> sourceBackedgeLatches;
   for (const auto& [header, latch] : sourceBackedges) {
    sourceBackedgeLatches.insert(latch);
@@ -498,11 +499,16 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      break;
     }
    }
-   for (const ir::BlockId member : members)
-    sourceLoopBlocks.insert(member);
    std::size_t instructionCount = 0;
    for (const ir::BlockId member : members)
     instructionCount += f.blocks[sourceBlockOrder[member]].instructions.size();
+   for (const ir::BlockId member : members) {
+    sourceLoopBlocks.insert(member);
+    auto [found, inserted] =
+     sourceLoopInstructionCounts.emplace(member, instructionCount);
+    if (!inserted)
+     found->second = std::min(found->second, instructionCount);
+   }
    if (!containsNestedLoop && members.size() <= 8 && instructionCount <= 64)
     innermostUnrollHeaders.insert(header);
   }
@@ -978,11 +984,16 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const SourceLocation blockLocation = bb.instructions.empty()
     ? SourceLocation{} : bb.instructions.front().location;
    const bool blockIsInLoop = sourceLoopBlocks.count(bb.id) != 0;
-   // Loop blocks poll on their backedges instead of paying a branch at every
-   // block entry. Acyclic blocks retain entry polling; empty loops force a poll.
-   if (!blockIsInLoop || bb.instructions.empty())
+   const auto loopInstructionCount = sourceLoopInstructionCounts.find(bb.id);
+   const bool largeLoopNeedsEntryPoll =
+    loopInstructionCount != sourceLoopInstructionCounts.end() &&
+    loopInstructionCount->second > 4096;
+   // Small loops poll at backedges. Large loops retain block-entry polls so a
+   // single iteration spanning many blocks cannot starve cancellation checks.
+   if (!blockIsInLoop || largeLoopNeedsEntryPoll || bb.instructions.empty())
     emitGeneratedPoll(
-     bb.name, blockLocation, !blockIsInLoop, bb.instructions.empty(), false);
+     bb.name, blockLocation, !blockIsInLoop || largeLoopNeedsEntryPoll,
+     bb.instructions.empty(), false);
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
