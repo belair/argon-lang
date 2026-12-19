@@ -438,7 +438,82 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   };
   VM vals;BM blocks;std::unordered_map<llvm::Value*,llvm::Type*> storageTypes;
   std::unordered_map<ir::ValueId,llvm::FunctionType*> callableTypes;
-  std::unordered_map<ir::SymbolId,llvm::FunctionType*> storageCallableTypes;for(const auto& block:f.blocks)blocks[block.id]=llvm::BasicBlock::Create(c,block.name,fi);
+  std::unordered_map<ir::SymbolId,llvm::FunctionType*> storageCallableTypes;
+  std::unordered_map<ir::BlockId, std::size_t> sourceBlockOrder;
+  std::unordered_map<ir::BlockId, std::vector<ir::BlockId>> sourcePredecessors;
+  for (std::size_t index = 0; index < f.blocks.size(); ++index)
+   sourceBlockOrder[f.blocks[index].id] = index;
+  std::vector<std::pair<ir::BlockId, ir::BlockId>> sourceBackedges;
+  for (const auto& sourceBlock : f.blocks) {
+   const auto& terminator = sourceBlock.terminator;
+   auto addSuccessor = [&](ir::BlockId target) {
+    auto targetOrder = sourceBlockOrder.find(target);
+    if (targetOrder == sourceBlockOrder.end()) return;
+    sourcePredecessors[target].push_back(sourceBlock.id);
+    if (targetOrder->second <= sourceBlockOrder[sourceBlock.id])
+     sourceBackedges.emplace_back(target, sourceBlock.id);
+   };
+   if (terminator.kind == ir::Terminator::Kind::Branch)
+    addSuccessor(terminator.first);
+   else if (terminator.kind == ir::Terminator::Kind::ConditionalBranch) {
+    addSuccessor(terminator.first);
+    addSuccessor(terminator.second);
+   }
+  }
+  std::unordered_set<ir::BlockId> innermostUnrollHeaders;
+  for (const auto& [header, latch] : sourceBackedges) {
+   std::unordered_set<ir::BlockId> members{header, latch};
+   std::vector<ir::BlockId> worklist{latch};
+   while (!worklist.empty()) {
+    const ir::BlockId current = worklist.back();
+    worklist.pop_back();
+    for (const ir::BlockId predecessor : sourcePredecessors[current]) {
+     if (predecessor == header) continue;
+     auto order = sourceBlockOrder.find(predecessor);
+     if (order == sourceBlockOrder.end() ||
+         order->second < sourceBlockOrder[header])
+      continue;
+     if (members.insert(predecessor).second)
+      worklist.push_back(predecessor);
+    }
+   }
+   bool containsNestedLoop = false;
+   for (const auto& [nestedHeader, nestedLatch] : sourceBackedges) {
+    (void)nestedLatch;
+    if (nestedHeader != header && members.count(nestedHeader)) {
+     containsNestedLoop = true;
+     break;
+    }
+   }
+   std::size_t instructionCount = 0;
+   for (const ir::BlockId member : members)
+    instructionCount += f.blocks[sourceBlockOrder[member]].instructions.size();
+   if (!containsNestedLoop && members.size() <= 8 && instructionCount <= 64)
+    innermostUnrollHeaders.insert(header);
+  }
+  std::unordered_map<ir::BlockId, llvm::MDNode*> loopUnrollMetadata;
+  for (const ir::BlockId header : innermostUnrollHeaders) {
+   llvm::SmallVector<llvm::Metadata*, 3> loopOperands;
+   loopOperands.push_back(nullptr);
+   loopOperands.push_back(llvm::MDNode::get(c, {
+    llvm::MDString::get(c, "llvm.loop.unroll.enable")
+   }));
+   loopOperands.push_back(llvm::MDNode::get(c, {
+    llvm::MDString::get(c, "llvm.loop.unroll.count"),
+    llvm::ConstantAsMetadata::get(
+     llvm::ConstantInt::get(llvm::Type::getInt32Ty(c), 8))
+   }));
+   auto* loopId = llvm::MDNode::getDistinct(c, loopOperands);
+   loopId->replaceOperandWith(0, loopId);
+   loopUnrollMetadata.emplace(header, loopId);
+  }
+  auto attachLoopUnrollMetadata = [&](llvm::Instruction* terminator,
+                                      ir::BlockId target) {
+   auto found = loopUnrollMetadata.find(target);
+   if (found != loopUnrollMetadata.end())
+    terminator->setMetadata(llvm::LLVMContext::MD_loop, found->second);
+  };
+  for(const auto& block:f.blocks)blocks[block.id]=llvm::BasicBlock::Create(c,block.name,fi);
   auto a=fi->arg_begin();for(const auto& p:f.parameters){if(a==fi->arg_end())break;if(p.value)vals[p.value]=&*a;++a;}
   llvm::IRBuilder<> b(c);
   auto* sourceEntryBlock = blocks[f.blocks.front().id];
@@ -1750,8 +1825,22 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    // short loop bodies can share one runtime safepoint batch.
    const auto& t=bb.terminator;
    switch(t.kind){
-   case ir::Terminator::Kind::Branch:if(blocks.count(t.first))b.CreateBr(blocks[t.first]);else fail(r.diagnostics,"Missing branch target",t.location);break;
-   case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
+   case ir::Terminator::Kind::Branch:
+    if (blocks.count(t.first)) {
+     auto* branch = b.CreateBr(blocks[t.first]);
+     attachLoopUnrollMetadata(branch, t.first);
+    } else fail(r.diagnostics, "Missing branch target", t.location);
+    break;
+   case ir::Terminator::Kind::ConditionalBranch:
+    if (vals.count(t.condition) && blocks.count(t.first) && blocks.count(t.second) &&
+        vals[t.condition]->getType()->isIntegerTy(1)) {
+     auto* branch = b.CreateCondBr(vals[t.condition], blocks[t.first], blocks[t.second]);
+     if (loopUnrollMetadata.count(t.first))
+      attachLoopUnrollMetadata(branch, t.first);
+     else
+      attachLoopUnrollMetadata(branch, t.second);
+    } else fail(r.diagnostics, "Malformed conditional branch (condition must be bool and targets must exist)", t.location);
+    break;
    case ir::Terminator::Kind::Return: {
     // Publish remaining instruction metrics before the final status check.
     flushPendingSteps(b, true);
