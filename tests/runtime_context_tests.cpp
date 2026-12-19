@@ -94,6 +94,18 @@ int main() {
     assert(!swan_runtime_generated_current_step_checks_enabled());
     swan_runtime_destroy(dispatchContext);
 
+    // Interactive debugger hooks also select the checked safepoint path even
+    // when no instruction budget or timeout is configured.
+    SwanRuntimeContext* interactiveContext = swan_runtime_create(nullptr);
+    assert(interactiveContext);
+    assert(swan_runtime_set_current(interactiveContext) == nullptr);
+    swan_runtime_set_debugger_hook(interactiveContext, debugHook, nullptr);
+    assert(swan_runtime_generated_current_step_checks_enabled());
+    swan_runtime_set_debugger_hook(interactiveContext, nullptr, nullptr);
+    assert(!swan_runtime_generated_current_step_checks_enabled());
+    assert(swan_runtime_set_current(nullptr) == interactiveContext);
+    swan_runtime_destroy(interactiveContext);
+
     // Generated code remains runnable without an embedding runtime context.
     assert(swan_runtime_generated_update_frame_location(nullptr, nullptr, 1, 1));
 
