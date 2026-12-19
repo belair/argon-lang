@@ -985,8 +985,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
-    if ((!innermostNestedLoopBlocks.count(bb.id) || runtimeStepChecksEnabled) &&
-        instructionIndex != 0 && instructionIndex % 4096 == 0) {
+    if (instructionIndex != 0 && instructionIndex % 4096 == 0) {
      commitPendingInstructionCount(b, pendingInstructionCount);
      pendingInstructionCount = 0;
      emitGeneratedPoll(
