@@ -993,8 +993,8 @@ int main() {
 
     auto thenBinding = analyze(
         "fn sequence() -> int\n"
-        "    then final = 1\n"
-        "    return final\n");
+        "    then finalValue = 1\n"
+        "    return finalValue\n");
     assert(thenBinding.ok());
 
     return 0;
