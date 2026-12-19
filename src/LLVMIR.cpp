@@ -228,7 +228,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
   "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
-  "swan_runtime_generated_record_steps", llvm::Type::getVoidTy(c),
+  "swan_runtime_generated_record_steps", i32RuntimeType,
   generatedStepParameters, {});
  auto* runtimeGeneratedConsumeStepsFunction = runtimeFunction(
   "swan_runtime_generated_consume_steps", i32RuntimeType, generatedStepParameters, {});
@@ -518,15 +518,25 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   llvm::IRBuilder<> pendingInitBuilder(pendingSteps->getNextNode());
   pendingInitBuilder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
 
-  auto flushPendingSteps = [&](llvm::IRBuilder<>& builder) {
+  auto flushPendingSteps = [&](llvm::IRBuilder<>& builder, bool checkStatus = true) {
    auto* pending = builder.CreateLoad(i64Type, pendingSteps, "swan.pending.steps.load");
-   builder.CreateCall(runtimeGeneratedRecordStepsFunction, {runtimeContext, pending});
+   auto* result = builder.CreateCall(
+    runtimeGeneratedRecordStepsFunction, {runtimeContext, pending},
+    "swan.runtime.record.steps");
    builder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
+   if (checkStatus) {
+    auto* succeeded = builder.CreateICmpNE(
+     result, llvm::ConstantInt::get(i32RuntimeType, 0));
+    auto* continueBlock = llvm::BasicBlock::Create(
+     c, "swan.runtime.steps.continue", builder.GetInsertBlock()->getParent());
+    builder.CreateCondBr(succeeded, continueBlock, runtimeFailureBlock);
+    builder.SetInsertPoint(continueBlock);
+   }
   };
   // Runtime failures can leave a block before its normal terminator. Flush
   // the instructions already executed in that block before unwinding frames.
   llvm::IRBuilder<> failureFlushBuilder(runtimeFailureBlock, runtimeFailureBlock->begin());
-  flushPendingSteps(failureFlushBuilder);
+  flushPendingSteps(failureFlushBuilder, false);
 
   // Prove a narrow but valuable stack-allocation case: primitive arrays whose
   // only uses are indexing and local-variable loads/stores. Any return, call,
