@@ -160,6 +160,9 @@ int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
                                     uint32_t line, uint32_t column);
 void swan_runtime_generated_leave(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context);
+/* Generated code uses block-local step batches when no exact budget or timeout is active. */
+int32_t swan_runtime_generated_step_checks_enabled(SwanRuntimeContext* context);
+void swan_runtime_generated_record_steps(SwanRuntimeContext* context, uint64_t steps);
 int32_t swan_runtime_generated_consume_steps(SwanRuntimeContext* context, uint64_t steps);
 /* Main-entry helpers create/destroy a default context only when none is bound. */
 SwanRuntimeContext* swan_runtime_generated_main_enter(void);
