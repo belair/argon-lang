@@ -473,11 +473,13 @@ extern "C" int32_t swan_runtime_generated_source_tracking_enabled(
 }
 
 extern "C" int32_t swan_runtime_generated_record_steps(
-    SwanRuntimeContext* context, uint64_t steps, int32_t exactChecksEnabled) {
+    SwanRuntimeContext* context, uint64_t steps) {
     if (!context) return 1;
-    // Checked generated paths account through swan_runtime_consume_steps;
-    // only the unbounded fast path publishes instruction batches here.
-    if (steps != 0 && !exactChecksEnabled) {
+    // Exact-budget and timed configurations already account for every
+    // instruction in swan_runtime_consume_steps. Only unlimited runs publish
+    // this generated-code batch to the metrics counter.
+    if (steps != 0 && context->config.max_steps == 0 &&
+        context->config.timeout_ns == 0) {
         uint64_t current = context->steps.load(std::memory_order_relaxed);
         for (;;) {
             const uint64_t next =
