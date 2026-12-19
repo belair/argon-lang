@@ -224,6 +224,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   {bytePointerType, bytePointerType, i32RuntimeType, i32RuntimeType}, {});
  auto* runtimeGeneratedStepChecksEnabledFunction = runtimeFunction(
   "swan_runtime_generated_step_checks_enabled", i32RuntimeType, {bytePointerType}, {});
+ auto* runtimeGeneratedSourceTrackingEnabledFunction = runtimeFunction(
+  "swan_runtime_generated_source_tracking_enabled", i32RuntimeType, {bytePointerType}, {});
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
   "swan_runtime_generated_record_steps", llvm::Type::getVoidTy(c),
   generatedStepParameters, {});
@@ -234,6 +236,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
      !runtimeUpdateFrameLocationFunction ||
      !runtimeGeneratedStepChecksEnabledFunction ||
+     !runtimeGeneratedSourceTrackingEnabledFunction ||
      !runtimeGeneratedRecordStepsFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
   return r;
@@ -463,6 +466,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    "swan.runtime.step.checks.enabled");
   auto* runtimeStepChecksEnabled = b.CreateICmpNE(
    runtimeStepChecksResult, llvm::ConstantInt::get(i32RuntimeType, 0));
+  auto* runtimeSourceTrackingResult = b.CreateCall(
+   runtimeGeneratedSourceTrackingEnabledFunction, {runtimeContext},
+   "swan.runtime.source.tracking.enabled");
+  auto* runtimeSourceTrackingEnabled = b.CreateICmpNE(
+   runtimeSourceTrackingResult, llvm::ConstantInt::get(i32RuntimeType, 0));
 
   SourceLocation runtimeFrameLocation{};
   for (const auto& sourceBlock : f.blocks) {
@@ -794,13 +802,17 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
 
-    // A basic-block entry establishes the current source location. Refresh it
-    // before calls as well, since calls are the common source of runtime
-    // failures. Updating the mutex-protected frame for every lowered arithmetic
-    // or temporary instruction made loop bodies pay several runtime operations
-    // per source statement without improving diagnostic precision.
-    if(instructionIndex==0 || i.opcode==ir::Opcode::Call ||
-       i.opcode==ir::Opcode::IndirectCall){
+    // Keep precise locations for debugger/pause snapshots and operations
+    // that can enter runtime code. Pure arithmetic and local loads/stores do
+    // not need a mutex-protected frame update on every loop iteration.
+    const bool operationNeedsSourceLocation =
+     i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall ||
+     i.opcode == ir::Opcode::ArrayConstruct || i.opcode == ir::Opcode::EnumConstruct ||
+     i.opcode == ir::Opcode::TaskConstruct || i.opcode == ir::Opcode::TaskGet ||
+     i.opcode == ir::Opcode::FunctionReference ||
+     i.opcode == ir::Opcode::IteratorBegin || i.opcode == ir::Opcode::IteratorHasNext ||
+     i.opcode == ir::Opcode::IteratorNext;
+    auto emitSourceLocationUpdate = [&] {
      llvm::Value* sourceFile = f.sourceFile.empty()
       ? static_cast<llvm::Value*>(llvm::ConstantPointerNull::get(bytePointerType))
       : b.CreateGlobalStringPtr(f.sourceFile, "swan.source.file");
@@ -815,6 +827,22 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
       c, bb.name + ".runtime.location." + std::to_string(instructionIndex), fi);
      b.CreateCondBr(locationSucceeded, locationBlock, runtimeFailureBlock);
      b.SetInsertPoint(locationBlock);
+    };
+    if (operationNeedsSourceLocation) {
+     emitSourceLocationUpdate();
+    } else if (instructionIndex == 0) {
+     // Source locations are refreshed at every block only while interactive
+     // source tracking is enabled. Runtime calls still get exact locations.
+     auto* locationUpdateBlock = llvm::BasicBlock::Create(
+      c, bb.name + ".runtime.location.poll", fi);
+     auto* locationContinueBlock = llvm::BasicBlock::Create(
+      c, bb.name + ".runtime.location.continue", fi);
+     b.CreateCondBr(runtimeSourceTrackingEnabled, locationUpdateBlock,
+                    locationContinueBlock);
+     b.SetInsertPoint(locationUpdateBlock);
+     emitSourceLocationUpdate();
+     b.CreateBr(locationContinueBlock);
+     b.SetInsertPoint(locationContinueBlock);
     }
 
     // In the unlimited configuration, count instructions in a local SSA-
