@@ -344,7 +344,7 @@ control-flow grammar:
 | Logical | `!`, `not`, `&&`, `and`, `||`, `or`, `^^` |
 | Bitwise and shifts | `~`, `&`, `|`, `^`, `<<`, `>>`, `>>>` |
 | Null-coalescing and optional access | `??`, `??=`, `?.`, `?[` |
-| Ranges and structural operators | `..`, `..=`, `..<`, `...`, `->`, `->*`, `=>` |
+| Ranges and structural operators | `..`, `..=`, `..<`, `...`, `.*`, `->`, `->*`, `=>` |
 
 The lexer uses longest-match recognition for overlapping spellings such as
 `>=`/`>`, `>>>=`/`>>>`, and `**=`/`**`. The spellings `//`
