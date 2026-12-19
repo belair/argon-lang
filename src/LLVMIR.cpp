@@ -973,8 +973,9 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const bool blockIsInLoop = sourceLoopBlocks.count(bb.id) != 0;
    // Loop blocks poll on their backedges instead of paying a branch at every
    // block entry. Acyclic blocks retain entry polling; empty loops force a poll.
-   emitGeneratedPoll(
-    bb.name, blockLocation, !blockIsInLoop, bb.instructions.empty());
+   if (!blockIsInLoop || bb.instructions.empty())
+    emitGeneratedPoll(
+     bb.name, blockLocation, !blockIsInLoop, bb.instructions.empty());
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
