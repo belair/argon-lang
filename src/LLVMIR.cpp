@@ -518,7 +518,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   llvm::IRBuilder<> pendingInitBuilder(pendingSteps->getNextNode());
   pendingInitBuilder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
 
-  auto flushPendingSteps = [&](llvm::IRBuilder<>& builder, bool checkStatus = true) {
+  auto flushPendingSteps = [&](llvm::IRBuilder<>& builder, bool checkStatus) {
    auto* pending = builder.CreateLoad(i64Type, pendingSteps, "swan.pending.steps.load");
    auto* result = builder.CreateCall(
     runtimeGeneratedRecordStepsFunction, {runtimeContext, pending},
@@ -874,7 +874,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     b.CreateCondBr(stepSucceeded, instructionBlock, runtimeFailureBlock);
     b.SetInsertPoint(instructionBlock);
     if (i.opcode == ir::Opcode::Call || i.opcode == ir::Opcode::IndirectCall)
-     flushPendingSteps(b);
+     flushPendingSteps(b, true);
     auto op=[&](std::size_t n)->llvm::Value*{if(n>=i.operands.size()||!vals.count(i.operands[n]))return nullptr;return vals[i.operands[n]];};
     llvm::Value* v=nullptr;
     switch(i.opcode){
@@ -1691,7 +1691,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    case ir::Terminator::Kind::ConditionalBranch:if(vals.count(t.condition)&&blocks.count(t.first)&&blocks.count(t.second)&&vals[t.condition]->getType()->isIntegerTy(1))b.CreateCondBr(vals[t.condition],blocks[t.first],blocks[t.second]);else fail(r.diagnostics,"Malformed conditional branch (condition must be bool and targets must exist)",t.location);break;
    case ir::Terminator::Kind::Return: {
     // No successor block will flush this block's pending instruction count.
-    flushPendingSteps(b);
+    flushPendingSteps(b, true);
     // A nested call can fail on its final instruction. Poll once more before
     // returning so the caller cannot accidentally publish a success value.
     auto* returnGuard = b.CreateCall(
@@ -1724,7 +1724,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     break;
    }
    case ir::Terminator::Kind::Unreachable:
-    flushPendingSteps(b);
+    flushPendingSteps(b, true);
     b.CreateCall(runtimeGeneratedLeaveFunction, {runtimeContext});
     if (f.name == "main")
      b.CreateCall(runtimeGeneratedMainLeaveFunction, {runtimeContext});
