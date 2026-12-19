@@ -776,14 +776,19 @@ extern "C" int32_t swan_runtime_consume_steps(SwanRuntimeContext* context, uint6
     // calling swan_runtime_check for every IR instruction also reads the clock
     // and repeats timeout bookkeeping on the loop's hottest path.
     const auto addStepsSaturating = [context, amount] {
-        // Unlimited runs do not need a compare/exchange retry loop for every
-        // generated instruction. fetch_add is one atomic RMW; clamp overflow
-        // back to the documented saturated metric value.
-        const uint64_t previous =
-            context->steps.fetch_add(amount, std::memory_order_relaxed);
-        if (amount > std::numeric_limits<uint64_t>::max() - previous)
-            context->steps.store(std::numeric_limits<uint64_t>::max(),
-                                 std::memory_order_relaxed);
+        // Preserve saturation under concurrent callers. Generated code uses
+        // larger batches, so this retry loop is not on its ordinary hot path.
+        uint64_t current = context->steps.load(std::memory_order_relaxed);
+        for (;;) {
+            const uint64_t next =
+                amount > std::numeric_limits<uint64_t>::max() - current
+                    ? std::numeric_limits<uint64_t>::max()
+                    : current + amount;
+            if (context->steps.compare_exchange_weak(
+                    current, next, std::memory_order_relaxed,
+                    std::memory_order_relaxed))
+                return;
+        }
     };
 
     if (context->config.max_steps == 0 && context->config.timeout_ns == 0) {
