@@ -4,11 +4,12 @@ extern fn getchar() -> int
 fn main() -> int
     var i int = 0
     var checksum int = getchar()
-    while i < 1000
+    var limit int = checksum * 20 + 20
+    while i < limit
         var j int = 0
-        while j < 1000
+        while j < limit
             var k int = 0
-            while k < 1000
+            while k < limit
                 checksum = (checksum * 1664525 + i * 101 + j * 17 + k) & 2147483647
                 k = k + 1
             j = j + 1
