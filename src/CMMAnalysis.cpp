@@ -126,10 +126,12 @@ OwnershipKind ownershipOf(const mir::Module& module, const mir::LocalDecl& local
     case ir::TypeKind::Iterator:
         return OwnershipKind::Owned;
     case ir::TypeKind::Pointer:
-        if (local.originOpcode == ir::Opcode::Constant ||
-            local.originOpcode == ir::Opcode::FunctionReference)
-            return OwnershipKind::Trivial;
-        return OwnershipKind::Owned;
+        // Raw pointers are not CMM-managed allocations. Retaining/releasing
+        // them would perform a synchronized allocation-registry lookup for
+        // every copy and would be rejected as an invalid reference operation.
+        // Managed values have dedicated String/Array/Task/Iterator/Aggregate/
+        // Enum kinds and are handled above.
+        return OwnershipKind::Trivial;
     case ir::TypeKind::Void:
         return OwnershipKind::Trivial;
     case ir::TypeKind::Unknown:
