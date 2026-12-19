@@ -160,8 +160,6 @@ int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
                                     uint32_t line, uint32_t column);
 void swan_runtime_generated_leave(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context);
-/* Compiler-only pointer to the lock-free generated poll state word. */
-void* swan_runtime_generated_state_pointer(SwanRuntimeContext* context);
 int32_t swan_runtime_generated_safepoint_at(SwanRuntimeContext* context,
     const char* file_name, uint32_t line, uint32_t column, uint64_t pending_steps);
 /* Generated code uses block-local step batches when no exact budget or timeout is active. */
