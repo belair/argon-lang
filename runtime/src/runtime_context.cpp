@@ -210,8 +210,8 @@ void setError(SwanRuntimeContext* context, int32_t kind, const char* message,
             context->error.frames[i] = stack[stack.size() - count + i];
     }
     context->errors.fetch_add(1, std::memory_order_relaxed);
-    context->failed.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedFailed, true);
+    context->failed.store(true, std::memory_order_release);
 }
 
 struct RuntimeTaskGuard {
@@ -282,8 +282,8 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
                     ? "Runtime context cannot be destroyed from its active task"
                     : "Runtime context cannot be destroyed from its active safepoint");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
-                context->failed.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedFailed, true);
+                context->failed.store(true, std::memory_order_release);
             }
             return;
         }
@@ -300,8 +300,8 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
         generatedMainOwnedContext = nullptr;
         generatedMainOwnedGeneration = 0;
     }
-    context->cancelled.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedCancelled, true);
+    context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
     std::vector<CleanupEntry> cleanups;
     {
@@ -400,9 +400,14 @@ extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context)
     // thread-id map traffic, and mutex operations entirely.
     const uint32_t generatedState =
         context->generatedState.load(std::memory_order_acquire);
-    if (context->config.timeout_ns == 0 && generatedState == 0)
-        return 1;
-    if (!swan_runtime_check(context)) return 0;
+    if (generatedState & GeneratedFailed) return 0;
+    if (generatedState & GeneratedCancelled) {
+        setError(context, SWAN_RUNTIME_ERROR_CANCELLED,
+                 "Execution cancelled", 0, 0);
+        return 0;
+    }
+    if (context->config.timeout_ns != 0 && !swan_runtime_check(context))
+        return 0;
     if ((generatedState & GeneratedInteractiveMask) == 0)
         return 1;
 
@@ -425,9 +430,14 @@ extern "C" int32_t swan_runtime_generated_safepoint_at(
         generatedTaskDepth != 0) {
         const uint32_t generatedState =
             context->generatedState.load(std::memory_order_acquire);
-        if (context->config.timeout_ns == 0 && generatedState == 0)
-            return 1;
-        if (!swan_runtime_check(context)) return 0;
+        if (generatedState & GeneratedFailed) return 0;
+        if (generatedState & GeneratedCancelled) {
+            setError(context, SWAN_RUNTIME_ERROR_CANCELLED,
+                     "Execution cancelled", 0, 0);
+            return 0;
+        }
+        if (context->config.timeout_ns != 0 && !swan_runtime_check(context))
+            return 0;
         if ((generatedState & GeneratedInteractiveMask) == 0)
             return 1;
         if (!swan_runtime_update_frame_location(context, fileName, line, column))
@@ -529,8 +539,8 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
             context->error.kind = SWAN_RUNTIME_ERROR_HOST;
             copyText(context->error.message, "Unable to register cleanup callback");
             context->errors.fetch_add(1, std::memory_order_relaxed);
-            context->failed.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedFailed, true);
+            context->failed.store(true, std::memory_order_release);
         }
         return 0;
     }
@@ -565,8 +575,8 @@ extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
                 copyText(context->error.message,
                          "Unable to register runtime task lifetime");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
-                context->failed.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedFailed, true);
+                context->failed.store(true, std::memory_order_release);
             }
         }
     }
@@ -587,8 +597,8 @@ extern "C" void swan_runtime_task_leave(SwanRuntimeContext* context) {
 
 extern "C" void swan_runtime_cancel(SwanRuntimeContext* context) {
     if (!context) return;
-    context->cancelled.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedCancelled, true);
+    context->cancelled.store(true, std::memory_order_release);
     context->pauseChanged.notify_all();
 }
 extern "C" int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context) {
@@ -649,8 +659,8 @@ extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
                 copyText(context->error.message,
                          "Unable to register runtime safepoint lifetime");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
-                context->failed.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedFailed, true);
+                context->failed.store(true, std::memory_order_release);
             }
             return 0;
         }
@@ -724,8 +734,8 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
     const uint64_t currentTime = context->now();
     if (currentTime >= context->startedAt &&
         currentTime - context->startedAt >= context->config.timeout_ns) {
-        context->cancelled.store(true, std::memory_order_release);
     setGeneratedStateFlag(context, GeneratedCancelled, true);
+        context->cancelled.store(true, std::memory_order_release);
         setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
         return 0;
     }
