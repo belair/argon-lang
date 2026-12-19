@@ -1,8 +1,9 @@
 extern fn printf(format str, value int) -> int
+extern fn getchar() -> int
 
 fn main() -> int
     var i int = 0
-    var checksum int = 1
+    var checksum int = getchar()
     while i < 1000
         var j int = 0
         while j < 1000
