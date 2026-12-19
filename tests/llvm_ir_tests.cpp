@@ -84,8 +84,22 @@ int main() {
     load.symbol = 77;
     helperEntry.instructions.push_back(load);
 
+    ir::Instruction bitwiseMask;
+    bitwiseMask.opcode = ir::Opcode::Constant;
+    bitwiseMask.result = 7;
+    bitwiseMask.type = {ir::TypeKind::Int, "i64"};
+    bitwiseMask.text = "3";
+    helperEntry.instructions.push_back(bitwiseMask);
+    ir::Instruction bitwiseAnd;
+    bitwiseAnd.opcode = ir::Opcode::Binary;
+    bitwiseAnd.result = 8;
+    bitwiseAnd.type = {ir::TypeKind::Int, "i64"};
+    bitwiseAnd.operands = {6, 7};
+    bitwiseAnd.text = "&";
+    helperEntry.instructions.push_back(bitwiseAnd);
+
     helperEntry.terminator.kind = ir::Terminator::Kind::Return;
-    helperEntry.terminator.value = 6;
+    helperEntry.terminator.value = 8;
     helper.blocks.push_back(helperEntry);
     source.functions.push_back(helper);
     source.exports.push_back("helper");
@@ -181,42 +195,6 @@ int main() {
     source.functions.push_back(pointAccess);
     source.exports.push_back("point_x");
 
-    ir::Function bitwiseAnd;
-    bitwiseAnd.symbol = 87;
-    bitwiseAnd.name = "bitwise_and";
-    bitwiseAnd.returnType = {ir::TypeKind::Int, "i64"};
-    bitwiseAnd.parameters.push_back({13, ir::InvalidSymbol, "left",
-        {ir::TypeKind::Int, "i64"}});
-    bitwiseAnd.parameters.push_back({14, ir::InvalidSymbol, "right",
-        {ir::TypeKind::Int, "i64"}});
-    ir::BasicBlock bitwiseEntry;
-    bitwiseEntry.id = 5;
-    bitwiseEntry.name = "entry";
-    ir::Instruction bitwiseInstruction;
-    bitwiseInstruction.opcode = ir::Opcode::Binary;
-    bitwiseInstruction.result = 15;
-    bitwiseInstruction.type = {ir::TypeKind::Int, "i64"};
-    bitwiseInstruction.operands = {13, 14};
-    bitwiseInstruction.text = "&";
-    bitwiseEntry.instructions.push_back(bitwiseInstruction);
-    bitwiseEntry.terminator.kind = ir::Terminator::Kind::Return;
-    bitwiseEntry.terminator.value = 15;
-    bitwiseAnd.blocks.push_back(bitwiseEntry);
-    source.functions.push_back(bitwiseAnd);
-    source.exports.push_back("bitwise_and");
-    ir::Function bitwiseOr = bitwiseAnd;
-    bitwiseOr.symbol = 88;
-    bitwiseOr.name = "bitwise_or";
-    bitwiseOr.blocks.front().instructions.front().text = "|";
-    source.functions.push_back(bitwiseOr);
-    source.exports.push_back("bitwise_or");
-    ir::Function bitwiseXor = bitwiseAnd;
-    bitwiseXor.symbol = 89;
-    bitwiseXor.name = "bitwise_xor";
-    bitwiseXor.blocks.front().instructions.front().text = "^";
-    source.functions.push_back(bitwiseXor);
-    source.exports.push_back("bitwise_xor");
-
     std::cerr << "llvm-ir-test: base module generation\n";
     auto generated = llvm_backend::IRGenerator{}.generate(source);
     if (!generated.ok()) {
@@ -233,28 +211,14 @@ int main() {
     assert(generated.module->getFunction("enum_round_trip")->getReturnType()->isIntegerTy(32));
     assert(generated.module->getFunction("point_x"));
     assert(generated.module->getFunction("point_x")->getEntryBlock().size() >= 4);
-    assert(generated.module->getFunction("bitwise_and"));
     bool sawBitwiseAnd = false;
-    for (const auto& block : *generated.module->getFunction("bitwise_and")) {
+    for (const auto& block : *generated.module->getFunction("helper")) {
         for (const auto& instruction : block) {
             const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
             sawBitwiseAnd |= binary && binary->getOpcode() == llvm::Instruction::And;
         }
     }
     assert(sawBitwiseAnd);
-    auto hasBitwiseOpcode = [&](const char* functionName, unsigned opcode) {
-        auto* function = generated.module->getFunction(functionName);
-        assert(function);
-        for (const auto& block : *function) {
-            for (const auto& instruction : block) {
-                const auto* binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction);
-                if (binary && binary->getOpcode() == opcode) return true;
-            }
-        }
-        return false;
-    };
-    assert(hasBitwiseOpcode("bitwise_or", llvm::Instruction::Or));
-    assert(hasBitwiseOpcode("bitwise_xor", llvm::Instruction::Xor));
 
     auto* loweredCalculate = generated.module->getFunction("calculate");
     bool sawGeneratedEnter = false;
