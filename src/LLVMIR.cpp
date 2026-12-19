@@ -471,7 +471,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    }
   }
   std::unordered_set<ir::BlockId> innermostUnrollHeaders;
+  std::unordered_set<ir::BlockId> sourceLoopBlocks;
+  std::unordered_set<ir::BlockId> sourceBackedgeLatches;
   for (const auto& [header, latch] : sourceBackedges) {
+   sourceBackedgeLatches.insert(latch);
    std::unordered_set<ir::BlockId> members{header, latch};
    std::vector<ir::BlockId> worklist{latch};
    while (!worklist.empty()) {
@@ -495,6 +498,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      break;
     }
    }
+   for (const ir::BlockId member : members)
+    sourceLoopBlocks.insert(member);
    std::size_t instructionCount = 0;
    for (const ir::BlockId member : members)
     instructionCount += f.blocks[sourceBlockOrder[member]].instructions.size();
@@ -950,7 +955,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    };
    const SourceLocation blockLocation = bb.instructions.empty()
     ? SourceLocation{} : bb.instructions.front().location;
-   emitGeneratedPoll(bb.name, blockLocation, true, bb.instructions.empty());
+   const bool blockIsInLoop = sourceLoopBlocks.count(bb.id) != 0;
+   // Loop blocks poll on their backedges instead of paying a branch at every
+   // block entry. Acyclic blocks retain entry polling; empty loops force a poll.
+   emitGeneratedPoll(
+    bb.name, blockLocation, !blockIsInLoop, bb.instructions.empty());
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
@@ -1825,6 +1834,10 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    // Keep pending instruction counts across ordinary branch edges so
    // short loop bodies can share one runtime safepoint batch.
    const auto& t=bb.terminator;
+   if (sourceBackedgeLatches.count(bb.id) && !bb.instructions.empty()) {
+    const SourceLocation backedgeLocation = bb.instructions.back().location;
+    emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false);
+   }
    switch(t.kind){
    case ir::Terminator::Kind::Branch:
     if (blocks.count(t.first)) {
