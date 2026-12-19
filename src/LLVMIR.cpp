@@ -473,7 +473,6 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
   std::unordered_set<ir::BlockId> innermostUnrollHeaders;
   std::unordered_set<ir::BlockId> sourceLoopBlocks;
   std::unordered_set<ir::BlockId> sourceBackedgeLatches;
-  std::unordered_map<ir::BlockId, std::unordered_set<ir::BlockId>> sourceLoopMembers;
   for (const auto& [header, latch] : sourceBackedges) {
    sourceBackedgeLatches.insert(latch);
    std::unordered_set<ir::BlockId> members{header, latch};
@@ -501,37 +500,11 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    }
    for (const ir::BlockId member : members)
     sourceLoopBlocks.insert(member);
-   sourceLoopMembers[header] = members;
    std::size_t instructionCount = 0;
    for (const ir::BlockId member : members)
     instructionCount += f.blocks[sourceBlockOrder[member]].instructions.size();
    if (!containsNestedLoop && members.size() <= 8 && instructionCount <= 64)
     innermostUnrollHeaders.insert(header);
-  }
-
-  // In a nested loop nest, the innermost loop's parent provides a bounded
-  // cooperative safepoint. Keep fast-path inner-loop bodies free of poll
-  // branches; checked/interactive clones still poll at every inner latch.
-  std::unordered_set<ir::BlockId> innermostNestedLoopBlocks;
-  std::unordered_set<ir::BlockId> innermostNestedLoopLatches;
-  for (const auto& [innerHeader, innerLatch] : sourceBackedges) {
-   auto innerMembers = sourceLoopMembers.find(innerHeader);
-   if (innerMembers == sourceLoopMembers.end()) continue;
-   bool hasNestedChild = false;
-   bool hasParentLoop = false;
-   for (const auto& [otherHeader, otherLatch] : sourceBackedges) {
-    (void)otherLatch;
-    if (otherHeader == innerHeader) continue;
-    auto otherMembers = sourceLoopMembers.find(otherHeader);
-    if (otherMembers == sourceLoopMembers.end()) continue;
-    if (innerMembers->second.count(otherHeader)) hasNestedChild = true;
-    if (otherMembers->second.count(innerHeader)) hasParentLoop = true;
-   }
-   if (!hasNestedChild && hasParentLoop) {
-    innermostNestedLoopBlocks.insert(
-     innerMembers->second.begin(), innerMembers->second.end());
-    innermostNestedLoopLatches.insert(innerLatch);
-   }
   }
 
   std::unordered_map<ir::BlockId, llvm::MDNode*> loopUnrollMetadata;
@@ -957,7 +930,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    auto emitGeneratedPoll = [&](const std::string& blockName,
                                 SourceLocation location,
                                 bool includeExactChecks,
-                                bool forcePoll) {
+                                bool forcePoll,
+                                bool isBackedge) {
     auto* pending = b.CreateLoad(
      i64Type, pendingSteps, "swan.pending.steps.at.poll");
     // Poll asynchronously requested cancellation, pause, and debugger state
@@ -978,6 +952,8 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     auto* continueBlock = llvm::BasicBlock::Create(
      c, blockName + ".runtime.continue", fi);
     auto* pollBranch = b.CreateCondBr(shouldPoll, pollBlock, continueBlock);
+    if (isBackedge)
+     pollBranch->setMetadata("swan.runtime.backedge.poll", llvm::MDNode::get(c, {}));
     pollBranch->setMetadata(llvm::LLVMContext::MD_prof, llvm::MDNode::get(c, {
      llvm::MDString::get(c, "branch_weights"),
      llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(i32RuntimeType, 1)),
@@ -1005,7 +981,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    // block entry. Acyclic blocks retain entry polling; empty loops force a poll.
    if (!blockIsInLoop || bb.instructions.empty())
     emitGeneratedPoll(
-     bb.name, blockLocation, !blockIsInLoop, bb.instructions.empty());
+     bb.name, blockLocation, !blockIsInLoop, bb.instructions.empty(), false);
 
     for(std::size_t instructionIndex=0; instructionIndex<bb.instructions.size(); ++instructionIndex){
     const auto& i=bb.instructions[instructionIndex];
@@ -1015,7 +991,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      pendingInstructionCount = 0;
      emitGeneratedPoll(
       bb.name + ".batch." + std::to_string(instructionIndex),
-      i.location, false, false);
+      i.location, false, false, false);
     }
 
     // Keep precise locations for debugger/pause snapshots and operations
@@ -1900,21 +1876,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    const auto& t=bb.terminator;
    if (sourceBackedgeLatches.count(bb.id) && !bb.instructions.empty()) {
     const SourceLocation backedgeLocation = bb.instructions.back().location;
-    if (innermostNestedLoopLatches.count(bb.id)) {
-     // The unbounded clone relies on an enclosing-loop safepoint. The checked
-     // clone retains the inner poll for exact budgets and interactive tooling.
-     auto* interactivePollBlock = llvm::BasicBlock::Create(
-      c, bb.name + ".interactive.backedge.poll", fi);
-     auto* continueBlock = llvm::BasicBlock::Create(
-      c, bb.name + ".interactive.backedge.continue", fi);
-     b.CreateCondBr(runtimeStepChecksEnabled, interactivePollBlock, continueBlock);
-     b.SetInsertPoint(interactivePollBlock);
-     emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false);
-     b.CreateBr(continueBlock);
-     b.SetInsertPoint(continueBlock);
-    } else {
-     emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false);
-    }
+    emitGeneratedPoll(bb.name + ".backedge", backedgeLocation, true, false, true);
    }
    switch(t.kind){
    case ir::Terminator::Kind::Branch:
@@ -1992,6 +1954,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
     llvm::SmallVector<llvm::CallInst*, 2> calls;
     for (auto& block : *clone) {
      for (auto& instruction : block) {
+      if (!enabled) {
+       if (auto* branch = llvm::dyn_cast<llvm::BranchInst>(&instruction);
+           branch && branch->getMetadata("swan.runtime.backedge.poll"))
+        branch->setMetadata(
+         "swan.runtime.fast.backedge.poll", llvm::MDNode::get(c, {}));
+      }
       auto* call = llvm::dyn_cast<llvm::CallInst>(&instruction);
       if (call && call->getCalledFunction() ==
                       runtimeGeneratedStepChecksEnabledFunction)
