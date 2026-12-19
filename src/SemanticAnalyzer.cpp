@@ -1894,11 +1894,13 @@ void SemanticAnalyzer::analyzeStatement(const ast::Stmt& statement) {
         ++loopDepth_;
         analyzeBlock(statement.body);
         --loopDepth_;
+        if (!statement.alternative.empty()) analyzeBlock(statement.alternative);
         break;
     case K::Loop:
         ++loopDepth_;
         analyzeBlock(statement.body);
         --loopDepth_;
+        if (!statement.alternative.empty()) analyzeBlock(statement.alternative);
         break;
     case K::For: {
         if (statement.expression) analyzeExpression(*statement.expression);
@@ -1944,6 +1946,7 @@ void SemanticAnalyzer::analyzeStatement(const ast::Stmt& statement) {
         analyzeStatements(statement.body);
         leaveScope();
         --loopDepth_;
+        if (!statement.alternative.empty()) analyzeBlock(statement.alternative);
         break;
     }
     case K::Namespace: {
