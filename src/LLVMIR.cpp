@@ -827,18 +827,14 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
                                 bool includeExactChecks) {
     auto* pending = b.CreateLoad(
      i64Type, pendingSteps, "swan.pending.steps.at.poll");
-    auto* stateLoad = b.CreateLoad(
-     i32RuntimeType, runtimeStatePointer, "swan.runtime.state");
-    stateLoad->setAtomic(llvm::AtomicOrdering::Acquire);
-    stateLoad->setAlignment(llvm::Align(4));
-    auto* activeState = b.CreateICmpNE(
-     b.CreateAnd(stateLoad, llvm::ConstantInt::get(i32RuntimeType, 15)),
-     llvm::ConstantInt::get(i32RuntimeType, 0), "swan.runtime.state.active");
+    // Poll asynchronously requested cancellation, pause, and debugger state
+    // at the same bounded 256-instruction cadence as step batching. Loading
+    // the shared atomic state at every basic-block entry defeats batching for
+    // tight loops that lower to many small blocks.
     auto* batchReady = b.CreateICmpUGE(
      pending, llvm::ConstantInt::get(i64Type, 256),
      "swan.runtime.batch.ready");
-    auto* shouldPoll = b.CreateOr(
-     activeState, batchReady, "swan.runtime.should.poll");
+    auto* shouldPoll = batchReady;
     if (includeExactChecks)
      shouldPoll = b.CreateOr(
       shouldPoll, runtimeStepChecksEnabled, "swan.runtime.required.poll");
