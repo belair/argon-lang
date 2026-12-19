@@ -70,11 +70,13 @@ llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm:
  bool boolean=x->getType()->isIntegerTy(1);
  const bool arithmetic=op=="+"||op=="-"||op=="*"||op=="/"||op=="//"||op=="%";
  const bool shift=op=="<<"||op==">>"||op==">>>";
+ const bool bitwise=op=="&"||op=="|"||op=="^";
  const bool logical=op=="&&"||op=="and"||op=="||"||op=="or"||op=="^^";
  const bool ordering=op=="<"||op=="<="||op==">"||op==">=";
  const bool equality=op=="=="||op=="!=";
  if((arithmetic&&!(f||integer))||
     (shift&&!integer)||
+    (bitwise&&!integer)||
     (logical&&!boolean)||
     (ordering&&!(f||integer))||
     (equality&&!(f||integer||boolean))){
@@ -89,6 +91,9 @@ llvm::Value* bin(llvm::IRBuilder<>& b,const std::string& op,llvm::Value* x,llvm:
  if(op=="<<")return b.CreateShl(x,y);
  if(op==">>")return isUnsigned?b.CreateLShr(x,y):b.CreateAShr(x,y);
  if(op==">>>")return b.CreateLShr(x,y);
+ if(op=="&")return b.CreateAnd(x,y);
+ if(op=="|")return b.CreateOr(x,y);
+ if(op=="^")return b.CreateXor(x,y);
  if(op=="&&"||op=="and")return b.CreateAnd(x,y);
  if(op=="||"||op=="or")return b.CreateOr(x,y);
  if(op=="^^")return b.CreateXor(x,y);
