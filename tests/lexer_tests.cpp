@@ -35,7 +35,7 @@ static void testSwanKeywords() {
         if (token.kind != TokenKind::Newline && token.kind != TokenKind::EndOfFile)
             words.push_back(token.lexeme);
     }
-    if (words.size() != 63) std::cerr << "keyword token count: " << words.size() << "\\n";
+    if (words.size() != 63) std::cerr << "keyword token count: " << words.size() << "\n";
     CHECK(words.size() == 63);
     CHECK(words.front() == "fn");
     CHECK(words[words.size() - 1] == "post");
@@ -196,7 +196,7 @@ static void testCompleteOperationalOperatorTokens() {
         "+ ++ - -- * / % ** "
         "+= -= *= /= %= **= && || ^^ & | ^ ~ "
         "&= |= ^= << >> >>> <<= >>= >>>= "
-        "? ?? ??= ?. ?[ ] .* -> ->* => .. ..= ..< ...\\n");
+        "? ?? ??= ?. ?[ ] .* -> ->* => .. ..= ..< ...\n");
     const auto result = lexer.tokenize();
     CHECK(result.ok());
     const auto tokens = kinds(result);
@@ -230,13 +230,13 @@ static void testCompleteOperationalOperatorTokens() {
     }
     if (actual != expected) {
         std::cerr << "operator token mismatch: expected " << expected.size()
-                  << " tokens, got " << actual.size() << '\\n';
+                  << " tokens, got " << actual.size() << '\n';
         for (std::size_t index = 0; index < actual.size(); ++index)
             std::cerr << "  actual[" << index << "] = "
-                      << swanc::tokenKindName(actual[index]) << '\\n';
+                      << swanc::tokenKindName(actual[index]) << '\n';
         for (std::size_t index = 0; index < expected.size(); ++index)
             std::cerr << "  expected[" << index << "] = "
-                      << swanc::tokenKindName(expected[index]) << '\\n';
+                      << swanc::tokenKindName(expected[index]) << '\n';
     }
     CHECK(actual == expected);
 }
