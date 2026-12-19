@@ -782,7 +782,7 @@ int main() {
     clockCalls.store(0);
     assert(swan_runtime_generated_safepoint(noTimeout));
     assert(swan_runtime_generated_safepoint_at(
-        noTimeout, "clock-test.swan", 2, 3) == 1);
+        noTimeout, "clock-test.swan", 2, 3, 0) == 1);
     assert(clockCalls.load() == 0);
 
     // The generated safepoint result reports interactive tracking without a
@@ -790,11 +790,11 @@ int main() {
     const int previousDebugCalls = debugCalls.load();
     swan_runtime_set_debugger_hook(noTimeout, debugHook, nullptr);
     assert(swan_runtime_generated_safepoint_at(
-        noTimeout, "clock-test.swan", 4, 5) == 2);
+        noTimeout, "clock-test.swan", 4, 5, 0) == 2);
     assert(debugCalls.load() == previousDebugCalls + 1);
     swan_runtime_set_debugger_hook(noTimeout, nullptr, nullptr);
     assert(swan_runtime_generated_safepoint_at(
-        noTimeout, "clock-test.swan", 6, 7) == 1);
+        noTimeout, "clock-test.swan", 6, 7, 0) == 1);
 
     swan_runtime_generated_leave(noTimeout);
     swan_runtime_set_current(nullptr);
