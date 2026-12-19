@@ -5,6 +5,7 @@
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/IRBuilder.h>
+#include <llvm/Transforms/Utils/Cloning.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/Support/ModRef.h>
 #include <llvm/Support/raw_ostream.h>
@@ -239,6 +240,12 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  runtimeGeneratedStepChecksEnabledFunction->setMemoryEffects(
   llvm::MemoryEffects::readOnly());
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
+ auto* runtimeGeneratedCurrentStepChecksEnabledFunction = runtimeFunction(
+  "swan_runtime_generated_current_step_checks_enabled", i32RuntimeType, {}, {});
+ runtimeGeneratedCurrentStepChecksEnabledFunction->setMemoryEffects(
+  llvm::MemoryEffects::readOnly());
+ runtimeGeneratedCurrentStepChecksEnabledFunction->addFnAttr(llvm::Attribute::NoUnwind);
+ runtimeGeneratedCurrentStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
  runtimeGeneratedStepChecksEnabledFunction->addFnAttr(llvm::Attribute::WillReturn);
  auto* runtimeGeneratedRecordStepsFunction = runtimeFunction(
   "swan_runtime_generated_record_steps", i32RuntimeType,
@@ -251,6 +258,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
      !runtimeGeneratedSafepointAtFunction || !runtimeUpdateFrameLocationFunction ||
      !runtimeGeneratedStepChecksEnabledFunction ||
+     !runtimeGeneratedCurrentStepChecksEnabledFunction ||
      !runtimeGeneratedRecordStepsFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
   return r;
