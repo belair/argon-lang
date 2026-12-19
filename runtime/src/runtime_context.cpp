@@ -280,6 +280,7 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
                     : "Runtime context cannot be destroyed from its active safepoint");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
                 context->failed.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
             }
             return;
         }
@@ -521,6 +522,7 @@ extern "C" int32_t swan_runtime_add_cleanup(SwanRuntimeContext* context,
             copyText(context->error.message, "Unable to register cleanup callback");
             context->errors.fetch_add(1, std::memory_order_relaxed);
             context->failed.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
         }
         return 0;
     }
@@ -556,6 +558,7 @@ extern "C" int32_t swan_runtime_task_enter(SwanRuntimeContext* context) {
                          "Unable to register runtime task lifetime");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
                 context->failed.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
             }
         }
     }
@@ -577,6 +580,7 @@ extern "C" void swan_runtime_task_leave(SwanRuntimeContext* context) {
 extern "C" void swan_runtime_cancel(SwanRuntimeContext* context) {
     if (!context) return;
     context->cancelled.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedCancelled, true);
     context->pauseChanged.notify_all();
 }
 extern "C" int32_t swan_runtime_is_cancelled(SwanRuntimeContext* context) {
@@ -597,6 +601,7 @@ extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
         std::lock_guard<std::mutex> lock(context->mutex);
         context->paused = false;
         context->pauseRequested.store(false, std::memory_order_release);
+        setGeneratedStateFlag(context, GeneratedPauseRequested, false);
     }
     context->pauseChanged.notify_all();
 }
@@ -637,6 +642,7 @@ extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
                          "Unable to register runtime safepoint lifetime");
                 context->errors.fetch_add(1, std::memory_order_relaxed);
                 context->failed.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedFailed, true);
             }
             return 0;
         }
@@ -711,6 +717,7 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
     if (currentTime >= context->startedAt &&
         currentTime - context->startedAt >= context->config.timeout_ns) {
         context->cancelled.store(true, std::memory_order_release);
+    setGeneratedStateFlag(context, GeneratedCancelled, true);
         setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
         return 0;
     }
