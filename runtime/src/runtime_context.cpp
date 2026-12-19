@@ -380,6 +380,22 @@ extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context)
     return swan_runtime_safepoint(context);
 }
 
+extern "C" int32_t swan_runtime_generated_step_checks_enabled(
+    SwanRuntimeContext* context) {
+    return context &&
+        (context->config.max_steps != 0 || context->config.timeout_ns != 0);
+}
+
+extern "C" void swan_runtime_generated_record_steps(
+    SwanRuntimeContext* context, uint64_t steps) {
+    if (!context || steps == 0) return;
+    const uint64_t previous =
+        context->steps.fetch_add(steps, std::memory_order_relaxed);
+    if (steps > std::numeric_limits<uint64_t>::max() - previous)
+        context->steps.store(std::numeric_limits<uint64_t>::max(),
+                             std::memory_order_relaxed);
+}
+
 extern "C" int32_t swan_runtime_generated_consume_steps(
     SwanRuntimeContext* context, uint64_t steps) {
     if (!context) return 1;
