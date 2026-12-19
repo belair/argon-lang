@@ -513,7 +513,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
    return entryBuilder.CreateAlloca(type, nullptr, name);
   };
   auto* pendingSteps = entryAlloca(i64Type, "swan.pending.steps");
-  llvm::IRBuilder<> pendingInitBuilder(runtimeEntryBlock, runtimeEntryBlock->begin());
+  llvm::IRBuilder<> pendingInitBuilder(pendingSteps->getNextNode());
   pendingInitBuilder.CreateStore(llvm::ConstantInt::get(i64Type, 0), pendingSteps);
 
   auto flushPendingSteps = [&](llvm::IRBuilder<>& builder) {
