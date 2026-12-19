@@ -241,8 +241,7 @@ LLVMModuleResult IRGenerator::generate(const ir::Module& src) const {
  if (!runtimeCurrentFunction || !runtimeGeneratedMainEnterFunction ||
      !runtimeGeneratedMainLeaveFunction || !runtimeGeneratedEnterFunction ||
      !runtimeGeneratedLeaveFunction || !runtimeGeneratedSafepointFunction ||
-     !runtimeGeneratedSafepointAtFunction || !runtimeGeneratedStatePointerFunction ||
-     !runtimeUpdateFrameLocationFunction ||
+     !runtimeGeneratedSafepointAtFunction || !runtimeUpdateFrameLocationFunction ||
      !runtimeGeneratedStepChecksEnabledFunction ||
      !runtimeGeneratedRecordStepsFunction || !runtimeGeneratedConsumeStepsFunction) {
   r.module.reset();
