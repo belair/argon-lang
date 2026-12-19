@@ -46,6 +46,9 @@ void copyText(char (&destination)[N], const char* source) {
 namespace {
 thread_local SwanRuntimeContext* currentRuntimeContext = nullptr;
 thread_local uint64_t currentRuntimeGeneration = 0;
+// Nonzero only while this thread is inside compiler-generated task frames.
+// It lets generated safepoints skip registry lifetime registration safely.
+thread_local uint64_t generatedTaskDepth = 0;
 thread_local SwanRuntimeContext* generatedMainOwnedContext = nullptr;
 thread_local uint64_t generatedMainOwnedGeneration = 0;
 
@@ -362,12 +365,15 @@ extern "C" int32_t swan_runtime_generated_enter(SwanRuntimeContext* context,
         swan_runtime_task_leave(context);
         return 0;
     }
+    if (generatedTaskDepth != std::numeric_limits<uint64_t>::max())
+        ++generatedTaskDepth;
     return 1;
 }
 
 extern "C" void swan_runtime_generated_leave(SwanRuntimeContext* context) {
     if (!context) return;
     swan_runtime_leave_frame(context);
+    if (generatedTaskDepth != 0) --generatedTaskDepth;
     swan_runtime_task_leave(context);
 }
 
@@ -384,7 +390,8 @@ extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context)
     // Only take the lock-free path for the context currently bound to this
     // generated thread. Direct host calls retain the public safepoint's full
     // lifetime registration, so concurrent teardown remains safe.
-    if (currentRuntimeContext != context || currentRuntimeGeneration == 0)
+    if (currentRuntimeContext != context || currentRuntimeGeneration == 0 ||
+        generatedTaskDepth == 0)
         return swan_runtime_safepoint(context);
 
     // Generated functions hold a RuntimeTaskGuard for their entire lifetime,
@@ -414,7 +421,8 @@ extern "C" int32_t swan_runtime_generated_safepoint_at(
     // The bound generated context is protected by the current function's task
     // lifetime. Update source coordinates only when interactive tracking is
     // active; ordinary execution avoids the frame mutex entirely.
-    if (currentRuntimeContext == context && currentRuntimeGeneration != 0) {
+    if (currentRuntimeContext == context && currentRuntimeGeneration != 0 &&
+        generatedTaskDepth != 0) {
         const uint32_t generatedState =
             context->generatedState.load(std::memory_order_acquire);
         if (context->config.timeout_ns == 0 && generatedState == 0)
