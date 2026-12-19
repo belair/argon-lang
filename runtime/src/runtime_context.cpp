@@ -116,6 +116,12 @@ struct SwanRuntimeContext {
     std::atomic<bool> cancelled{false};
     std::atomic<bool> failed{false};
     std::atomic<bool> destroying{false};
+    // Generated code polls these flags at basic-block boundaries. Keeping
+    // their common inactive state atomic avoids entering the full host
+    // safepoint machinery (registry lookups, thread-id maps and mutexes) for
+    // every block in ordinary execution.
+    std::atomic<bool> pauseRequested{false};
+    std::atomic<bool> debuggerHookInstalled{false};
     std::atomic<uint64_t> steps{0};
     std::atomic<uint64_t> reserved{0};
     std::atomic<uint64_t> peakReserved{0};
@@ -279,6 +285,7 @@ extern "C" void swan_runtime_destroy(SwanRuntimeContext* context) {
     {
         std::unique_lock<std::mutex> lock(context->mutex);
         context->paused = false;
+        context->pauseRequested.store(false, std::memory_order_release);
         context->pauseChanged.notify_all();
         context->safepointsDrained.wait(lock, [context] {
             return context->activeSafepoints == 0 && context->activeTasks == 0;
@@ -353,6 +360,17 @@ extern "C" int32_t swan_runtime_generated_update_frame_location(
 
 extern "C" int32_t swan_runtime_generated_safepoint(SwanRuntimeContext* context) {
     if (!context) return 1;
+
+    // Generated functions hold a RuntimeTaskGuard for their entire lifetime,
+    // so context teardown cannot race this poll. In the normal case there is
+    // no debugger hook or pause request: avoid the public safepoint's registry
+    // registration, thread-id map traffic, and mutex operations entirely.
+    if (!swan_runtime_check(context)) return 0;
+    if (!context->pauseRequested.load(std::memory_order_acquire) &&
+        !context->debuggerHookInstalled.load(std::memory_order_acquire))
+        return 1;
+
+    // Preserve full pause/debugger semantics when either feature is active.
     return swan_runtime_safepoint(context);
 }
 
@@ -486,6 +504,7 @@ extern "C" void swan_runtime_request_pause(SwanRuntimeContext* context) {
     if (!context) return;
     std::lock_guard<std::mutex> lock(context->mutex);
     context->paused = true;
+    context->pauseRequested.store(true, std::memory_order_release);
 }
 
 extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
@@ -493,6 +512,7 @@ extern "C" void swan_runtime_resume(SwanRuntimeContext* context) {
     {
         std::lock_guard<std::mutex> lock(context->mutex);
         context->paused = false;
+        context->pauseRequested.store(false, std::memory_order_release);
     }
     context->pauseChanged.notify_all();
 }
@@ -503,6 +523,7 @@ extern "C" void swan_runtime_set_debugger_hook(SwanRuntimeContext* context,
     std::lock_guard<std::mutex> lock(context->mutex);
     context->debugHook = hook;
     context->debugUserData = userData;
+    context->debuggerHookInstalled.store(hook != nullptr, std::memory_order_release);
 }
 
 extern "C" int32_t swan_runtime_safepoint(SwanRuntimeContext* context) {
@@ -598,8 +619,11 @@ extern "C" int32_t swan_runtime_check(SwanRuntimeContext* context) {
         setError(context, SWAN_RUNTIME_ERROR_CANCELLED, "Execution cancelled", 0, 0);
         return 0;
     }
+    // The clock is an injectable host callback and can be relatively costly.
+    // Do not invoke it at every generated safepoint when no timeout exists.
+    if (context->config.timeout_ns == 0) return 1;
     const uint64_t currentTime = context->now();
-    if (context->config.timeout_ns && currentTime >= context->startedAt &&
+    if (currentTime >= context->startedAt &&
         currentTime - context->startedAt >= context->config.timeout_ns) {
         context->cancelled.store(true, std::memory_order_release);
         setError(context, SWAN_RUNTIME_ERROR_TIMEOUT, "Execution deadline exceeded", 0, 0);
